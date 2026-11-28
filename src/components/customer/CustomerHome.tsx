@@ -33,6 +33,15 @@ import { DriverGpsSimulatorModal } from '../tracking/DriverGpsSimulatorModal';
 import { LocationAutocompleteInput, SelectedPlace } from '../shared/LocationAutocompleteInput';
 import { CashfreeEscrowModal } from '../payments/CashfreeEscrowModal';
 import { PaymentReceiptModal } from '../payments/PaymentReceiptModal';
+import { CustomerTrustHub } from '../trust/CustomerTrustHub';
+import { VerifiedPartnerBadge } from '../trust/VerifiedPartnerBadge';
+import {
+  trustClient,
+  BOOKING_PROTECTION_PROMISE,
+  formatBookingReference,
+  type PartnerBadgeInfo
+} from '../../services/trustClient';
+import type { RebookTripPrefill } from '../../services/businessClient';
 
 interface CustomerHomeProps {
   currentUser: User;
@@ -41,6 +50,7 @@ interface CustomerHomeProps {
   onViewInvoice: (bookingId: string) => void;
   onOpenSupport?: (loadId?: string) => void;
   onOpenBusinessDashboard?: () => void;
+  onRebookTrip?: (prefill: RebookTripPrefill) => void;
 }
 
 export const CustomerHome: React.FC<CustomerHomeProps> = ({
@@ -49,10 +59,12 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
   onSelectLoad,
   onViewInvoice,
   onOpenSupport,
-  onOpenBusinessDashboard
+  onOpenBusinessDashboard,
+  onRebookTrip
 }) => {
-  // Tabs: 'overview' | 'my_loads' | 'find_vehicles' | 'track' | 'history' | 'payments'
-  const [activeTab, setActiveTab] = useState<'overview' | 'my_loads' | 'find_vehicles' | 'track' | 'history' | 'payments'>('overview');
+  // Tabs: 'overview' | 'my_loads' | 'find_vehicles' | 'track' | 'history' | 'payments' | 'trust'
+  const [activeTab, setActiveTab] = useState<'overview' | 'my_loads' | 'find_vehicles' | 'track' | 'history' | 'payments' | 'trust'>('overview');
+  const [partnerBadges, setPartnerBadges] = useState<Record<string, PartnerBadgeInfo>>({});
 
   const [loads, setLoads] = useState<LoadItem[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -100,6 +112,12 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
       setVehicles(logisticsStore.getVehicles().filter((v) => !v.isBlocked));
     };
     update();
+    trustClient
+      .getVerifiedPartnerMap()
+      .then((res) => {
+        if (res.success && res.partners) setPartnerBadges(res.partners);
+      })
+      .catch(() => {});
     const unsub = logisticsStore.subscribe(update);
     return unsub;
   }, [currentUser.id, currentUser.isTestAccount]);
@@ -302,12 +320,39 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
             <CreditCard className="w-4 h-4" />
             <span>Payments & Escrow</span>
           </button>
+
+          <button
+            onClick={() => setActiveTab('trust')}
+            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-2 ${
+              activeTab === 'trust'
+                ? 'bg-[#E83E83] text-white shadow-md shadow-[#E83E83]/30'
+                : 'bg-white/5 text-gray-300 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>Trust, Loyalty &amp; Referrals</span>
+          </button>
         </div>
       </div>
 
       {/* TAB: OVERVIEW (HOME SCREEN WITH 4 ACTION CARDS) */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
+          {/* Zuggi Booking Protection Promise Strip */}
+          <div className="bg-white rounded-3xl px-5 py-3.5 border border-[#E6DCE4] shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs text-[#171318]">
+              <ShieldCheck className="w-4 h-4 text-[#E83E83] shrink-0" />
+              <span className="font-bold">{BOOKING_PROTECTION_PROMISE}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('trust')}
+              className="text-xs font-extrabold text-[#E83E83] hover:underline cursor-pointer"
+            >
+              Loyalty, Referrals &amp; Support →
+            </button>
+          </div>
+
           {/* THE 4 CLEAN ACTION CARDS */}
           <div>
             <h2 className="text-sm font-bold text-[#77717A] uppercase tracking-wider mb-3">Quick Actions</h2>
@@ -590,12 +635,25 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {vehicles.map((v) => (
+            {[...vehicles]
+              .sort((a, b) => {
+                const pa = partnerBadges[a.ownerId || '']?.visibilityPriorityScore || 0;
+                const pb = partnerBadges[b.ownerId || '']?.visibilityPriorityScore || 0;
+                return pb - pa;
+              })
+              .map((v) => {
+                const badge = partnerBadges[v.ownerId || ''];
+                return (
               <div key={v.id} className="bg-white rounded-3xl p-5 border border-gray-200 shadow-sm space-y-4">
                 <div className="flex items-start justify-between">
                   <div>
                     <span className="font-mono text-base font-extrabold text-[#171318] block">{v.registrationNumber}</span>
                     <span className="text-xs text-[#77717A]">{v.modelName}</span>
+                    {badge && (
+                      <div className="mt-1">
+                        <VerifiedPartnerBadge badgeActive={badge.badgeActive} tier={badge.tier} compact />
+                      </div>
+                    )}
                   </div>
                   <span className={`text-[10px] px-2.5 py-1 rounded-full font-bold uppercase ${
                     v.isOnline ? 'bg-emerald-50 text-[#16A36A]' : 'bg-gray-100 text-[#77717A]'
@@ -633,7 +691,8 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
                   Request Quote from Truck
                 </button>
               </div>
-            ))}
+                );
+              })}
           </div>
         </div>
       )}
@@ -707,12 +766,19 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
           </div>
 
           <div className="space-y-3">
-            {bookings.map((b) => (
+            {bookings.map((b) => {
+              const linkedLoad = loads.find((l) => l.id === b.loadId);
+              return (
               <div key={b.id} className="bg-white rounded-3xl p-5 border border-gray-200 shadow-sm space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
-                    <span className="font-mono text-xs font-bold text-[#E83E83]">Booking #{b.id}</span>
-                    <span className="font-bold text-base text-[#171318] block">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-[#E83E83]">Booking #{b.id}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-[#171318] text-white font-mono text-[10px] font-bold">
+                        {formatBookingReference(b.id)}
+                      </span>
+                    </div>
+                    <span className="font-bold text-base text-[#171318] block mt-0.5">
                       {b.pickup?.city || 'Guwahati'} → {b.delivery?.city || 'Dibrugarh'}
                     </span>
                   </div>
@@ -721,21 +787,71 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between text-xs pt-1 border-t border-gray-100">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1 border-t border-gray-100">
                   <span className="text-[#77717A]">
                     Total Paid: <span className="font-black text-[#171318]">₹{(b.totalAgreedAmountInr || 25500).toLocaleString('en-IN')}</span>
                   </span>
-                  <button
-                    onClick={() => onViewInvoice(b.id)}
-                    className="px-4 py-2 bg-[#171318] text-white text-xs font-semibold rounded-xl hover:bg-black transition cursor-pointer"
-                  >
-                    View Tax Invoice
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onRebookTrip && b.pickup && b.delivery && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onRebookTrip({
+                            sourceTripId: b.id,
+                            pickup: b.pickup,
+                            delivery: b.delivery,
+                            requiredVehicleCategory: linkedLoad?.requiredVehicleCategory || 'bolero_pickup',
+                            goodsCategory: linkedLoad?.goodsCategory || 'general_freight',
+                            goodsDescription: linkedLoad?.goodsDescription || 'Commercial Freight',
+                            weightKg: linkedLoad?.weightKg || 1500,
+                            packageCount: linkedLoad?.packageCount || 1
+                          })
+                        }
+                        className="px-3.5 py-2 bg-[#FFF0F6] text-[#E83E83] text-xs font-bold rounded-xl hover:bg-[#ffe2ee] transition cursor-pointer"
+                      >
+                        Repeat Booking
+                      </button>
+                    )}
+                    <button
+                      onClick={() => onViewInvoice(b.id)}
+                      className="px-4 py-2 bg-[#171318] text-white text-xs font-semibold rounded-xl hover:bg-black transition cursor-pointer"
+                    >
+                      View Tax Invoice
+                    </button>
+                  </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
+      )}
+
+      {/* TAB: TRUST, LOYALTY, REFERRALS & COMPLAINTS */}
+      {activeTab === 'trust' && (
+        <CustomerTrustHub
+          user={currentUser}
+          bookings={bookings}
+          onRebookBooking={
+            onRebookTrip
+              ? (b) => {
+                  const linkedLoad = loads.find((l) => l.id === b.loadId);
+                  if (b.pickup && b.delivery) {
+                    onRebookTrip({
+                      sourceTripId: b.id,
+                      pickup: b.pickup,
+                      delivery: b.delivery,
+                      requiredVehicleCategory: linkedLoad?.requiredVehicleCategory || 'bolero_pickup',
+                      goodsCategory: linkedLoad?.goodsCategory || 'general_freight',
+                      goodsDescription: linkedLoad?.goodsDescription || 'Commercial Freight',
+                      weightKg: linkedLoad?.weightKg || 1500,
+                      packageCount: linkedLoad?.packageCount || 1
+                    });
+                  }
+                }
+              : undefined
+          }
+        />
       )}
 
       {/* TAB: PAYMENTS */}

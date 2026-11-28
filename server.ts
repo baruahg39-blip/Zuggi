@@ -12,6 +12,7 @@ import {
   startEscrowAutoReleaseWorker
 } from './server/escrow.js';
 import { businessRouter } from './server/business.js';
+import { trustRouter } from './server/trust.js';
 import { tripsRouter, anonymizeDriverDataByPhone } from './server/trips.js';
 import {
   supabaseRouter,
@@ -1741,6 +1742,7 @@ app.post('/api/payments/cashfree/webhook', (req, res) => {
 app.post('/api/webhooks/cashfree', cashfreeEscrowWebhookHandler);
 app.use('/api', escrowRouter);
 app.use('/api', businessRouter);
+app.use('/api', trustRouter);
 
 // --- OPENSTREETMAP FREE ROUTING & GEOCODING PROXY (Photon + Nominatim + OSRM) ---
 // 100% free, zero API keys required.

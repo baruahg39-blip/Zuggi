@@ -29,6 +29,7 @@ import { Booking, CommercialVehicle, LoadItem, Quotation, User } from '../../typ
 import { logisticsStore } from '../../services/store';
 import { showToast } from '../shared/Toast';
 import { PartnerOnboardingModal } from '../partner/PartnerOnboardingModal';
+import { PartnerPerformanceSection } from '../trust/PartnerPerformanceSection';
 
 interface VehicleOwnerDashboardProps {
   currentUser: User;
@@ -43,7 +44,7 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
   onOpenSupport,
   onViewInvoice
 }) => {
-  const [activeTab, setActiveTab] = useState<'find_loads' | 'vehicles' | 'bids' | 'bookings' | 'earnings' | 'drivers'>('find_loads');
+  const [activeTab, setActiveTab] = useState<'find_loads' | 'vehicles' | 'bids' | 'bookings' | 'earnings' | 'drivers' | 'performance'>('find_loads');
   const [vehicles, setVehicles] = useState<CommercialVehicle[]>([]);
   const [loads, setLoads] = useState<LoadItem[]>([]);
   const [quotations, setQuotations] = useState<Quotation[]>([]);
@@ -377,7 +378,8 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
           { id: 'bids', label: `My Bids (${quotations.length})`, icon: Send },
           { id: 'bookings', label: `My Bookings (${bookings.length})`, icon: Clock },
           { id: 'earnings', label: 'Earnings & Bank', icon: IndianRupee },
-          { id: 'drivers', label: 'Driver Management', icon: UserCheck }
+          { id: 'drivers', label: 'Driver Management', icon: UserCheck },
+          { id: 'performance', label: 'Trust & Performance', icon: ShieldCheck }
         ].map((tab) => {
           const Icon = tab.icon;
           const isSel = activeTab === tab.id;
@@ -767,6 +769,9 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
           </div>
         </div>
       )}
+
+      {/* TAB 7: PARTNER PERFORMANCE, VERIFIED BADGE & REFERRALS */}
+      {activeTab === 'performance' && <PartnerPerformanceSection user={currentUser} />}
 
       {/* TAB 6: DRIVER MANAGEMENT */}
       {activeTab === 'drivers' && (

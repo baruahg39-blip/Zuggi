@@ -27,6 +27,7 @@ import { logisticsStore } from '../../services/store';
 import { showToast } from '../shared/Toast';
 import { PartnerOnboardingModal } from '../partner/PartnerOnboardingModal';
 import { NortheastHighwayAlerts } from './NortheastHighwayAlerts';
+import { PartnerPerformanceSection } from '../trust/PartnerPerformanceSection';
 import {
   DevicePermissionsSnapshot,
   areCoreDriverPermissionsGranted,
@@ -86,7 +87,7 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
   }, []);
 
   // Active section for the driver tabs: 'trips' | 'pickup' | 'navigation' | 'status' | 'support' | 'highway_alerts'
-  const [activeDriverTab, setActiveDriverTab] = useState<'trips' | 'pickup' | 'navigation' | 'status' | 'support' | 'highway_alerts'>('trips');
+  const [activeDriverTab, setActiveDriverTab] = useState<'trips' | 'pickup' | 'navigation' | 'status' | 'support' | 'highway_alerts' | 'performance'>('trips');
 
   useEffect(() => {
     const update = () => {
@@ -386,6 +387,18 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
             <Radio className="w-4 h-4 text-[#E83E83]" />
             <span>6. Highway Traffic & Alerts</span>
             <span className="w-2 h-2 rounded-full bg-[#E83E83] animate-pulse" />
+          </button>
+
+          <button
+            onClick={() => setActiveDriverTab('performance')}
+            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-2 ${
+              activeDriverTab === 'performance'
+                ? 'bg-[#E83E83] text-white shadow-md shadow-[#E83E83]/30'
+                : 'bg-white/5 text-gray-300 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>7. Trust &amp; Performance</span>
           </button>
         </div>
       </div>
@@ -912,6 +925,11 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
             onOpenSupport={onOpenSupport}
           />
         </div>
+      )}
+
+      {/* SECTION 7: TRUST, VERIFIED BADGE & PERFORMANCE */}
+      {activeDriverTab === 'performance' && (
+        <PartnerPerformanceSection user={currentUser} />
       )}
 
       {/* KYC / Onboarding Modal if needed */}

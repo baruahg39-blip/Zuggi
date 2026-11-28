@@ -36,6 +36,7 @@ import { ShipperLiveTrackingScreen } from '../tracking/ShipperLiveTrackingScreen
 import { PartnerOnboardingModal } from '../partner/PartnerOnboardingModal';
 import { showToast as emitAppToast } from '../shared/Toast';
 import { exportAdminMasterReportCsv } from '../../utils/csvExport';
+import { PartnerPerformanceSection } from '../trust/PartnerPerformanceSection';
 
 interface FleetPartnerDashboardProps {
   currentUser: User;
@@ -49,7 +50,7 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
   onViewBookingDetails
 }) => {
   const [activeTab, setActiveTab] = useState<
-    'fleet' | 'add_vehicle' | 'drivers' | 'loads' | 'bookings' | 'earnings'
+    'fleet' | 'add_vehicle' | 'drivers' | 'loads' | 'bookings' | 'earnings' | 'performance'
   >('fleet');
 
   const [vehicles, setVehicles] = useState<CommercialVehicle[]>([]);
@@ -451,8 +452,23 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
             <IndianRupee className="w-4 h-4" />
             <span>Fleet Earnings</span>
           </button>
+
+          <button
+            onClick={() => setActiveTab('performance')}
+            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-2 ${
+              activeTab === 'performance'
+                ? 'bg-[#E83E83] text-white shadow-md shadow-[#E83E83]/30'
+                : 'bg-white/5 text-gray-300 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>Trust &amp; Performance</span>
+          </button>
         </div>
       </div>
+
+      {/* TAB: TRUST & PERFORMANCE */}
+      {activeTab === 'performance' && <PartnerPerformanceSection user={currentUser} />}
 
       {/* TAB 1: MY FLEET */}
       {activeTab === 'fleet' && (

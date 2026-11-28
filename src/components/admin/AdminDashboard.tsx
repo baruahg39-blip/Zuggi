@@ -41,6 +41,7 @@ import { AdminPartnerVerificationTab } from './AdminPartnerVerificationTab';
 import { ShipperLiveTracker } from '../tracking/ShipperLiveTracker';
 import { AdminFleetRadarMap } from '../maps/AdminFleetRadarMap';
 import { AdminAnalyticsCharts } from './AdminAnalyticsCharts';
+import { AdminTrustControlPanel } from '../trust/AdminTrustControlPanel';
 
 interface AdminDashboardProps {
   currentUser: User;
@@ -60,7 +61,8 @@ type AdminTab =
   | 'payments'
   | 'disputes'
   | 'verification'
-  | 'reports';
+  | 'reports'
+  | 'trust';
 
 type BlockTarget =
   | { type: 'user'; id: string; label: string }
@@ -386,7 +388,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'payments', label: '10. Escrow & Payouts', icon: IndianRupee },
     { id: 'disputes', label: `11. Disputes (${openDisputes})`, icon: LifeBuoy },
     { id: 'verification', label: '12. Partner KYC', icon: FileCheck },
-    { id: 'reports', label: '13. Reports & CSV', icon: BarChart3 }
+    { id: 'reports', label: '13. Reports & CSV', icon: BarChart3 },
+    { id: 'trust', label: '14. Trust & Retention', icon: ShieldCheck }
   ];
 
   return (
@@ -1609,6 +1612,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* 12. DOCUMENT VERIFICATION */}
       {activeTab === 'verification' && <AdminPartnerVerificationTab currentUser={currentUser} />}
+
+      {/* 14. TRUST, RETENTION & ANTI-DISINTERMEDIATION CONTROLS */}
+      {activeTab === 'trust' && <AdminTrustControlPanel />}
 
       {/* 13. REPORTS & ANALYTICS */}
       {activeTab === 'reports' && (

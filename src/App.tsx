@@ -514,6 +514,10 @@ export default function App() {
                     onBack={() => setCustomerActiveLoadId(null)}
                     onViewInvoice={(bookingId) => setActiveInvoiceBookingId(bookingId)}
                     onOpenSupport={handleOpenSupport}
+                    onRebookTrip={(prefill) => {
+                      setRebookPrefill(prefill);
+                      setShowCreateLoadModal(true);
+                    }}
                   />
                 ) : isBusinessDashboardRoute(currentPath) ? (
                   <BusinessDashboard
@@ -540,6 +544,10 @@ export default function App() {
                     onViewInvoice={(bookingId) => setActiveInvoiceBookingId(bookingId)}
                     onOpenSupport={handleOpenSupport}
                     onOpenBusinessDashboard={() => navigateSpa('/business/dashboard')}
+                    onRebookTrip={(prefill) => {
+                      setRebookPrefill(prefill);
+                      setShowCreateLoadModal(true);
+                    }}
                   />
                 )}
               </>

@@ -41,6 +41,10 @@ import {
 } from '../../services/escrowClient';
 import { ShipperCheckoutBreakdownCard } from '../escrow/ShipperCheckoutBreakdownCard';
 import { ShipperPodApprovalBanner } from '../escrow/ShipperPodApprovalBanner';
+import { TripOtpPanel } from '../trust/TripOtpPanel';
+import { VerifiedPartnerBadge } from '../trust/VerifiedPartnerBadge';
+import { trustClient, type PartnerBadgeInfo } from '../../services/trustClient';
+import type { RebookTripPrefill } from '../../services/businessClient';
 import {
   applyClientSeo,
   buildClientFreightListingJsonLd,
@@ -52,17 +56,20 @@ interface CustomerLoadDetailsProps {
   onBack: () => void;
   onViewInvoice: (bookingId: string) => void;
   onOpenSupport?: (loadId: string) => void;
+  onRebookTrip?: (prefill: RebookTripPrefill) => void;
 }
 
 export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
   loadId,
   onBack,
   onViewInvoice,
-  onOpenSupport
+  onOpenSupport,
+  onRebookTrip
 }) => {
   const [load, setLoad] = useState<LoadItem | undefined>(() => logisticsStore.getLoadById(loadId));
   const [quotations, setQuotations] = useState<Quotation[]>([]);
   const [booking, setBooking] = useState<Booking | undefined>(undefined);
+  const [partnerBadges, setPartnerBadges] = useState<Record<string, PartnerBadgeInfo>>({});
   const [counterQuoteId, setCounterQuoteId] = useState<string | null>(null);
   const [counterAmount, setCounterAmount] = useState<number>(0);
   const [counterNote, setCounterNote] = useState<string>('');
@@ -87,6 +94,15 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
   const assignedDriverUser = booking?.driverId ? logisticsStore.getUserById(booking.driverId) : undefined;
   const assignedTransporterName = assignedQuote?.transporterName || 'Assigned Transporter';
   const assignedVehicleReg = assignedVehicle?.registrationNumber || assignedQuote?.vehicleRegNumber || 'Vehicle Assigned';
+
+  useEffect(() => {
+    trustClient
+      .getVerifiedPartnerMap()
+      .then((res) => {
+        if (res.success && res.partners) setPartnerBadges(res.partners);
+      })
+      .catch(() => {});
+  }, []);
   const assignedDriverName =
     assignedDriverUser?.name || assignedVehicle?.driverName || assignedQuote?.driverName || 'Assigned Transporter Driver';
   const assignedDriverPhone =
@@ -617,6 +633,38 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                   </span>
                 </div>
 
+                {/* ZUGGI PROTECTED BOOKING, TRIP START & DELIVERY CONFIRMATION OTP PANEL */}
+                <div className="pt-2">
+                  <TripOtpPanel
+                    mode="customer"
+                    bookingId={booking.id}
+                    customerId={booking.customerId || currentUser?.id}
+                    driverId={booking.driverId}
+                    ownerId={booking.transporterId}
+                    vehicleId={booking.vehicleId}
+                    status={booking.status}
+                    customerPhone={currentUser?.phone || load.pickup.contactPhone}
+                    customerName={currentUser?.name}
+                    totalAmount={Number(booking.totalAgreedAmountInr) || 0}
+                    paymentStatus={booking.paymentStatus}
+                    onRepeatBooking={
+                      onRebookTrip
+                        ? () =>
+                            onRebookTrip({
+                              sourceTripId: booking.id,
+                              pickup: load.pickup,
+                              delivery: load.delivery,
+                              requiredVehicleCategory: load.requiredVehicleCategory,
+                              goodsCategory: load.goodsCategory,
+                              goodsDescription: load.goodsDescription,
+                              weightKg: load.weightKg,
+                              packageCount: load.packageCount
+                            })
+                        : undefined
+                    }
+                  />
+                </div>
+
                 {/* SHIPPER POD APPROVAL & 2-HOUR AUTO-RELEASE BANNER */}
                 <ShipperPodApprovalBanner
                   tripId={booking.id}
@@ -986,7 +1034,15 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {quotations.map((quote) => (
+                  {[...quotations]
+                    .sort((a, b) => {
+                      const pa = partnerBadges[a.transporterId || '']?.visibilityPriorityScore || 0;
+                      const pb = partnerBadges[b.transporterId || '']?.visibilityPriorityScore || 0;
+                      return pb - pa;
+                    })
+                    .map((quote) => {
+                      const qBadge = partnerBadges[quote.transporterId || ''];
+                      return (
                     <div
                       key={quote.id}
                       className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 transition space-y-3 text-xs"
@@ -994,6 +1050,11 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                       <div className="flex items-start justify-between">
                         <div>
                           <div className="font-bold text-slate-100">{quote.transporterName}</div>
+                          {qBadge && (
+                            <div className="mt-1">
+                              <VerifiedPartnerBadge badgeActive={qBadge.badgeActive} tier={qBadge.tier} compact />
+                            </div>
+                          )}
                           <div className="text-[11px] text-slate-400 flex items-center gap-1.5 mt-0.5">
                             <span className="font-mono text-amber-400 font-semibold">{quote.vehicleRegNumber}</span>
                             <span>•</span>
@@ -1081,7 +1142,8 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                         </div>
                       )}
                     </div>
-                  ))}
+                      );
+                    })}
                 </div>
               )}
             </div>

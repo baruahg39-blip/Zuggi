@@ -53,6 +53,7 @@ import {
   type FleetVendorSummary
 } from '../../services/escrowClient';
 import { FleetEscrowTimelineCard } from '../escrow/FleetEscrowTimelineCard';
+import { TripOtpPanel } from '../trust/TripOtpPanel';
 
 interface DriverTripExecutionProps {
   bookingId: string | null;
@@ -1312,6 +1313,24 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
             </div>
           );
         })()}
+
+        {/* ZUGGI PROTECTED TRIP OTP VERIFICATION & DRIVER CANCELLATION ASSISTANCE */}
+        <TripOtpPanel
+          mode="driver"
+          bookingId={booking.id}
+          customerId={booking.customerId}
+          driverId={booking.driverId}
+          ownerId={booking.transporterId}
+          vehicleId={booking.vehicleId}
+          status={booking.status}
+          totalAmount={Number(booking.totalAgreedAmountInr) || 0}
+          paymentStatus={booking.paymentStatus}
+          onOtpVerified={(otpType) => {
+            if (otpType === 'trip_start' && (booking.status === 'at_pickup' || booking.status === 'loading')) {
+              handleAdvanceMilestone('in_transit');
+            }
+          }}
+        />
 
         {/* Dynamic Action according to trip stage */}
         {booking.status === 'assigned' && (

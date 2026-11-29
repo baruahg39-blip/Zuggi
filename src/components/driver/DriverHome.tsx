@@ -28,6 +28,11 @@ import { showToast } from '../shared/Toast';
 import { PartnerOnboardingModal } from '../partner/PartnerOnboardingModal';
 import { NortheastHighwayAlerts } from './NortheastHighwayAlerts';
 import { PartnerPerformanceSection } from '../trust/PartnerPerformanceSection';
+import { TransporterCommissionPanel } from '../commission/TransporterCommissionPanel';
+import { CommissionTermsModal } from '../commission/CommissionTermsModal';
+import { commissionClient, type CommissionAccessStatus } from '../../services/commissionClient';
+import { PartnerVerificationDocumentsPanel } from '../kyc/PartnerVerificationDocumentsPanel';
+import { kycClient, type KycEligibilityResult } from '../../services/kycClient';
 import {
   DevicePermissionsSnapshot,
   areCoreDriverPermissionsGranted,
@@ -86,8 +91,11 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
     };
   }, []);
 
-  // Active section for the driver tabs: 'trips' | 'pickup' | 'navigation' | 'status' | 'support' | 'highway_alerts'
-  const [activeDriverTab, setActiveDriverTab] = useState<'trips' | 'pickup' | 'navigation' | 'status' | 'support' | 'highway_alerts' | 'performance'>('trips');
+  // Active section for the driver tabs
+  const [activeDriverTab, setActiveDriverTab] = useState<'trips' | 'pickup' | 'navigation' | 'status' | 'support' | 'highway_alerts' | 'performance' | 'commissions' | 'verification_docs'>('trips');
+  const [commissionAccess, setCommissionAccess] = useState<CommissionAccessStatus | null>(null);
+  const [kycEligibility, setKycEligibility] = useState<KycEligibilityResult | null>(null);
+  const [pendingCommissionLoad, setPendingCommissionLoad] = useState<LoadItem | null>(null);
 
   useEffect(() => {
     const update = () => {
@@ -176,10 +184,79 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
     }
   };
 
+  useEffect(() => {
+    let active = true;
+    commissionClient
+      .getAccessStatus()
+      .then((res) => {
+        if (active && res.success) setCommissionAccess(res.access);
+      })
+      .catch(() => {});
+    kycClient
+      .getEligibility()
+      .then((res) => {
+        if (active && res.success) setKycEligibility(res.eligibility);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [currentUser.id, activeDriverTab]);
+
+  const kycBlockedForNewLoads = Boolean(
+    kycEligibility &&
+      ((kycEligibility.hasKycProfile && !kycEligibility.partnerEligibleForNewLoads) ||
+        kycEligibility.expiredDocumentsCount > 0 ||
+        (kycEligibility.totalRegisteredVehiclesCount > 0 && kycEligibility.eligibleVehiclesCount === 0))
+  );
+  const kycBlockReason =
+    kycEligibility?.blockingReasons?.[0] ||
+    'Complete Driver KYC and ensure your licence and vehicle documents are verified and non-expired before accepting new loads.';
+
+  const executeInstantAccept = (load: LoadItem) => {
+    const res = logisticsStore.instantAcceptLoad(load.id, currentUser, primaryVehicle?.id);
+    if (!res.success || !res.bookingId) {
+      showToast(res.message || 'Could not start ride.', 'error');
+      return;
+    }
+    const freightAmt = Number(load.targetBudgetInr || Math.round((load.estimatedDistanceKm || 100) * 34));
+    void commissionClient
+      .acceptCommissionTerms({
+        bookingId: res.bookingId,
+        loadId: load.id,
+        freightAmountInr: freightAmt,
+        vehicleCategory: primaryVehicle?.category || load.requiredVehicleCategory,
+        transporterId: currentUser.id,
+        transporterName: currentUser.businessName || currentUser.name,
+        driverId: currentUser.id,
+        customerId: load.customerId,
+        customerName: load.customerName,
+        termsAccepted: true
+      })
+      .catch(() => {});
+    showToast(res.message, 'success');
+    onNavigateToTrip(res.bookingId);
+  };
+
   const handleInstantAccept = (loadId: string) => {
     if (!partnerEligibility.isEligible) {
       showToast(`Load access locked: ${partnerEligibility.reason}`, 'error');
       setIsOnboardingOpen(true);
+      return;
+    }
+    if (kycBlockedForNewLoads) {
+      showToast(kycBlockReason, 'error');
+      setActiveDriverTab('verification_docs');
+      return;
+    }
+    if (commissionAccess?.isRestricted) {
+      showToast('New load acceptance paused due to overdue Zuggi commission. Please clear dues in Zuggi Commission & Payments.', 'error');
+      setActiveDriverTab('commissions');
+      return;
+    }
+    const targetLoad = openLoads.find((l) => l.id === loadId);
+    if (targetLoad) {
+      setPendingCommissionLoad(targetLoad);
       return;
     }
     const res = logisticsStore.instantAcceptLoad(loadId, currentUser, primaryVehicle?.id);
@@ -400,6 +477,30 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
             <ShieldCheck className="w-4 h-4" />
             <span>7. Trust &amp; Performance</span>
           </button>
+
+          <button
+            onClick={() => setActiveDriverTab('commissions')}
+            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-2 ${
+              activeDriverTab === 'commissions'
+                ? 'bg-[#E83E83] text-white shadow-md shadow-[#E83E83]/30'
+                : 'bg-white/5 text-gray-300 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            <IndianRupee className="w-4 h-4" />
+            <span>8. Zuggi Commission &amp; Payments</span>
+          </button>
+
+          <button
+            onClick={() => setActiveDriverTab('verification_docs')}
+            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-2 ${
+              activeDriverTab === 'verification_docs'
+                ? 'bg-[#E83E83] text-white shadow-md shadow-[#E83E83]/30'
+                : 'bg-white/5 text-gray-300 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>9. Verification &amp; Documents</span>
+          </button>
         </div>
       </div>
 
@@ -550,6 +651,39 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
           )}
 
           {/* RAPIDO / UBER STYLE INSTANT RIDE RADAR ON DRIVER HOME */}
+          {kycBlockedForNewLoads && (
+            <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs text-amber-950 space-y-0.5">
+                <p className="font-bold text-sm">Driver KYC / Document Verification Required for New Loads</p>
+                <p>{kycBlockReason}</p>
+                <p className="text-[11px] text-amber-800">
+                  Existing active trips, POD uploads, payments, and support remain fully accessible.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveDriverTab('verification_docs')}
+                className="px-4 py-2 rounded-xl bg-[#171318] hover:bg-black text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+              >
+                Open Verification &amp; Documents
+              </button>
+            </div>
+          )}
+          {commissionAccess?.isRestricted && (
+            <div className="bg-rose-50 border border-rose-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs text-rose-900 space-y-0.5">
+                <p className="font-bold text-sm">New Load Access Paused — Overdue Zuggi Commission</p>
+                <p>{commissionAccess.restrictionReason}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveDriverTab('commissions')}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+              >
+                Pay Commission Now
+              </button>
+            </div>
+          )}
           {!activeBooking && openLoads.length > 0 && (
             <div className="bg-white rounded-3xl p-5 sm:p-6 border border-gray-200 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
@@ -931,6 +1065,42 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
       {activeDriverTab === 'performance' && (
         <PartnerPerformanceSection user={currentUser} />
       )}
+
+      {/* SECTION 8: ZUGGI COMMISSION & PAYMENTS */}
+      {activeDriverTab === 'commissions' && (
+        <TransporterCommissionPanel transporterId={currentUser.id} />
+      )}
+
+      {/* SECTION 9: VERIFICATION & DOCUMENTS */}
+      {activeDriverTab === 'verification_docs' && (
+        <PartnerVerificationDocumentsPanel currentUser={currentUser} defaultPartnerType="individual_driver" />
+      )}
+
+      {/* Commission Terms Modal (Before Accepting New Load) */}
+      <CommissionTermsModal
+        open={Boolean(pendingCommissionLoad)}
+        onClose={() => setPendingCommissionLoad(null)}
+        onOpenCommissionsTab={() => setActiveDriverTab('commissions')}
+        freightAmountInr={
+          pendingCommissionLoad
+            ? Number(
+                pendingCommissionLoad.targetBudgetInr ||
+                  Math.round((pendingCommissionLoad.estimatedDistanceKm || 100) * 34)
+              )
+            : 0
+        }
+        vehicleCategory={pendingCommissionLoad?.requiredVehicleCategory}
+        routeLabel={
+          pendingCommissionLoad
+            ? `${pendingCommissionLoad.pickup?.city || 'Pickup'} → ${pendingCommissionLoad.delivery?.city || 'Delivery'}`
+            : undefined
+        }
+        onConfirmAccept={() => {
+          const target = pendingCommissionLoad;
+          setPendingCommissionLoad(null);
+          if (target) executeInstantAccept(target);
+        }}
+      />
 
       {/* KYC / Onboarding Modal if needed */}
       {isOnboardingOpen && (

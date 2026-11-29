@@ -54,6 +54,7 @@ import {
 } from '../../services/escrowClient';
 import { FleetEscrowTimelineCard } from '../escrow/FleetEscrowTimelineCard';
 import { TripOtpPanel } from '../trust/TripOtpPanel';
+import { commissionClient } from '../../services/commissionClient';
 
 interface DriverTripExecutionProps {
   bookingId: string | null;
@@ -835,6 +836,19 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
           })
           .catch(() => {});
       }
+      // Non-blocking additive hook for Transporter Commission POD verification
+      void commissionClient
+        .submitPod(booking.id, {
+          podReference: `POD-${booking.id.slice(-8).toUpperCase()}`,
+          podVerified: true,
+          routeSummary: `${booking.pickup.city} → ${booking.delivery.city}`,
+          transporterId: booking.transporterId,
+          driverId: booking.driverId,
+          customerId: booking.customerId,
+          freightAmountInr: Number(booking.totalAgreedAmountInr || 0),
+          loadId: booking.loadId
+        })
+        .catch(() => {});
       const msg = 'Trip verified & POD uploaded! 30% balance queued for auto-release.';
       setStatusFeedback({ text: msg });
       showToast(msg, 'success');

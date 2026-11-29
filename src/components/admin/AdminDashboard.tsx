@@ -42,6 +42,8 @@ import { ShipperLiveTracker } from '../tracking/ShipperLiveTracker';
 import { AdminFleetRadarMap } from '../maps/AdminFleetRadarMap';
 import { AdminAnalyticsCharts } from './AdminAnalyticsCharts';
 import { AdminTrustControlPanel } from '../trust/AdminTrustControlPanel';
+import { AdminCommissionPanel } from '../commission/AdminCommissionPanel';
+import { AdminKycVerificationPanel } from '../kyc/AdminKycVerificationPanel';
 
 interface AdminDashboardProps {
   currentUser: User;
@@ -62,7 +64,9 @@ type AdminTab =
   | 'disputes'
   | 'verification'
   | 'reports'
-  | 'trust';
+  | 'trust'
+  | 'commissions'
+  | 'kyc_verification';
 
 type BlockTarget =
   | { type: 'user'; id: string; label: string }
@@ -389,7 +393,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'disputes', label: `11. Disputes (${openDisputes})`, icon: LifeBuoy },
     { id: 'verification', label: '12. Partner KYC', icon: FileCheck },
     { id: 'reports', label: '13. Reports & CSV', icon: BarChart3 },
-    { id: 'trust', label: '14. Trust & Retention', icon: ShieldCheck }
+    { id: 'trust', label: '14. Trust & Retention', icon: ShieldCheck },
+    { id: 'commissions', label: '15. Commissions', icon: IndianRupee },
+    { id: 'kyc_verification', label: '16. Partner KYC & Vehicle Verification', icon: FileCheck }
   ];
 
   return (
@@ -1615,6 +1621,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* 14. TRUST, RETENTION & ANTI-DISINTERMEDIATION CONTROLS */}
       {activeTab === 'trust' && <AdminTrustControlPanel />}
+
+      {/* 15. TRANSPORTER COMMISSION MANAGEMENT */}
+      {activeTab === 'commissions' && <AdminCommissionPanel />}
+
+      {/* 16. PARTNER KYC & VEHICLE DOCUMENT VERIFICATION */}
+      {activeTab === 'kyc_verification' && <AdminKycVerificationPanel />}
 
       {/* 13. REPORTS & ANALYTICS */}
       {activeTab === 'reports' && (

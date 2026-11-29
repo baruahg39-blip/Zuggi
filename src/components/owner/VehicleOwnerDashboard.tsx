@@ -30,6 +30,11 @@ import { logisticsStore } from '../../services/store';
 import { showToast } from '../shared/Toast';
 import { PartnerOnboardingModal } from '../partner/PartnerOnboardingModal';
 import { PartnerPerformanceSection } from '../trust/PartnerPerformanceSection';
+import { TransporterCommissionPanel } from '../commission/TransporterCommissionPanel';
+import { CommissionTermsModal } from '../commission/CommissionTermsModal';
+import { commissionClient, type CommissionAccessStatus } from '../../services/commissionClient';
+import { PartnerVerificationDocumentsPanel } from '../kyc/PartnerVerificationDocumentsPanel';
+import { kycClient, type KycEligibilityResult } from '../../services/kycClient';
 
 interface VehicleOwnerDashboardProps {
   currentUser: User;
@@ -44,7 +49,10 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
   onOpenSupport,
   onViewInvoice
 }) => {
-  const [activeTab, setActiveTab] = useState<'find_loads' | 'vehicles' | 'bids' | 'bookings' | 'earnings' | 'drivers' | 'performance'>('find_loads');
+  const [activeTab, setActiveTab] = useState<'find_loads' | 'vehicles' | 'bids' | 'bookings' | 'earnings' | 'drivers' | 'performance' | 'commissions' | 'verification_docs'>('find_loads');
+  const [commissionAccess, setCommissionAccess] = useState<CommissionAccessStatus | null>(null);
+  const [kycEligibility, setKycEligibility] = useState<KycEligibilityResult | null>(null);
+  const [pendingCommissionLoad, setPendingCommissionLoad] = useState<LoadItem | null>(null);
   const [vehicles, setVehicles] = useState<CommercialVehicle[]>([]);
   const [loads, setLoads] = useState<LoadItem[]>([]);
   const [quotations, setQuotations] = useState<Quotation[]>([]);
@@ -184,6 +192,20 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
       return;
     }
 
+    if (kycBlockedForNewLoads) {
+      showToast(kycBlockReason, 'error');
+      setSelectedLoad(null);
+      setActiveTab('verification_docs');
+      return;
+    }
+
+    if (commissionAccess?.isRestricted) {
+      showToast('New load bidding paused due to overdue Zuggi commission. Please clear dues in Zuggi Commission & Payments.', 'error');
+      setSelectedLoad(null);
+      setActiveTab('commissions');
+      return;
+    }
+
     const chosenVehicle = vehicles.find((v) => v.id === bidVehicleId) || vehicles[0];
     if (!chosenVehicle) {
       showToast('Please register a commercial vehicle and wait for Admin RC verification first.', 'error');
@@ -224,22 +246,80 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
     }
   };
 
-  const handleInstantAccept = (load: LoadItem) => {
-    if (!partnerEligibility.isEligible) {
-      showToast(`Load access locked: ${partnerEligibility.reason}`, 'error');
-      setIsOnboardingOpen(true);
-      return;
-    }
+  useEffect(() => {
+    let active = true;
+    commissionClient
+      .getAccessStatus()
+      .then((res) => {
+        if (active && res.success) setCommissionAccess(res.access);
+      })
+      .catch(() => {});
+    kycClient
+      .getEligibility()
+      .then((res) => {
+        if (active && res.success) setKycEligibility(res.eligibility);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [currentUser.id, activeTab]);
+
+  const kycBlockedForNewLoads = Boolean(
+    kycEligibility &&
+      ((kycEligibility.hasKycProfile && !kycEligibility.partnerEligibleForNewLoads) ||
+        kycEligibility.expiredDocumentsCount > 0 ||
+        (kycEligibility.totalRegisteredVehiclesCount > 0 && kycEligibility.eligibleVehiclesCount === 0))
+  );
+  const kycBlockReason =
+    kycEligibility?.blockingReasons?.[0] ||
+    'Complete Partner KYC and ensure at least one vehicle has verified, non-expired documents before accepting new loads.';
+
+  const executeInstantAccept = (load: LoadItem) => {
     const chosenVehicle = vehicles.find((v) => v.isAvailable && !v.isBlocked && v.verificationStatus === 'verified') || vehicles[0];
     const res = logisticsStore.instantAcceptLoad(load.id, currentUser, chosenVehicle?.id);
     if (!res.success || !res.bookingId) {
       showToast(res.message || 'Could not accept ride.', 'error');
       return;
     }
+    const freightAmt = Number(load.targetBudgetInr || Math.round((load.estimatedDistanceKm || 100) * 34));
+    void commissionClient
+      .acceptCommissionTerms({
+        bookingId: res.bookingId,
+        loadId: load.id,
+        freightAmountInr: freightAmt,
+        vehicleCategory: chosenVehicle?.category || load.requiredVehicleCategory,
+        transporterId: currentUser.id,
+        transporterName: currentUser.businessName || currentUser.name,
+        driverId: chosenVehicle?.assignedDriverId || currentUser.id,
+        customerId: load.customerId,
+        customerName: load.customerName,
+        termsAccepted: true
+      })
+      .catch(() => {});
     showToast(res.message, 'success');
     if (onNavigateToTrip) {
       onNavigateToTrip(res.bookingId);
     }
+  };
+
+  const handleInstantAccept = (load: LoadItem) => {
+    if (!partnerEligibility.isEligible) {
+      showToast(`Load access locked: ${partnerEligibility.reason}`, 'error');
+      setIsOnboardingOpen(true);
+      return;
+    }
+    if (kycBlockedForNewLoads) {
+      showToast(kycBlockReason, 'error');
+      setActiveTab('verification_docs');
+      return;
+    }
+    if (commissionAccess?.isRestricted) {
+      showToast('New load acceptance paused due to overdue Zuggi commission. Please clear dues in Zuggi Commission & Payments.', 'error');
+      setActiveTab('commissions');
+      return;
+    }
+    setPendingCommissionLoad(load);
   };
 
   // Add new vehicle
@@ -379,7 +459,9 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
           { id: 'bookings', label: `My Bookings (${bookings.length})`, icon: Clock },
           { id: 'earnings', label: 'Earnings & Bank', icon: IndianRupee },
           { id: 'drivers', label: 'Driver Management', icon: UserCheck },
-          { id: 'performance', label: 'Trust & Performance', icon: ShieldCheck }
+          { id: 'performance', label: 'Trust & Performance', icon: ShieldCheck },
+          { id: 'commissions', label: 'Zuggi Commission & Payments', icon: FileText },
+          { id: 'verification_docs', label: 'Verification & Documents', icon: ShieldCheck }
         ].map((tab) => {
           const Icon = tab.icon;
           const isSel = activeTab === tab.id;
@@ -403,6 +485,39 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
       {/* TAB 1: FIND LOADS */}
       {activeTab === 'find_loads' && (
         <div className="space-y-5">
+          {kycBlockedForNewLoads && (
+            <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs text-amber-950 space-y-0.5">
+                <p className="font-bold text-sm">Partner / Vehicle Document Verification Required for New Loads</p>
+                <p>{kycBlockReason}</p>
+                <p className="text-[11px] text-amber-800">
+                  Existing active bookings, POD uploads, payments, and support remain fully accessible.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('verification_docs')}
+                className="px-4 py-2 rounded-xl bg-[#171318] hover:bg-black text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+              >
+                Open Verification &amp; Documents
+              </button>
+            </div>
+          )}
+          {commissionAccess?.isRestricted && (
+            <div className="bg-rose-50 border border-rose-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs text-rose-900 space-y-0.5">
+                <p className="font-bold text-sm">New Load Access Paused — Overdue Zuggi Commission</p>
+                <p>{commissionAccess.restrictionReason}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('commissions')}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+              >
+                Pay Commission Now
+              </button>
+            </div>
+          )}
           <div className="bg-white rounded-3xl p-5 border border-[#F2E8EE] shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-sm text-[#77717A]">
               <MapPin className="w-4 h-4 text-[#E83E83]" />
@@ -773,6 +888,14 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
       {/* TAB 7: PARTNER PERFORMANCE, VERIFIED BADGE & REFERRALS */}
       {activeTab === 'performance' && <PartnerPerformanceSection user={currentUser} />}
 
+      {/* TAB 8: ZUGGI COMMISSION & PAYMENTS */}
+      {activeTab === 'commissions' && <TransporterCommissionPanel transporterId={currentUser.id} />}
+
+      {/* TAB 9: VERIFICATION & DOCUMENTS */}
+      {activeTab === 'verification_docs' && (
+        <PartnerVerificationDocumentsPanel currentUser={currentUser} defaultPartnerType="vehicle_owner" />
+      )}
+
       {/* TAB 6: DRIVER MANAGEMENT */}
       {activeTab === 'drivers' && (
         <div className="space-y-4">
@@ -951,6 +1074,32 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
           </div>
         </div>
       )}
+
+      {/* Commission Terms Acceptance Modal (Shown before accepting load) */}
+      <CommissionTermsModal
+        open={Boolean(pendingCommissionLoad)}
+        onClose={() => setPendingCommissionLoad(null)}
+        onOpenCommissionsTab={() => setActiveTab('commissions')}
+        freightAmountInr={
+          pendingCommissionLoad
+            ? Number(
+                pendingCommissionLoad.targetBudgetInr ||
+                  Math.round((pendingCommissionLoad.estimatedDistanceKm || 100) * 34)
+              )
+            : 0
+        }
+        vehicleCategory={pendingCommissionLoad?.requiredVehicleCategory}
+        routeLabel={
+          pendingCommissionLoad
+            ? `${pendingCommissionLoad.pickup?.city || 'Pickup'} → ${pendingCommissionLoad.delivery?.city || 'Delivery'}`
+            : undefined
+        }
+        onConfirmAccept={() => {
+          const target = pendingCommissionLoad;
+          setPendingCommissionLoad(null);
+          if (target) executeInstantAccept(target);
+        }}
+      />
     </div>
   );
 };

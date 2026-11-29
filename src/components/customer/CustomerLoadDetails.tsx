@@ -44,6 +44,7 @@ import { ShipperPodApprovalBanner } from '../escrow/ShipperPodApprovalBanner';
 import { TripOtpPanel } from '../trust/TripOtpPanel';
 import { VerifiedPartnerBadge } from '../trust/VerifiedPartnerBadge';
 import { trustClient, type PartnerBadgeInfo } from '../../services/trustClient';
+import { commissionClient } from '../../services/commissionClient';
 import type { RebookTripPrefill } from '../../services/businessClient';
 import {
   applyClientSeo,
@@ -678,6 +679,13 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                   onLedgerUpdated={(nextLedger, nextTranches) => {
                     setEscrowLedger(nextLedger);
                     setEscrowTranches(nextTranches);
+                    if (nextLedger && nextLedger.escrow_state === 'FULLY_SETTLED') {
+                      void commissionClient
+                        .confirmDelivery(booking.id, {
+                          routeSummary: `${load.pickup.city} → ${load.delivery.city}`
+                        })
+                        .catch(() => {});
+                    }
                   }}
                 />
 
@@ -1000,6 +1008,11 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                       onClick={() => {
                         const podUrl = 'https://images.unsplash.com/photo-1450133064473-71024230f91b?auto=format&fit=crop&w=600&q=80';
                         logisticsStore.verifyDeliveryOtpAndComplete(booking.id, booking.deliveryOtp, podUrl);
+                        void commissionClient
+                          .confirmDelivery(booking.id, {
+                            routeSummary: `${load.pickup.city} → ${load.delivery.city}`
+                          })
+                          .catch(() => {});
                         setActionMessage({ text: 'Consignee OTP verified & delivery completed! You can now submit post-trip rating.' });
                         setTimeout(() => setActionMessage(null), 5000);
                       }}

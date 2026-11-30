@@ -7,7 +7,7 @@ export const CANONICAL_SITE_ORIGIN = 'https://zuggi.in';
 export interface ClientSeoConfig {
   title: string;
   description: string;
-  canonicalPath?: string;
+  canonicalPath?: string | null;
   ogType?: 'website' | 'product';
   ogImage?: string;
   robots?: string;
@@ -134,9 +134,13 @@ function upsertMetaTag(attrName: 'name' | 'property', attrValue: string, content
   el.setAttribute('content', content);
 }
 
-function upsertCanonical(url: string): void {
+function upsertCanonical(url: string | null): void {
   if (typeof document === 'undefined') return;
   let link = document.querySelector('link[rel="canonical"]');
+  if (!url) {
+    if (link) link.remove();
+    return;
+  }
   if (!link) {
     link = document.createElement('link');
     link.setAttribute('rel', 'canonical');
@@ -165,9 +169,11 @@ export function applyClientSeo(config: ClientSeoConfig): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
   const origin = CANONICAL_SITE_ORIGIN;
-  const canonicalPath = config.canonicalPath ?? window.location.pathname;
-  const normalizedPath = canonicalPath === '/' ? '/' : canonicalPath.replace(/\/+$/, '');
-  const canonicalUrl = `${origin}${normalizedPath}`;
+  const hasCanonical = config.canonicalPath !== null;
+  const canonicalPath = hasCanonical ? (config.canonicalPath ?? window.location.pathname) : null;
+  const normalizedPath =
+    canonicalPath === null ? null : canonicalPath === '/' ? '/' : canonicalPath.replace(/\/+$/, '');
+  const canonicalUrl = normalizedPath !== null ? `${origin}${normalizedPath}` : null;
   const ogImage = config.ogImage || `${origin}/og-zuggi.jpg`;
   const ogType = config.ogType || 'website';
 
@@ -181,12 +187,16 @@ export function applyClientSeo(config: ClientSeoConfig): void {
   }
 
   upsertMetaTag('property', 'og:type', ogType);
-  upsertMetaTag('property', 'og:url', canonicalUrl);
+  if (canonicalUrl) {
+    upsertMetaTag('property', 'og:url', canonicalUrl);
+  }
   upsertMetaTag('property', 'og:title', config.title);
   upsertMetaTag('property', 'og:description', config.description);
   upsertMetaTag('property', 'og:image', ogImage);
 
-  upsertMetaTag('name', 'twitter:url', canonicalUrl);
+  if (canonicalUrl) {
+    upsertMetaTag('name', 'twitter:url', canonicalUrl);
+  }
   upsertMetaTag('name', 'twitter:title', config.title);
   upsertMetaTag('name', 'twitter:description', config.description);
   upsertMetaTag('name', 'twitter:image', ogImage);

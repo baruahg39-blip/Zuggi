@@ -14,6 +14,7 @@ import {
   getFactualVehiclesByIds,
   type SeoLandingPageConfig
 } from '../src/data/seoLandingPages.js';
+import { isLegacyBotRecord } from './supabase.js';
 
 export interface PublicFreightListing {
   id: string;
@@ -402,7 +403,7 @@ export const PUBLIC_SEED_FREIGHT_LISTINGS: PublicFreightListing[] = [
     expectedDeliveryDateTime: '2026-10-30T14:00',
     status: 'in_transit',
     createdAt: '2026-10-28T09:15:00Z',
-    updatedAt: new Date().toISOString(),
+    updatedAt: '2026-10-28T09:15:00Z',
     matchedVehicleCount: 5,
     coveredTruck: true,
     refrigerationNeeded: false,
@@ -435,7 +436,7 @@ export const PUBLIC_SEED_FREIGHT_LISTINGS: PublicFreightListing[] = [
     expectedDeliveryDateTime: '2026-10-30T16:00',
     status: 'bidding',
     createdAt: '2026-10-28T11:40:00Z',
-    updatedAt: new Date().toISOString(),
+    updatedAt: '2026-10-28T11:40:00Z',
     matchedVehicleCount: 8,
     coveredTruck: true,
     refrigerationNeeded: false,
@@ -468,7 +469,7 @@ export const PUBLIC_SEED_FREIGHT_LISTINGS: PublicFreightListing[] = [
     expectedDeliveryDateTime: '2026-10-31T18:00',
     status: 'posted',
     createdAt: '2026-10-28T12:10:00Z',
-    updatedAt: new Date().toISOString(),
+    updatedAt: '2026-10-28T12:10:00Z',
     matchedVehicleCount: 4,
     coveredTruck: false,
     refrigerationNeeded: false,
@@ -605,6 +606,66 @@ function formatStatusLabel(status: string): string {
   }
 }
 
+const EVERGREEN_LASTMOD = {
+  homeAndSeoLanding: '2026-11-23',
+  freightFallback: '2026-11-23',
+  corridors: '2026-11-20',
+  fleet: '2026-11-20',
+  partner: '2026-11-20',
+  company: '2026-11-20',
+  legal: '2026-11-20',
+  deleteAccount: '2026-11-21'
+} as const;
+
+const SEED_LISTING_IDS = new Set(PUBLIC_SEED_FREIGHT_LISTINGS.map((s) => s.id));
+
+/**
+ * Filters raw Supabase vs_loads rows down to genuine, non-test, non-demo, non-blocked,
+ * non-cancelled records strictly for deriving authentic sitemap metadata (such as /freight lastmod).
+ * Never injects PUBLIC_SEED_FREIGHT_LISTINGS and never mutates database records.
+ */
+export function filterGenuineFreightRowsForSitemap(
+  dbRows: Array<{ data: any; updated_at?: string }>
+): PublicFreightListing[] {
+  const results: PublicFreightListing[] = [];
+  for (const row of dbRows) {
+    const raw = row?.data;
+    if (!raw || !raw.id) continue;
+    const id = String(raw.id);
+    if (
+      SEED_LISTING_IDS.has(id) ||
+      isLegacyBotRecord(raw) ||
+      /^load_(e2e|test|demo|mock)_/i.test(id) ||
+      /^(e2e|test|demo|mock)_/i.test(id)
+    ) {
+      continue;
+    }
+    const status = String(raw.status || '').toLowerCase();
+    if (status === 'cancelled' || status === 'blocked' || raw.isBlocked === true) {
+      continue;
+    }
+    const sanitized = sanitizePublicFreightListing(raw, row.updated_at);
+    if (sanitized) {
+      results.push(sanitized);
+    }
+  }
+  return results;
+}
+
+function getLatestGenuineFreightLastmod(genuineListings: PublicFreightListing[]): string {
+  let latestMs = 0;
+  for (const item of genuineListings) {
+    if (SEED_LISTING_IDS.has(item.id) || /^load_(e2e|test|demo|mock)_/i.test(item.id)) continue;
+    const candidate = item.updatedAt || item.createdAt;
+    if (!candidate) continue;
+    const ts = new Date(candidate).getTime();
+    if (!Number.isNaN(ts) && ts > latestMs) {
+      latestMs = ts;
+    }
+  }
+  return latestMs > 0 ? new Date(latestMs).toISOString().slice(0, 10) : EVERGREEN_LASTMOD.freightFallback;
+}
+
 export interface SitemapUrlEntry {
   loc: string;
   lastmod: string;
@@ -612,9 +673,12 @@ export interface SitemapUrlEntry {
   priority: string;
 }
 
-export function buildSitemapEntries(baseUrl: string, listings: PublicFreightListing[]): SitemapUrlEntry[] {
+export function buildSitemapEntries(
+  baseUrl: string,
+  genuineListings: PublicFreightListing[] = []
+): SitemapUrlEntry[] {
   const cleanBase = baseUrl.replace(/\/$/, '');
-  const today = new Date().toISOString().slice(0, 10);
+  const freightLastmod = getLatestGenuineFreightLastmod(genuineListings);
   const seen = new Set<string>();
   const entries: SitemapUrlEntry[] = [];
 
@@ -624,56 +688,45 @@ export function buildSitemapEntries(baseUrl: string, listings: PublicFreightList
     entries.push(entry);
   };
 
-  // 1. Core canonical pages (zero #fragments — every URL is crawlable)
-  push({ loc: `${cleanBase}/`, lastmod: today, changefreq: 'daily', priority: '1.0' });
-  push({ loc: `${cleanBase}/freight`, lastmod: today, changefreq: 'hourly', priority: '0.95' });
+  // 1. Core evergreen canonical pages (zero #fragments, zero ephemeral /freight/:loadId URLs)
+  push({ loc: `${cleanBase}/`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'daily', priority: '1.0' });
+  push({ loc: `${cleanBase}/freight`, lastmod: freightLastmod, changefreq: 'hourly', priority: '0.95' });
 
-  // 1b. Dedicated Regional & Commercial Freight SEO Landing Pages
+  // 1b. Dedicated Regional & Commercial Freight SEO Landing Pages (7 pages)
   for (const page of SEO_LANDING_PAGES) {
     push({
       loc: `${cleanBase}${page.slug}`,
-      lastmod: today,
+      lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding,
       changefreq: 'weekly',
       priority: '0.9'
     });
   }
 
-  push({ loc: `${cleanBase}/corridors`, lastmod: today, changefreq: 'weekly', priority: '0.85' });
-  push({ loc: `${cleanBase}/fleet`, lastmod: today, changefreq: 'weekly', priority: '0.85' });
-  push({ loc: `${cleanBase}/partner`, lastmod: today, changefreq: 'weekly', priority: '0.85' });
-  push({ loc: `${cleanBase}/about`, lastmod: today, changefreq: 'monthly', priority: '0.75' });
-  push({ loc: `${cleanBase}/contact`, lastmod: today, changefreq: 'monthly', priority: '0.7' });
-  push({ loc: `${cleanBase}/privacy`, lastmod: today, changefreq: 'monthly', priority: '0.5' });
-  push({ loc: `${cleanBase}/terms`, lastmod: today, changefreq: 'monthly', priority: '0.5' });
-  push({ loc: `${cleanBase}/refund-policy`, lastmod: today, changefreq: 'monthly', priority: '0.5' });
-  push({ loc: `${cleanBase}/delete-account`, lastmod: today, changefreq: 'monthly', priority: '0.5' });
+  push({ loc: `${cleanBase}/corridors`, lastmod: EVERGREEN_LASTMOD.corridors, changefreq: 'weekly', priority: '0.85' });
+  push({ loc: `${cleanBase}/fleet`, lastmod: EVERGREEN_LASTMOD.fleet, changefreq: 'weekly', priority: '0.85' });
+  push({ loc: `${cleanBase}/partner`, lastmod: EVERGREEN_LASTMOD.partner, changefreq: 'weekly', priority: '0.85' });
+  push({ loc: `${cleanBase}/about`, lastmod: EVERGREEN_LASTMOD.company, changefreq: 'monthly', priority: '0.75' });
+  push({ loc: `${cleanBase}/contact`, lastmod: EVERGREEN_LASTMOD.company, changefreq: 'monthly', priority: '0.7' });
+  push({ loc: `${cleanBase}/privacy`, lastmod: EVERGREEN_LASTMOD.legal, changefreq: 'monthly', priority: '0.5' });
+  push({ loc: `${cleanBase}/terms`, lastmod: EVERGREEN_LASTMOD.legal, changefreq: 'monthly', priority: '0.5' });
+  push({ loc: `${cleanBase}/refund-policy`, lastmod: EVERGREEN_LASTMOD.legal, changefreq: 'monthly', priority: '0.5' });
+  push({ loc: `${cleanBase}/delete-account`, lastmod: EVERGREEN_LASTMOD.deleteAccount, changefreq: 'monthly', priority: '0.5' });
 
-  // 2. Dynamic individual freight listings (/freight/:loadId)
-  for (const load of listings) {
-    const isOpen = load.status === 'posted' || load.status === 'bidding';
-    push({
-      loc: `${cleanBase}/freight/${encodeURIComponent(load.id)}`,
-      lastmod: toIsoDate(load.updatedAt || load.createdAt),
-      changefreq: isOpen ? 'hourly' : 'daily',
-      priority: isOpen ? '0.9' : '0.75'
-    });
-  }
-
-  // 3. Major freight corridor landing pages (/corridors/:slug)
+  // 2. Major freight corridor landing pages (/corridors/:slug — 12 pages)
   for (const corridor of SEO_CORRIDORS) {
     push({
       loc: `${cleanBase}/corridors/${encodeURIComponent(corridor.slug)}`,
-      lastmod: today,
+      lastmod: EVERGREEN_LASTMOD.corridors,
       changefreq: 'weekly',
       priority: '0.85'
     });
   }
 
-  // 4. Commercial vehicle category pages (/fleet/:categoryId)
+  // 3. Commercial vehicle category pages (/fleet/:categoryId — 10 pages)
   for (const vehicle of SEO_VEHICLE_CATEGORIES) {
     push({
       loc: `${cleanBase}/fleet/${encodeURIComponent(vehicle.id)}`,
-      lastmod: today,
+      lastmod: EVERGREEN_LASTMOD.fleet,
       changefreq: 'weekly',
       priority: '0.8'
     });
@@ -683,6 +736,12 @@ export function buildSitemapEntries(baseUrl: string, listings: PublicFreightList
 }
 
 export function renderUrlsetXml(entries: SitemapUrlEntry[]): string {
+  if (entries.length === 0) {
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+</urlset>`;
+  }
+
   const urlsXml = entries
     .map(
       (entry) => `  <url>
@@ -700,23 +759,18 @@ ${urlsXml}
 </urlset>`;
 }
 
-export function generateSiteSitemapXml(baseUrl: string, listings: PublicFreightListing[]): string {
-  return renderUrlsetXml(buildSitemapEntries(baseUrl, listings));
+export function generateSiteSitemapXml(
+  baseUrl: string,
+  genuineListings: PublicFreightListing[] = []
+): string {
+  return renderUrlsetXml(buildSitemapEntries(baseUrl, genuineListings));
 }
 
-export function generateFreightOnlySitemapXml(baseUrl: string, listings: PublicFreightListing[]): string {
-  const cleanBase = baseUrl.replace(/\/$/, '');
-  const today = new Date().toISOString().slice(0, 10);
-  const entries: SitemapUrlEntry[] = [
-    { loc: `${cleanBase}/freight`, lastmod: today, changefreq: 'hourly', priority: '0.95' },
-    ...listings.map((load) => ({
-      loc: `${cleanBase}/freight/${encodeURIComponent(load.id)}`,
-      lastmod: toIsoDate(load.updatedAt || load.createdAt),
-      changefreq: (load.status === 'posted' || load.status === 'bidding' ? 'hourly' : 'daily') as 'hourly' | 'daily',
-      priority: load.status === 'posted' || load.status === 'bidding' ? '0.9' : '0.75'
-    }))
-  ];
-  return renderUrlsetXml(entries);
+export function generateFreightOnlySitemapXml(
+  _baseUrl?: string,
+  _listings?: PublicFreightListing[]
+): string {
+  return renderUrlsetXml([]);
 }
 
 /**
@@ -1256,7 +1310,7 @@ export function resolveRouteSeo(
         title: 'Freight Listing Not Found | Zuggi Freight',
         description:
           'This freight listing may have been completed or archived. Browse live commercial truck loads across Assam, Northeast India & Pan-India on Zuggi.',
-        canonicalUrl,
+        canonicalUrl: '',
         ogType: 'website',
         ogImage: defaultImage,
         robots: 'noindex, follow',
@@ -1295,7 +1349,8 @@ export function resolveRouteSeo(
       canonicalUrl,
       ogType: 'product',
       ogImage: defaultImage,
-      robots: 'index, follow',
+      robots: 'noindex, follow',
+      httpStatus: 200,
       jsonLd: buildFreightListingJsonLd(cleanBase, listing),
       prerenderHtml: renderPrerenderShell(
         `${listing.pickupCity} to ${listing.deliveryCity} Commercial Freight Load`,
@@ -1764,23 +1819,32 @@ export function injectSeoIntoHtml(rawHtml: string, seo: ResolvedRouteSeo): strin
   html = replaceMetaByName(html, 'description', seo.description);
   html = replaceMetaByName(html, 'robots', seo.robots);
 
-  // Canonical Link
-  const canonicalTag = `<link rel="canonical" href="${escapeHtml(seo.canonicalUrl)}" />`;
-  if (/<link\s+rel=["']canonical["'][^>]*>/i.test(html)) {
-    html = html.replace(/<link\s+rel=["']canonical["'][^>]*>/i, canonicalTag);
+  // Canonical Link — strictly omitted on HTTP 404 / 410 error responses
+  const isErrorStatus = seo.httpStatus === 404 || seo.httpStatus === 410;
+  if (isErrorStatus || !seo.canonicalUrl) {
+    html = html.replace(/\s*<link\s+rel=["']canonical["'][^>]*>\s*/gi, '\n');
   } else {
-    html = html.replace('</head>', `  ${canonicalTag}\n  </head>`);
+    const canonicalTag = `<link rel="canonical" href="${escapeHtml(seo.canonicalUrl)}" />`;
+    if (/<link\s+rel=["']canonical["'][^>]*>/i.test(html)) {
+      html = html.replace(/<link\s+rel=["']canonical["'][^>]*>/i, canonicalTag);
+    } else {
+      html = html.replace('</head>', `  ${canonicalTag}\n  </head>`);
+    }
   }
 
   // OpenGraph Tags
   html = replaceMetaByProperty(html, 'og:type', seo.ogType);
-  html = replaceMetaByProperty(html, 'og:url', seo.canonicalUrl);
+  if (!isErrorStatus && seo.canonicalUrl) {
+    html = replaceMetaByProperty(html, 'og:url', seo.canonicalUrl);
+  }
   html = replaceMetaByProperty(html, 'og:title', seo.title);
   html = replaceMetaByProperty(html, 'og:description', seo.description);
   html = replaceMetaByProperty(html, 'og:image', seo.ogImage);
 
   // Twitter Cards
-  html = replaceMetaByName(html, 'twitter:url', seo.canonicalUrl);
+  if (!isErrorStatus && seo.canonicalUrl) {
+    html = replaceMetaByName(html, 'twitter:url', seo.canonicalUrl);
+  }
   html = replaceMetaByName(html, 'twitter:title', seo.title);
   html = replaceMetaByName(html, 'twitter:description', seo.description);
   html = replaceMetaByName(html, 'twitter:image', seo.ogImage);

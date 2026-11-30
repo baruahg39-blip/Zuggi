@@ -656,7 +656,7 @@ const BOT_RECORD_IDS = new Set([
   'tick_03'
 ]);
 
-function isLegacyBotRecord(rec: any): boolean {
+export function isLegacyBotRecord(rec: any): boolean {
   if (!rec) return false;
   if (rec.id === 'owner_baruahg39') return false;
   if (rec.isTestAccount === true || rec.isTestLoad === true || rec.isTestBid === true || rec.isTestBooking === true) {

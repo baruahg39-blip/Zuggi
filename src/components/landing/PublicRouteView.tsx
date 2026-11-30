@@ -150,8 +150,21 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
         description: `${selectedListing.goodsCategoryLabel} freight from ${selectedListing.pickupCity} to ${selectedListing.deliveryCity} (${selectedListing.estimatedDistanceKm} km). ${selectedListing.requiredVehicleName} needed. Bid directly on Zuggi.`,
         canonicalPath: `/freight/${encodeURIComponent(selectedListing.id)}`,
         ogType: 'product',
-        robots: 'index, follow',
+        robots: 'noindex, follow',
         jsonLd: buildClientFreightListingJsonLd(selectedListing)
+      });
+      return;
+    }
+
+    if (activeLoadId && !selectedListing && !loading) {
+      applyClientSeo({
+        title: 'Freight Listing Not Found | Zuggi Freight',
+        description:
+          'This freight listing may have been completed or archived. Browse live commercial truck loads across Assam, Northeast India & Pan-India on Zuggi.',
+        canonicalPath: null,
+        ogType: 'website',
+        robots: 'noindex, follow',
+        jsonLd: null
       });
       return;
     }
@@ -213,7 +226,7 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
         robots: 'index, follow'
       });
     }
-  }, [activeLoadId, selectedListing, activeCorridorSlug, selectedCorridor, activeVehicleId, selectedVehicle, cleanPath, listings]);
+  }, [activeLoadId, selectedListing, loading, activeCorridorSlug, selectedCorridor, activeVehicleId, selectedVehicle, cleanPath, listings]);
 
   const handleCopyLink = (path: string) => {
     const fullUrl = `${window.location.origin}${path}`;

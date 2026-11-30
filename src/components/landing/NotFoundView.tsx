@@ -13,7 +13,7 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({ pathname }) => {
       title: 'Page Not Found (404) | Zuggi Commercial Freight',
       description:
         'The requested page could not be found on Zuggi.in. Explore commercial truck booking, Assam freight corridors, vehicle categories, and live freight listings.',
-      canonicalPath: pathname || '/404',
+      canonicalPath: null,
       ogType: 'website',
       robots: 'noindex, follow',
       jsonLd: null

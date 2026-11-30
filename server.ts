@@ -44,6 +44,7 @@ import {
   SEO_VEHICLE_CATEGORIES,
   mergePublicFreightListings,
   sanitizePublicFreightListing,
+  filterGenuineFreightRowsForSitemap,
   generateSiteSitemapXml,
   generateFreightOnlySitemapXml,
   resolveRouteSeo,
@@ -2255,7 +2256,6 @@ app.get('/robots.txt', (_req, res) => {
       'User-agent: *',
       'Allow: /',
       'Allow: /sitemap.xml',
-      'Allow: /sitemap-freight.xml',
       'Allow: /truck-booking-guwahati',
       'Allow: /truck-transport-assam',
       'Allow: /truck-hire-guwahati-dibrugarh',
@@ -2276,40 +2276,32 @@ app.get('/robots.txt', (_req, res) => {
       'Disallow: /trips/',
       'Disallow: /track/',
       '',
-      `Sitemap: ${CANONICAL_BASE_URL}/sitemap.xml`,
-      `Sitemap: ${CANONICAL_BASE_URL}/sitemap-freight.xml`
+      `Sitemap: ${CANONICAL_BASE_URL}/sitemap.xml`
     ].join('\n')
   );
 });
 
 app.get('/sitemap.xml', async (_req, res) => {
   try {
-    const listings = await fetchPublicFreightCatalog();
-    const xml = generateSiteSitemapXml(CANONICAL_BASE_URL, listings);
+    const dbRows = await listSupabaseLoads(300);
+    const genuineListings = filterGenuineFreightRowsForSitemap(dbRows);
+    const xml = generateSiteSitemapXml(CANONICAL_BASE_URL, genuineListings);
     res.type('application/xml; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=900, stale-while-revalidate=1800');
     res.send(xml);
   } catch {
     console.error('[Sitemap Generator Error] Fallback sitemap served.');
-    const fallbackXml = generateSiteSitemapXml(CANONICAL_BASE_URL, mergePublicFreightListings([]));
+    const fallbackXml = generateSiteSitemapXml(CANONICAL_BASE_URL, []);
     res.type('application/xml; charset=utf-8');
     res.send(fallbackXml);
   }
 });
 
-app.get('/sitemap-freight.xml', async (_req, res) => {
-  try {
-    const listings = await fetchPublicFreightCatalog();
-    const xml = generateFreightOnlySitemapXml(CANONICAL_BASE_URL, listings);
-    res.type('application/xml; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=600, stale-while-revalidate=1200');
-    res.send(xml);
-  } catch {
-    console.error('[Freight Sitemap Error] Fallback freight sitemap served.');
-    const fallbackXml = generateFreightOnlySitemapXml(CANONICAL_BASE_URL, mergePublicFreightListings([]));
-    res.type('application/xml; charset=utf-8');
-    res.send(fallbackXml);
-  }
+app.get('/sitemap-freight.xml', (_req, res) => {
+  const xml = generateFreightOnlySitemapXml();
+  res.type('application/xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=600, stale-while-revalidate=1200');
+  res.send(xml);
 });
 
 function getRequestPathname(req: express.Request): string {

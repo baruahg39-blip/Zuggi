@@ -29,22 +29,14 @@ import { logisticsStore } from '../../services/store';
 import { ShipperLiveTrackingScreen } from '../tracking/ShipperLiveTrackingScreen';
 import { DriverGpsSimulatorModal } from '../tracking/DriverGpsSimulatorModal';
 import { TripFeedbackModal } from './TripFeedbackModal';
-import { CashfreeEscrowModal } from '../payments/CashfreeEscrowModal';
 import { RaiseDisputeModal } from '../payments/RaiseDisputeModal';
 import { showToast } from '../shared/Toast';
 import { PaymentReceiptModal } from '../payments/PaymentReceiptModal';
-import {
-  escrowClient,
-  type TripEscrowLedger,
-  type EscrowPayoutTranche,
-  type FleetVendorSummary
-} from '../../services/escrowClient';
-import { ShipperCheckoutBreakdownCard } from '../escrow/ShipperCheckoutBreakdownCard';
-import { ShipperPodApprovalBanner } from '../escrow/ShipperPodApprovalBanner';
 import { TripOtpPanel } from '../trust/TripOtpPanel';
 import { VerifiedPartnerBadge } from '../trust/VerifiedPartnerBadge';
 import { trustClient, type PartnerBadgeInfo } from '../../services/trustClient';
 import { commissionClient } from '../../services/commissionClient';
+import { zuggiOpsClient } from '../../services/zuggiOpsClient';
 import type { RebookTripPrefill } from '../../services/businessClient';
 import {
   applyClientSeo,
@@ -78,16 +70,13 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
   const [processingQuoteId, setProcessingQuoteId] = useState<string | null>(null);
   const [showRatingModal, setShowRatingModal] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<TripFeedback | undefined>(undefined);
-  const [escrowModalStage, setEscrowModalStage] = useState<'advance_90' | 'balance_10' | null>(null);
   const [showReceiptModal, setShowReceiptModal] = useState<boolean>(false);
   const [showDisputeModal, setShowDisputeModal] = useState<boolean>(false);
   const [showDriverSimulator, setShowDriverSimulator] = useState<boolean>(false);
   const [simulatorTripId, setSimulatorTripId] = useState<string>('');
   const [simulatorToken, setSimulatorToken] = useState<string>('');
   const [confirmCancel, setConfirmCancel] = useState<boolean>(false);
-  const [escrowLedger, setEscrowLedger] = useState<TripEscrowLedger | null>(null);
-  const [escrowTranches, setEscrowTranches] = useState<EscrowPayoutTranche[]>([]);
-  const [escrowVendor, setEscrowVendor] = useState<FleetVendorSummary | null>(null);
+  const [resendingPin, setResendingPin] = useState<boolean>(false);
   const currentUser = logisticsStore.getCurrentUser();
 
   const assignedQuote = quotations.find((q) => q.id === booking?.quotationId);
@@ -127,27 +116,27 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
     return unsub;
   }, [loadId]);
 
-  useEffect(() => {
-    let active = true;
-    if (!booking?.id) {
-      setEscrowLedger(null);
-      setEscrowTranches([]);
-      setEscrowVendor(null);
-      return;
+  const handleResendPinToReceiver = async () => {
+    if (!load || resendingPin) return;
+    setResendingPin(true);
+    try {
+      const res = await zuggiOpsClient.resendDeliveryPin(load.id, {
+        receiverName: load.receiverName || load.delivery.contactName,
+        receiverPhone: load.receiverPhone || load.delivery.contactPhone,
+        pin: load.deliveryPodPin || load.deliveryOtp
+      });
+      if (res.success) {
+        showToast(res.message || 'Delivery POD PIN resent to receiver.', 'success');
+        setActionMessage({ text: res.message || 'Delivery POD PIN resent to receiver.' });
+      } else {
+        showToast(res.message || 'Unable to resend PIN.', 'error');
+      }
+    } catch {
+      showToast('Failed to resend PIN.', 'error');
+    } finally {
+      setResendingPin(false);
     }
-    escrowClient
-      .getTripEscrowLedger(booking.id)
-      .then((res) => {
-        if (!active || !res.success) return;
-        setEscrowLedger(res.ledger || null);
-        setEscrowTranches(res.tranches || []);
-        setEscrowVendor(res.vendor || null);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [booking?.id]);
+  };
 
   // Inject dynamic meta tags & Schema.org Structured Data for this individual freight listing
   useEffect(() => {
@@ -434,18 +423,26 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
       {/* Live Map Tracking Panel (If In Transit / Assigned) */}
       {isTrackingAvailable && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span>
-              Live Vehicle GPS Telemetry & Route
+              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+              Live Vehicle GPS Telemetry &amp; Route
             </h3>
-            {load.deliveryOtp && (
-              <div className="flex items-center gap-2 bg-slate-900 px-3 py-1 rounded-lg border border-amber-500/30">
+            {(load.deliveryPodPin || load.deliveryOtp) && (
+              <div className="flex flex-wrap items-center gap-2 bg-slate-900 px-3 py-1.5 rounded-lg border border-amber-500/30">
                 <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                <span className="text-xs text-slate-300">Delivery Confirmation OTP:</span>
-                <span className="text-xs font-mono font-black text-amber-400 tracking-wider">
-                  {load.deliveryOtp}
+                <span className="text-xs text-slate-300">Delivery POD PIN:</span>
+                <span className="text-sm font-mono tabular-nums font-black text-amber-400 tracking-widest">
+                  {load.deliveryPodPin || load.deliveryOtp}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => void handleResendPinToReceiver()}
+                  disabled={resendingPin}
+                  className="ml-1 px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-[11px] font-bold transition cursor-pointer"
+                >
+                  {resendingPin ? 'Sending...' : 'Resend PIN to Receiver'}
+                </button>
               </div>
             )}
           </div>
@@ -571,24 +568,66 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
               </div>
 
               <div className="space-y-3 text-xs">
-                <div>
-                  <div className="text-slate-400">Transporter Fleet:</div>
-                  <div className="text-sm font-bold text-slate-100">{assignedTransporterName}</div>
+                {/* Driver Live Selfie + Verified Identity Card */}
+                <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-950 border border-slate-800">
+                  {assignedDriverUser?.selfieUrl ? (
+                    <img
+                      src={assignedDriverUser.selfieUrl}
+                      alt={assignedDriverName}
+                      referrerPolicy="no-referrer"
+                      className="w-14 h-14 rounded-xl object-cover border border-emerald-500/40 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-14 h-14 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-sm font-bold text-slate-200 shrink-0">
+                      {assignedDriverName
+                        .split(' ')
+                        .map((p) => p[0])
+                        .join('')
+                        .slice(0, 2)
+                        .toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="text-sm font-bold text-slate-100 truncate">{assignedDriverName}</div>
+                    <div className="text-xs text-slate-400 font-mono tabular-nums">
+                      {assignedDriverPhone || 'Phone verified'}
+                    </div>
+                    <div className="text-xs font-mono font-bold text-amber-400">{assignedVehicleReg}</div>
+                  </div>
                 </div>
 
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Vehicle Assigned:</span>
-                  <span className="font-mono font-bold text-amber-400">{assignedVehicleReg}</span>
+                  <span className="text-slate-400">Transporter Fleet:</span>
+                  <span className="font-semibold text-slate-100">{assignedTransporterName}</span>
                 </div>
 
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Driver Contact:</span>
-                  <span className="font-semibold text-slate-200">
-                    {assignedDriverName} {assignedDriverPhone ? `(${assignedDriverPhone})` : ''}
-                  </span>
-                </div>
+                {/* Delivery POD PIN Box with Resend PIN to Receiver */}
+                {(load.deliveryPodPin || load.deliveryOtp) && (
+                  <div className="p-3 rounded-xl bg-slate-950 border border-amber-500/30 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="text-[11px] text-slate-400 block">4-Digit Delivery POD PIN</span>
+                        <span className="text-lg font-mono tabular-nums font-black text-amber-400 tracking-widest">
+                          {load.deliveryPodPin || load.deliveryOtp}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleResendPinToReceiver()}
+                        disabled={resendingPin}
+                        className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-[11px] font-bold transition cursor-pointer"
+                      >
+                        {resendingPin ? 'Sending...' : 'Resend PIN to Receiver'}
+                      </button>
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Receiver: <strong className="text-slate-200">{load.receiverName || load.delivery.contactName}</strong>{' '}
+                      {load.receiverPhone || load.delivery.contactPhone ? `(${load.receiverPhone || load.delivery.contactPhone})` : ''}
+                    </div>
+                  </div>
+                )}
 
-                {/* 1-Tap Direct Call, WhatsApp Driver & Share Delivery OTP */}
+                {/* 1-Tap Direct Call & WhatsApp Driver */}
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   {assignedDriverPhone && (
                     <>
@@ -612,24 +651,11 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                       </a>
                     </>
                   )}
-                  {load.deliveryOtp && (
-                    <a
-                      href={`https://wa.me/${load.delivery.contactPhone ? '91' + load.delivery.contactPhone.replace(/\D/g, '').slice(-10) : ''}?text=${encodeURIComponent(
-                        `Zuggi Shipment Update:\nRoute: ${load.pickup.city} → ${load.delivery.city}\nTruck: ${assignedVehicleReg}\nDriver: ${assignedDriverName} (${assignedDriverPhone || 'Assigned'})\nSecret Delivery OTP: ${load.deliveryOtp}\nShare this OTP with the driver ONLY after receiving & verifying the goods.`
-                      )}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 font-bold text-xs flex items-center justify-center gap-1.5 transition"
-                    >
-                      <KeyRound className="w-3.5 h-3.5" />
-                      <span>Share Truck Details &amp; Delivery OTP on WhatsApp</span>
-                    </a>
-                  )}
                 </div>
 
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400">Total Agreed Fare:</span>
-                  <span className="font-bold text-base text-emerald-400 font-mono">
+                  <span className="font-bold text-base text-emerald-400 font-mono tabular-nums">
                     ₹{(Number(booking.totalAgreedAmountInr) || 0).toLocaleString('en-IN')}
                   </span>
                 </div>
@@ -666,257 +692,23 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                   />
                 </div>
 
-                {/* SHIPPER POD APPROVAL & 2-HOUR AUTO-RELEASE BANNER */}
-                <ShipperPodApprovalBanner
-                  tripId={booking.id}
-                  ledger={escrowLedger}
-                  tranches={escrowTranches}
-                  podUploadedFallback={Boolean(
-                    booking.podDocumentUrl ||
-                      booking.status === 'delivered' ||
-                      booking.status === 'completed'
-                  )}
-                  onLedgerUpdated={(nextLedger, nextTranches) => {
-                    setEscrowLedger(nextLedger);
-                    setEscrowTranches(nextTranches);
-                    if (nextLedger && nextLedger.escrow_state === 'FULLY_SETTLED') {
-                      void commissionClient
-                        .confirmDelivery(booking.id, {
-                          routeSummary: `${load.pickup.city} → ${load.delivery.city}`
-                        })
-                        .catch(() => {});
-                    }
-                  }}
-                />
-
-                {/* CASHFREE 70% LOADING ADVANCE + 30% POD BALANCE ESCROW BREAKDOWN */}
-                <ShipperCheckoutBreakdownCard
-                  tripId={booking.id}
-                  totalFreightInr={Number(booking.totalAgreedAmountInr) || 0}
-                  driverId={booking.driverId}
-                  vendorName={assignedTransporterName}
-                  customerName={currentUser?.name}
-                  customerPhone={currentUser?.phone}
-                  customerEmail={currentUser?.email}
-                  ledger={escrowLedger}
-                  tranches={escrowTranches}
-                  vendor={escrowVendor}
-                  onLedgerUpdated={(nextLedger, nextTranches) => {
-                    setEscrowLedger(nextLedger);
-                    setEscrowTranches(nextTranches);
-                  }}
-                  compact
-                />
-
-                {/* PRACTICAL 2-STEP FREIGHT PAYMENT CARD */}
-                <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-800/80">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
-                      <CreditCard className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Freight Payment (2 Steps)</span>
-                    </div>
-                    <span className="text-[11px] text-slate-400">90% Pickup · 10% Delivery</span>
+                {/* Direct Freight Settlement Note (Zero Online Payment Gateway) */}
+                <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-400">
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span>Direct Freight Settlement</span>
                   </div>
-
-                  {/* Step 1: 90% Advance */}
-                  {(() => {
-                    const advAmt = booking.customerAdvanceAmountInr || Math.round(booking.totalAgreedAmountInr * 0.90);
-                    const advStatus = booking.paymentAdvanceStatus;
-                    const advMethod = booking.advancePaymentMethod;
-                    const isPaid = advStatus === 'paid';
-                    const isProcessing = advStatus === 'processing';
-                    const isDirect = advMethod === 'pay_driver_direct';
-                    return (
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between text-xs bg-slate-900/80 p-2.5 rounded-lg border border-slate-800/60 gap-2">
-                          <div className="min-w-0">
-                            <div className="font-semibold text-slate-200 flex items-center gap-1.5">
-                              {isPaid ? (
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                              ) : isProcessing ? (
-                                <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                              ) : (
-                                <div className="w-3.5 h-3.5 rounded-full border border-amber-500/80 shrink-0" />
-                              )}
-                              <span>Step 1: 90% Advance</span>
-                            </div>
-                            <span className="text-[10px] text-slate-400 block mt-0.5 truncate">
-                              {isPaid
-                                ? isDirect
-                                  ? 'Paid directly to driver at pickup'
-                                  : booking.advancePaymentUtr
-                                  ? `Verified · UTR ${booking.advancePaymentUtr}`
-                                  : 'Verified & Paid'
-                                : isProcessing
-                                ? isDirect
-                                  ? 'Pay driver at pickup · Driver will confirm receipt'
-                                  : `UTR ${booking.advancePaymentUtr || ''} · Verifying with Zuggi Admin`
-                                : 'Pay via UPI, Bank Transfer, or Pay Driver at Pickup'}
-                            </span>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <div className="font-mono tabular-nums font-bold text-emerald-400 text-xs">
-                              ₹{advAmt.toLocaleString('en-IN')}
-                            </div>
-                            <span
-                              className={`text-[10px] font-bold uppercase ${
-                                isPaid ? 'text-emerald-400' : isProcessing ? 'text-amber-400' : 'text-slate-400'
-                              }`}
-                            >
-                              {isPaid
-                                ? 'Paid'
-                                : isProcessing
-                                ? isDirect
-                                  ? 'Pay at Pickup'
-                                  : 'Verifying UTR'
-                                : 'Unpaid'}
-                            </span>
-                          </div>
-                        </div>
-
-                        {booking.advanceRejectionNote && !isPaid && !isProcessing && (
-                          <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
-                            <strong>Re-submit needed:</strong> {booking.advanceRejectionNote}
-                          </div>
-                        )}
-
-                        {!isPaid && (
-                          <button
-                            type="button"
-                            onClick={() => setEscrowModalStage('advance_90')}
-                            className={`w-full min-h-[40px] px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer ${
-                              isProcessing
-                                ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
-                                : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md'
-                            }`}
-                          >
-                            <CreditCard className="w-4 h-4" />
-                            <span>
-                              {isProcessing
-                                ? 'Change Payment Method / Update UTR'
-                                : `Pay 90% Advance (₹${advAmt.toLocaleString('en-IN')})`}
-                            </span>
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })()}
-
-                  {/* Step 2: 10% Final Balance */}
-                  {(() => {
-                    const balAmt = booking.customerBalanceAmountInr || Math.round(booking.totalAgreedAmountInr * 0.10);
-                    const balStatus = booking.paymentBalanceStatus;
-                    const balMethod = booking.balancePaymentMethod;
-                    const isPaid = balStatus === 'paid';
-                    const isProcessing = balStatus === 'processing';
-                    const isDirect = balMethod === 'pay_driver_direct';
-                    const canPayBalance =
-                      !isPaid &&
-                      (load.status === 'at_destination' ||
-                        load.status === 'delivered' ||
-                        load.status === 'completed' ||
-                        booking.status === 'at_destination' ||
-                        booking.status === 'delivered' ||
-                        booking.status === 'completed');
-
-                    return (
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between text-xs bg-slate-900/80 p-2.5 rounded-lg border border-slate-800/60 gap-2">
-                          <div className="min-w-0">
-                            <div className="font-semibold text-slate-200 flex items-center gap-1.5">
-                              {isPaid ? (
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                              ) : isProcessing ? (
-                                <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                              ) : (
-                                <div className="w-3.5 h-3.5 rounded-full border border-slate-700 shrink-0" />
-                              )}
-                              <span>Step 2: 10% Final Balance</span>
-                            </div>
-                            <span className="text-[10px] text-slate-400 block mt-0.5 truncate">
-                              {isPaid
-                                ? isDirect
-                                  ? 'Paid directly to driver at delivery'
-                                  : booking.balancePaymentUtr
-                                  ? `Verified · UTR ${booking.balancePaymentUtr}`
-                                  : 'Verified & Paid'
-                                : isProcessing
-                                ? isDirect
-                                  ? 'Pay driver at delivery · Driver will confirm receipt'
-                                  : `UTR ${booking.balancePaymentUtr || ''} · Verifying with Zuggi Admin`
-                                : 'Pay upon safe delivery & unloading'}
-                            </span>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <div className="font-mono tabular-nums font-bold text-slate-200 text-xs">
-                              ₹{balAmt.toLocaleString('en-IN')}
-                            </div>
-                            <span
-                              className={`text-[10px] font-bold uppercase ${
-                                isPaid ? 'text-emerald-400' : isProcessing ? 'text-amber-400' : 'text-slate-400'
-                              }`}
-                            >
-                              {isPaid
-                                ? 'Paid'
-                                : isProcessing
-                                ? isDirect
-                                  ? 'Pay at Delivery'
-                                  : 'Verifying UTR'
-                                : 'On Delivery'}
-                            </span>
-                          </div>
-                        </div>
-
-                        {booking.balanceRejectionNote && !isPaid && !isProcessing && (
-                          <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
-                            <strong>Re-submit needed:</strong> {booking.balanceRejectionNote}
-                          </div>
-                        )}
-
-                        {canPayBalance && (
-                          <button
-                            type="button"
-                            onClick={() => setEscrowModalStage('balance_10')}
-                            className={`w-full min-h-[40px] px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer ${
-                              isProcessing
-                                ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
-                                : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-md'
-                            }`}
-                          >
-                            <CreditCard className="w-4 h-4" />
-                            <span>
-                              {isProcessing
-                                ? 'Change Payment Method / Update UTR'
-                                : `Pay 10% Final Balance (₹${balAmt.toLocaleString('en-IN')})`}
-                            </span>
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })()}
-
-                  {/* Active Dispute Alert if any */}
-                  {booking.dispute && (booking.dispute.status === 'OPEN' || booking.dispute.status === 'INVESTIGATING') && (
-                    <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px] space-y-1">
-                      <div className="font-bold flex items-center gap-1 text-rose-400">
-                        <ShieldAlert className="w-3.5 h-3.5" />
-                        <span>Driver Final Payout On Hold (Dispute Open)</span>
-                      </div>
-                      <p className="text-[10px] text-rose-300/80">
-                        Reason: {booking.dispute.reason.replace(/_/g, ' ').toUpperCase()} — ₹{booking.dispute.heldAmountInr.toLocaleString('en-IN')} held pending Admin review.
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Receipt & Dispute Action Row */}
-                  <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800/80">
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Pay freight directly to Driver/Transporter via Cash, UPI, or Bank Transfer upon delivery.
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800/80">
                     <button
                       type="button"
                       onClick={() => setShowReceiptModal(true)}
                       className="min-h-[38px] px-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition border border-slate-800 cursor-pointer"
                     >
                       <Receipt className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Payment Receipt</span>
+                      <span>Summary Receipt</span>
                     </button>
 
                     {(!booking.dispute || booking.dispute.status === 'RESOLVED_RELEASED') && (
@@ -926,7 +718,7 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                         className="min-h-[38px] px-2 rounded-lg bg-slate-900 hover:bg-rose-950/40 hover:text-rose-300 text-slate-400 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition border border-slate-800 hover:border-rose-800/50 cursor-pointer"
                       >
                         <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />
-                        <span>Raise Dispute</span>
+                        <span>Raise Issue</span>
                       </button>
                     )}
                   </div>
@@ -1234,20 +1026,6 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
             setFeedback(f);
             setActionMessage({ text: '⭐ Driver feedback published successfully! Transporter rating updated.' });
             setTimeout(() => setActionMessage(null), 4000);
-          }}
-        />
-      )}
-
-      {/* Cashfree Easy Split Escrow Payment Modal */}
-      {escrowModalStage && booking && currentUser && (
-        <CashfreeEscrowModal
-          booking={booking}
-          stage={escrowModalStage}
-          currentUser={currentUser}
-          onClose={() => setEscrowModalStage(null)}
-          onPaymentSuccess={(msg) => {
-            setActionMessage({ text: msg });
-            setTimeout(() => setActionMessage(null), 6000);
           }}
         />
       )}

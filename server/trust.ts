@@ -730,7 +730,7 @@ async function computePartnerPerformanceForUser(
   cachedUsers?: any[],
   cachedVehicles?: any[]
 ) {
-  const bookings = cachedBookings ?? (await listSupabaseTableData('vs_bookings', 1000));
+  const bookings = cachedBookings ?? (await listSupabaseTableData('zuggi_bookings', 1000));
   const vehicles = cachedVehicles ?? (await findSupabaseVehiclesByOwner(partnerUserId));
   const ownedVehicleIds = new Set(
     vehicles
@@ -1524,8 +1524,8 @@ trustRouter.get('/trust/partners/verified-map', async (_req, res) => {
   // Non-PII public badge & tier map for vehicle cards, quotations, and profiles
   const settings = await loadSettings();
   const verifications = await listAllPartnerVerifications();
-  const bookings = await listSupabaseTableData('vs_bookings', 1000);
-  const users = await listSupabaseTableData('vs_users', 500);
+  const bookings = await listSupabaseTableData('zuggi_bookings', 1000);
+  const users = await listSupabaseTableData('zuggi_users', 500);
 
   const badgeMap: Record<
     string,
@@ -2723,8 +2723,8 @@ trustRouter.get('/trust/admin/overview', async (req, res) => {
   const settings = await loadSettings();
   const [bookings, users, verifications, verificationLogs, complaints, otpLogs, protectionIncidents, referralEvents, rewardTransactions] =
     await Promise.all([
-      listSupabaseTableData('vs_bookings', 1000),
-      listSupabaseTableData('vs_users', 500),
+      listSupabaseTableData('zuggi_bookings', 1000),
+      listSupabaseTableData('zuggi_users', 500),
       listAllPartnerVerifications(),
       listPartnerVerificationLogs(),
       listComplaints(),

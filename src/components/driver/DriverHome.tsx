@@ -26,6 +26,7 @@ import { Booking, CommercialVehicle, LoadItem, User } from '../../types';
 import { logisticsStore } from '../../services/store';
 import { showToast } from '../shared/Toast';
 import { PartnerOnboardingModal } from '../partner/PartnerOnboardingModal';
+import { CommissionLockBanner } from './CommissionLockBanner';
 import { NortheastHighwayAlerts } from './NortheastHighwayAlerts';
 import { PartnerPerformanceSection } from '../trust/PartnerPerformanceSection';
 import { TransporterCommissionPanel } from '../commission/TransporterCommissionPanel';
@@ -60,6 +61,7 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
   onOpenSupport,
   onOpenPermissions
 }) => {
+  const [liveUser, setLiveUser] = useState<User>(currentUser);
   const [vehicles, setVehicles] = useState<CommercialVehicle[]>([]);
   const [activeBooking, setActiveBooking] = useState<Booking | undefined>(undefined);
   const [driverBookings, setDriverBookings] = useState<Booking[]>([]);
@@ -99,6 +101,7 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
 
   useEffect(() => {
     const update = () => {
+      setLiveUser(logisticsStore.getUserById(currentUser.id) || currentUser);
       setPartnerEligibility(logisticsStore.checkPartnerBookingEligibility(currentUser.id));
       const allVehicles = logisticsStore.getVehicles().filter((v) => !v.isBlocked);
       const myVehicles = allVehicles.filter(
@@ -239,6 +242,10 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
   };
 
   const handleInstantAccept = (loadId: string) => {
+    if (liveUser.hasUnpaidCommission) {
+      showToast('Account locked: settle pending Zuggi platform commission via UPI UTR to accept loads.', 'error');
+      return;
+    }
     if (!partnerEligibility.isEligible) {
       showToast(`Load access locked: ${partnerEligibility.reason}`, 'error');
       setIsOnboardingOpen(true);
@@ -463,7 +470,6 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
           >
             <Radio className="w-4 h-4 text-[#E83E83]" />
             <span>6. Highway Traffic & Alerts</span>
-            <span className="w-2 h-2 rounded-full bg-[#E83E83] animate-pulse" />
           </button>
 
           <button
@@ -503,6 +509,14 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
           </button>
         </div>
       </div>
+
+      {/* HARD COMMISSION LOCK BANNER (Unpaid Platform Commission) */}
+      {liveUser.hasUnpaidCommission && (
+        <CommissionLockBanner
+          currentUser={liveUser}
+          onUnlocked={() => setLiveUser(logisticsStore.getUserById(currentUser.id) || liveUser)}
+        />
+      )}
 
       {/* BACKEND ADMIN VERIFICATION LOCK BANNER (New / Unverified Drivers & Owners) */}
       {!partnerEligibility.isEligible && (
@@ -684,12 +698,11 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
               </button>
             </div>
           )}
-          {!activeBooking && openLoads.length > 0 && (
+          {!liveUser.hasUnpaidCommission && !activeBooking && openLoads.length > 0 && (
             <div className="bg-white rounded-3xl p-5 sm:p-6 border border-gray-200 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
                 <div>
                   <span className="text-[10px] font-black uppercase tracking-wider text-emerald-600 flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
                     <span>Live Instant Dispatch Radar</span>
                   </span>
                   <h3 className="text-base font-black text-[#171318]">Ready-to-Accept Loads ({openLoads.length})</h3>

@@ -3,20 +3,20 @@ import crypto from 'crypto';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 export type SupabaseSyncTable =
-  | 'vs_users'
-  | 'vs_vehicles'
-  | 'vs_loads'
-  | 'vs_quotations'
-  | 'vs_bookings'
-  | 'vs_support_tickets';
+  | 'zuggi_users'
+  | 'zuggi_vehicles'
+  | 'zuggi_loads'
+  | 'zuggi_quotations'
+  | 'zuggi_bookings'
+  | 'zuggi_support_tickets';
 
 const ALLOWED_SYNC_TABLES = new Set<SupabaseSyncTable>([
-  'vs_users',
-  'vs_vehicles',
-  'vs_loads',
-  'vs_quotations',
-  'vs_bookings',
-  'vs_support_tickets'
+  'zuggi_users',
+  'zuggi_vehicles',
+  'zuggi_loads',
+  'zuggi_quotations',
+  'zuggi_bookings',
+  'zuggi_support_tickets'
 ]);
 
 let cachedClient: SupabaseClient | null = null;
@@ -440,6 +440,14 @@ export function filterSelfUserFields(user: any) {
     email: user.email || '',
     role: user.role || 'customer',
     avatarUrl: user.avatarUrl,
+    selfieUrl: user.selfieUrl,
+    dlUrl: user.dlUrl,
+    panUrl: user.panUrl,
+    aadhaarUrl: user.aadhaarUrl,
+    kycStatus: user.kycStatus || (user.isVerified ? 'APPROVED' : 'PENDING'),
+    kycRejectionReason: user.kycRejectionReason,
+    hasUnpaidCommission: Boolean(user.hasUnpaidCommission),
+    pendingCommissionAmount: Number(user.pendingCommissionAmount || 0),
     businessName: user.businessName,
     gstin: user.gstin,
     pan: user.pan,
@@ -471,7 +479,7 @@ function filterAdminUserFields(user: any) {
   return filterSelfUserFields(user);
 }
 
-// Minimal non-PII public display stub for other users referenced in marketplace items
+// Minimal non-PII public display stub for other users referenced in marketplace items (includes driver live selfie for assigned shipper view)
 function filterPublicPeerUserFields(user: any) {
   if (!user || typeof user !== 'object') return null;
   return {
@@ -480,6 +488,8 @@ function filterPublicPeerUserFields(user: any) {
     phone: '',
     email: '',
     role: user.role || 'customer',
+    selfieUrl: user.selfieUrl,
+    kycStatus: user.kycStatus || (user.isVerified ? 'APPROVED' : 'PENDING'),
     businessName: user.businessName,
     state: user.state || 'Assam',
     city: user.city || 'Guwahati',
@@ -494,6 +504,9 @@ function filterLoadForViewer(load: any, canSeeContacts: boolean) {
   return {
     ...load,
     deliveryOtp: undefined,
+    deliveryPodPin: undefined,
+    receiverName: undefined,
+    receiverPhone: undefined,
     pickup: load.pickup
       ? {
           ...load.pickup,
@@ -538,7 +551,7 @@ export async function deleteAndAnonymizeUserDataInSupabase(
 
     if (cleanTenDigits && /^\d{10}$/.test(cleanTenDigits)) {
       const { data: phoneUsers } = await client
-        .from('vs_users')
+        .from('zuggi_users')
         .select('id')
         .ilike('phone', `%${cleanTenDigits}%`)
         .limit(20);
@@ -551,15 +564,15 @@ export async function deleteAndAnonymizeUserDataInSupabase(
     if (ids.length === 0) return result;
 
     // 1. Permanently delete user profile rows (removes name, phone, email, PAN, GSTIN, address, bankDetails, passcodeHash)
-    const { data: delUsers } = await client.from('vs_users').delete().in('id', ids).select('id');
+    const { data: delUsers } = await client.from('zuggi_users').delete().in('id', ids).select('id');
     result.deletedUsers = Array.isArray(delUsers) ? delUsers.length : 0;
 
     // 2. Permanently delete owned vehicles (removes vehicle RC & driver phone)
-    const { data: delVehs } = await client.from('vs_vehicles').delete().in('owner_id', ids).select('id');
+    const { data: delVehs } = await client.from('zuggi_vehicles').delete().in('owner_id', ids).select('id');
     result.deletedVehicles = Array.isArray(delVehs) ? delVehs.length : 0;
 
     // 3. Anonymize support tickets authored by this user
-    const { data: userTickets } = await client.from('vs_support_tickets').select('id, data').in('user_id', ids).limit(200);
+    const { data: userTickets } = await client.from('zuggi_support_tickets').select('id, data').in('user_id', ids).limit(200);
     if (Array.isArray(userTickets) && userTickets.length > 0) {
       const anonymizedTickets = userTickets.map((row: any) => ({
         id: row.id,
@@ -574,45 +587,47 @@ export async function deleteAndAnonymizeUserDataInSupabase(
         },
         updated_at: new Date().toISOString()
       }));
-      await client.from('vs_support_tickets').upsert(anonymizedTickets, { onConflict: 'id' });
+      await client.from('zuggi_support_tickets').upsert(anonymizedTickets, { onConflict: 'id' });
       result.anonymizedRecords += anonymizedTickets.length;
     }
 
     // 4. Anonymize contact details on historical loads (preserving freight metrics)
-    const { data: userLoads } = await client.from('vs_loads').select('id, data').in('customer_id', ids).limit(200);
+    const { data: userLoads } = await client.from('zuggi_loads').select('id, data').in('customer_id', ids).limit(200);
     if (Array.isArray(userLoads) && userLoads.length > 0) {
       const anonymizedLoads = userLoads.map((row: any) => {
         const d = row.data || {};
         return {
-          ...buildRowForTable('vs_loads', {
+          ...buildRowForTable('zuggi_loads', {
             ...d,
             customerName: 'Deleted User',
+            receiverName: 'Deleted User',
+            receiverPhone: '',
             pickup: d.pickup ? { ...d.pickup, contactName: 'Deleted User', contactPhone: '' } : d.pickup,
             delivery: d.delivery ? { ...d.delivery, contactName: 'Deleted User', contactPhone: '' } : d.delivery
           })
         };
       });
-      await client.from('vs_loads').upsert(anonymizedLoads, { onConflict: 'id' });
+      await client.from('zuggi_loads').upsert(anonymizedLoads, { onConflict: 'id' });
       result.anonymizedRecords += anonymizedLoads.length;
     }
 
     // 5. Anonymize personal contact info on bookings (preserving statutory GST/invoice records)
-    const { data: custBookings } = await client.from('vs_bookings').select('id, data').in('customer_id', ids).limit(200);
-    const { data: drvBookings } = await client.from('vs_bookings').select('id, data').in('driver_id', ids).limit(200);
+    const { data: custBookings } = await client.from('zuggi_bookings').select('id, data').in('customer_id', ids).limit(200);
+    const { data: drvBookings } = await client.from('zuggi_bookings').select('id, data').in('driver_id', ids).limit(200);
     const bookingMap = new Map<string, any>();
     [...(custBookings || []), ...(drvBookings || [])].forEach((row: any) => {
       if (row?.id) bookingMap.set(row.id, row.data || {});
     });
     if (bookingMap.size > 0) {
       const anonymizedBookings = Array.from(bookingMap.values()).map((d: any) =>
-        buildRowForTable('vs_bookings', {
+        buildRowForTable('zuggi_bookings', {
           ...d,
           customerName: ids.includes(String(d.customerId)) ? 'Deleted User' : d.customerName,
           driverName: ids.includes(String(d.driverId)) ? 'Deleted Driver' : d.driverName,
           driverPhone: ids.includes(String(d.driverId)) ? '' : d.driverPhone
         })
       );
-      await client.from('vs_bookings').upsert(anonymizedBookings, { onConflict: 'id' });
+      await client.from('zuggi_bookings').upsert(anonymizedBookings, { onConflict: 'id' });
       result.anonymizedRecords += anonymizedBookings.length;
     }
   } catch {
@@ -742,7 +757,107 @@ export function getSupabaseClient(): SupabaseClient | null {
 function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string, any> {
   const now = new Date().toISOString();
   switch (table) {
-    case 'vs_users':
+    case 'zuggi_users':
+      return {
+        id: String(record.id),
+        name: String(record.name || 'User'),
+        phone: record.phone || null,
+        email: record.email || null,
+        role: String(record.role || 'customer'),
+        is_blocked: Boolean(record.isBlocked),
+        selfie_url: record.selfieUrl || null,
+        dl_url: record.dlUrl || null,
+        pan_url: record.panUrl || null,
+        aadhaar_url: record.aadhaarUrl || null,
+        kyc_status: String(record.kycStatus || (record.isVerified ? 'APPROVED' : 'PENDING')),
+        kyc_rejection_reason: record.kycRejectionReason || null,
+        has_unpaid_commission: Boolean(record.hasUnpaidCommission),
+        pending_commission_amount: Number(record.pendingCommissionAmount || 0),
+        data: record,
+        updated_at: now
+      };
+    case 'zuggi_vehicles': {
+      const hasAssignedDriver = Boolean(record.assignedDriverId);
+      return {
+        id: String(record.id),
+        owner_id: String(record.ownerId || ''),
+        registration_number: String(record.registrationNumber || ''),
+        vehicle_type: String(record.category || record.vehicleType || ''),
+        capacity_tons: Number(record.capacityTons || (record.capacityKg ? Number(record.capacityKg) / 1000 : 0)),
+        assigned_driver_id: record.assignedDriverId || null,
+        rc_url: record.rcUrl || null,
+        insurance_url: record.insuranceUrl || null,
+        fitness_url: record.fitnessUrl || null,
+        is_online: Boolean(record.isOnline) && hasAssignedDriver,
+        is_available: record.isAvailable !== false && hasAssignedDriver,
+        verification_status: String(record.verificationStatus || 'pending'),
+        data: record,
+        updated_at: now
+      };
+    }
+    case 'zuggi_loads':
+      return {
+        id: String(record.id),
+        customer_id: String(record.customerId || ''),
+        status: String(record.status || 'posted'),
+        pickup_city: record.pickup?.city || null,
+        delivery_city: record.delivery?.city || null,
+        pickup_lat: Number.isFinite(Number(record.pickup?.lat)) ? Number(record.pickup.lat) : null,
+        pickup_lng: Number.isFinite(Number(record.pickup?.lng)) ? Number(record.pickup.lng) : null,
+        drop_lat: Number.isFinite(Number(record.delivery?.lat)) ? Number(record.delivery.lat) : null,
+        drop_lng: Number.isFinite(Number(record.delivery?.lng)) ? Number(record.delivery.lng) : null,
+        receiver_name: record.receiverName || record.delivery?.contactName || null,
+        receiver_phone: record.receiverPhone || record.delivery?.contactPhone || null,
+        delivery_pod_pin: record.deliveryPodPin || record.deliveryOtp || null,
+        referral_code: record.referralCode || null,
+        weight_kg: Number(record.weightKg || 0),
+        data: record,
+        updated_at: now
+      };
+    case 'zuggi_quotations':
+      return {
+        id: String(record.id),
+        load_id: String(record.loadId || ''),
+        transporter_id: String(record.transporterId || ''),
+        status: String(record.status || 'submitted'),
+        quote_amount_inr: Number(record.quoteAmountInr || 0),
+        data: record,
+        updated_at: now
+      };
+    case 'zuggi_bookings':
+      return {
+        id: String(record.id),
+        load_id: String(record.loadId || ''),
+        customer_id: String(record.customerId || ''),
+        transporter_id: String(record.transporterId || ''),
+        driver_id: record.driverId || null,
+        vehicle_id: record.vehicleId || null,
+        status: String(record.status || 'assigned'),
+        total_agreed_amount_inr: Number(record.totalAgreedAmountInr || 0),
+        pod_photo_url: record.podPhotoUrl || record.podDocumentUrl || null,
+        pod_verified: Boolean(record.podVerified),
+        partner_commission_amount: Number(record.partnerCommissionAmount || record.platformCommissionInr || 0),
+        partner_commission_settled: Boolean(record.partnerCommissionSettled),
+        commission_utr: record.commissionUtr || record.driverCommissionUtr || null,
+        commission_settled_at: record.commissionSettledAt || null,
+        data: record,
+        updated_at: now
+      };
+    case 'zuggi_support_tickets':
+      return {
+        id: String(record.id),
+        user_id: String(record.userId || ''),
+        status: String(record.status || 'open'),
+        data: record,
+        updated_at: now
+      };
+  }
+}
+
+function buildMinimalRowForTable(table: SupabaseSyncTable, record: any): Record<string, any> {
+  const now = new Date().toISOString();
+  switch (table) {
+    case 'zuggi_users':
       return {
         id: String(record.id),
         name: String(record.name || 'User'),
@@ -753,7 +868,7 @@ function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string,
         data: record,
         updated_at: now
       };
-    case 'vs_vehicles':
+    case 'zuggi_vehicles':
       return {
         id: String(record.id),
         owner_id: String(record.ownerId || ''),
@@ -764,7 +879,7 @@ function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string,
         data: record,
         updated_at: now
       };
-    case 'vs_loads':
+    case 'zuggi_loads':
       return {
         id: String(record.id),
         customer_id: String(record.customerId || ''),
@@ -775,7 +890,7 @@ function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string,
         data: record,
         updated_at: now
       };
-    case 'vs_quotations':
+    case 'zuggi_quotations':
       return {
         id: String(record.id),
         load_id: String(record.loadId || ''),
@@ -785,7 +900,7 @@ function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string,
         data: record,
         updated_at: now
       };
-    case 'vs_bookings':
+    case 'zuggi_bookings':
       return {
         id: String(record.id),
         load_id: String(record.loadId || ''),
@@ -798,7 +913,7 @@ function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string,
         data: record,
         updated_at: now
       };
-    case 'vs_support_tickets':
+    case 'zuggi_support_tickets':
       return {
         id: String(record.id),
         user_id: String(record.userId || ''),
@@ -821,11 +936,11 @@ export async function upsertSupabaseRecords(
     let prepared = records.filter((r) => r && r.id);
     if (prepared.length === 0) return { ok: true };
 
-    // Preserve server-side passcodeHash AND prevent non-admin self-verification or privilege escalation on vs_users
-    if (table === 'vs_users') {
+    // Preserve server-side passcodeHash AND prevent non-admin self-verification, privilege escalation, or self-clearing commission locks on zuggi_users
+    if (table === 'zuggi_users') {
       const ids = prepared.map((r) => String(r.id));
       const { data: existingRows } = await client
-        .from('vs_users')
+        .from('zuggi_users')
         .select('id, data')
         .in('id', ids);
       const existingMap = new Map(
@@ -852,14 +967,20 @@ export async function upsertSupabaseRecords(
           if (String(next.role || '').toLowerCase() === 'admin' && String(prev.role || '').toLowerCase() !== 'admin') {
             next.role = prev.role || 'customer';
           }
-          // Preserve server-controlled block flags
+          // Preserve server-controlled block flags & commission lock flags
           if (typeof prev.isBlocked === 'boolean') {
             next.isBlocked = prev.isBlocked;
             next.blockedReason = prev.blockedReason;
           }
+          if (prev.hasUnpaidCommission === true) {
+            next.hasUnpaidCommission = true;
+            next.pendingCommissionAmount = Number(prev.pendingCommissionAmount || next.pendingCommissionAmount || 0);
+          }
           // Strictly enforce backend Admin approval for all partner roles (drivers, owners, fleet partners)
           if (isPartnerRole(next.role)) {
             next.isVerified = prev.isVerified === true;
+            next.kycStatus = prev.kycStatus || (prev.isVerified ? 'APPROVED' : 'PENDING');
+            next.kycRejectionReason = prev.kycRejectionReason;
           }
         }
 
@@ -867,11 +988,11 @@ export async function upsertSupabaseRecords(
       });
     }
 
-    // Prevent non-admin clients from self-verifying commercial vehicles
-    if (table === 'vs_vehicles' && !isAdmin) {
+    // Prevent non-admin clients from self-verifying commercial vehicles or marking unassigned trucks available
+    if (table === 'zuggi_vehicles' && !isAdmin) {
       const ids = prepared.map((r) => String(r.id));
       const { data: existingRows } = await client
-        .from('vs_vehicles')
+        .from('zuggi_vehicles')
         .select('id, data')
         .in('id', ids);
       const existingMap = new Map(
@@ -881,19 +1002,49 @@ export async function upsertSupabaseRecords(
       prepared = prepared.map((rec) => {
         const prev = existingMap.get(String(rec.id));
         const authoritativeStatus = prev?.verificationStatus || 'pending';
+        const hasAssignedDriver = Boolean(rec.assignedDriverId);
         return {
           ...rec,
           verificationStatus: authoritativeStatus,
           isBlocked: typeof prev?.isBlocked === 'boolean' ? prev.isBlocked : Boolean(rec.isBlocked),
           blockedReason: prev?.blockedReason ?? rec.blockedReason,
-          isOnline: authoritativeStatus === 'verified' ? Boolean(rec.isOnline) : false,
-          isAvailable: authoritativeStatus === 'verified' ? rec.isAvailable !== false : false
+          isOnline: authoritativeStatus === 'verified' && hasAssignedDriver ? Boolean(rec.isOnline) : false,
+          isAvailable: authoritativeStatus === 'verified' && hasAssignedDriver ? rec.isAvailable !== false : false
+        };
+      });
+    }
+
+    // Prevent non-admin clients from self-settling partner commissions or self-overriding geofence on zuggi_bookings
+    if (table === 'zuggi_bookings' && !isAdmin) {
+      const ids = prepared.map((r) => String(r.id));
+      const { data: existingRows } = await client
+        .from('zuggi_bookings')
+        .select('id, data')
+        .in('id', ids);
+      const existingMap = new Map(
+        (Array.isArray(existingRows) ? existingRows : []).map((row: any) => [String(row.id), row.data || {}])
+      );
+
+      prepared = prepared.map((rec) => {
+        const prev = existingMap.get(String(rec.id));
+        return {
+          ...rec,
+          partnerCommissionSettled: Boolean(prev?.partnerCommissionSettled),
+          commissionSettledAt: prev?.commissionSettledAt,
+          geofenceOverridden: Boolean(prev?.geofenceOverridden),
+          geofenceOverrideReason: prev?.geofenceOverrideReason
         };
       });
     }
 
     const rows = prepared.map((r) => buildRowForTable(table, r));
-    const { error } = await client.from(table).upsert(rows, { onConflict: 'id' });
+    let { error } = await client.from(table).upsert(rows, { onConflict: 'id' });
+    // Graceful fallback if structured upgrade columns haven't been added to the DB yet (keeps data JSONB intact)
+    if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+      const minimalRows = prepared.map((r) => buildMinimalRowForTable(table, r));
+      const retry = await client.from(table).upsert(minimalRows, { onConflict: 'id' });
+      error = retry.error;
+    }
     if (error) return { ok: false, error: error.message };
     invalidateBootstrapTableCache(table);
     return { ok: true };
@@ -907,7 +1058,7 @@ export async function findSupabaseUserById(userId: string): Promise<any | null> 
   if (!client || !userId) return null;
   try {
     const { data, error } = await client
-      .from('vs_users')
+      .from('zuggi_users')
       .select('data')
       .eq('id', userId)
       .limit(1);
@@ -923,7 +1074,7 @@ export async function findSupabaseVehiclesByOwner(ownerId: string): Promise<any[
   if (!client || !ownerId) return [];
   try {
     const { data, error } = await client
-      .from('vs_vehicles')
+      .from('zuggi_vehicles')
       .select('data')
       .eq('owner_id', ownerId)
       .limit(50);
@@ -939,7 +1090,7 @@ export async function findSupabaseUserByPhone(cleanTenDigits: string): Promise<a
   if (!client || !cleanTenDigits || !/^\d{10}$/.test(cleanTenDigits)) return null;
   try {
     const { data, error } = await client
-      .from('vs_users')
+      .from('zuggi_users')
       .select('data')
       .ilike('phone', `%${cleanTenDigits}%`)
       .order('updated_at', { ascending: false })
@@ -960,7 +1111,7 @@ export async function findSupabaseBookingById(bookingId: string): Promise<any | 
   if (!client || !safeId || !/^[a-zA-Z0-9_-]{1,80}$/.test(safeId)) return null;
   try {
     const { data, error } = await client
-      .from('vs_bookings')
+      .from('zuggi_bookings')
       .select('data')
       .eq('id', safeId)
       .limit(1);
@@ -976,7 +1127,7 @@ export async function listSupabaseLoads(limit = 300): Promise<Array<{ data: any;
   if (!client) return [];
   try {
     const { data, error } = await client
-      .from('vs_loads')
+      .from('zuggi_loads')
       .select('data, updated_at')
       .order('updated_at', { ascending: false })
       .limit(limit);
@@ -992,7 +1143,7 @@ export async function findSupabaseLoadById(loadId: string): Promise<{ data: any;
   if (!client || !loadId) return null;
   try {
     const { data, error } = await client
-      .from('vs_loads')
+      .from('zuggi_loads')
       .select('data, updated_at')
       .eq('id', loadId)
       .limit(1);
@@ -1000,6 +1151,24 @@ export async function findSupabaseLoadById(loadId: string): Promise<{ data: any;
     return data[0];
   } catch {
     return null;
+  }
+}
+
+export async function listSupabaseTableData(table: SupabaseSyncTable, limit = 500): Promise<any[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+  try {
+    const { data, error } = await client
+      .from(table)
+      .select('data, updated_at')
+      .order('updated_at', { ascending: false })
+      .limit(limit);
+    if (error || !Array.isArray(data)) return [];
+    return data
+      .map((row: any) => row?.data)
+      .filter((item: any) => item && typeof item === 'object' && item.id);
+  } catch {
+    return [];
   }
 }
 
@@ -1011,26 +1180,33 @@ export async function persistTripToSupabase(trip: {
   status: string;
   tracking_token: string;
   latest_ping?: { lat: number; lng: number };
+  geofence_overridden?: boolean;
+  geofence_override_reason?: string;
   [key: string]: any;
 }): Promise<void> {
   const client = getSupabaseClient();
   if (!client) return;
   try {
-    await client.from('vs_trips').upsert(
-      {
-        id: trip.id,
-        load_id: trip.load_id,
-        assigned_vehicle_id: trip.assigned_vehicle_id,
-        assigned_driver_id: trip.assigned_driver_id,
-        status: trip.status,
-        tracking_token: trip.tracking_token,
-        latest_lat: trip.latest_ping?.lat ?? null,
-        latest_lng: trip.latest_ping?.lng ?? null,
-        data: trip,
-        updated_at: new Date().toISOString()
-      },
-      { onConflict: 'id' }
-    );
+    const payload: Record<string, any> = {
+      id: trip.id,
+      load_id: trip.load_id,
+      assigned_vehicle_id: trip.assigned_vehicle_id,
+      assigned_driver_id: trip.assigned_driver_id,
+      status: trip.status,
+      tracking_token: trip.tracking_token,
+      latest_lat: trip.latest_ping?.lat ?? null,
+      latest_lng: trip.latest_ping?.lng ?? null,
+      geofence_overridden: Boolean(trip.geofence_overridden),
+      geofence_override_reason: trip.geofence_override_reason || null,
+      data: trip,
+      updated_at: new Date().toISOString()
+    };
+    const { error } = await client.from('zuggi_trips').upsert(payload, { onConflict: 'id' });
+    if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+      delete payload.geofence_overridden;
+      delete payload.geofence_override_reason;
+      await client.from('zuggi_trips').upsert(payload, { onConflict: 'id' });
+    }
   } catch {
     // Non-blocking if schema not yet initialized
   }
@@ -1061,7 +1237,7 @@ export async function persistLocationPingsToSupabase(
       is_buffered: Boolean(p.is_buffered),
       recorded_at: p.recorded_at
     }));
-    await client.from('vs_location_pings').insert(rows);
+    await client.from('zuggi_location_pings').insert(rows);
   } catch {
     // Non-blocking fallback
   }
@@ -1074,14 +1250,14 @@ export async function loadTripFromSupabase(tripIdOrLoadId: string): Promise<any 
   try {
     // Parameterized equality lookups (avoids PostgREST .or() string interpolation)
     let { data: tripRows, error } = await client
-      .from('vs_trips')
+      .from('zuggi_trips')
       .select('data')
       .eq('id', safeId)
       .limit(1);
 
     if (!error && (!tripRows || tripRows.length === 0)) {
       const byLoadRes = await client
-        .from('vs_trips')
+        .from('zuggi_trips')
         .select('data')
         .eq('load_id', safeId)
         .limit(1);
@@ -1095,7 +1271,7 @@ export async function loadTripFromSupabase(tripIdOrLoadId: string): Promise<any 
 
     const trip = tripRows[0].data;
     const { data: pingRows } = await client
-      .from('vs_location_pings')
+      .from('zuggi_location_pings')
       .select('trip_id, lat, lng, speed, heading, battery_level, is_buffered, recorded_at')
       .eq('trip_id', trip.id)
       .order('recorded_at', { ascending: true })
@@ -1121,7 +1297,7 @@ supabaseRouter.get('/status', async (_req, res) => {
   }
 
   try {
-    const { error } = await client.from('vs_loads').select('id').limit(1);
+    const { error } = await client.from('zuggi_loads').select('id').limit(1);
     if (error) {
       console.warn('[Supabase Status Notice] Schema check failed:', error.code || 'schema_not_ready');
       return res.json({
@@ -1239,12 +1415,12 @@ supabaseRouter.get('/bootstrap', async (req, res) => {
   try {
     const emptyTableResult = Promise.resolve({ rows: [] as any[], schemaMissing: false, transientError: false });
     const [usersRes, vehRes, loadsRes, quotesRes, bookingsRes, ticketsRes] = await Promise.all([
-      needsPrivateTables ? fetchBootstrapTableRows(client, 'vs_users', false) : emptyTableResult,
-      fetchBootstrapTableRows(client, 'vs_vehicles', false),
-      fetchBootstrapTableRows(client, 'vs_loads', true),
-      needsPrivateTables ? fetchBootstrapTableRows(client, 'vs_quotations', false) : emptyTableResult,
-      needsPrivateTables ? fetchBootstrapTableRows(client, 'vs_bookings', true) : emptyTableResult,
-      needsPrivateTables ? fetchBootstrapTableRows(client, 'vs_support_tickets', false) : emptyTableResult
+      needsPrivateTables ? fetchBootstrapTableRows(client, 'zuggi_users', false) : emptyTableResult,
+      fetchBootstrapTableRows(client, 'zuggi_vehicles', false),
+      fetchBootstrapTableRows(client, 'zuggi_loads', true),
+      needsPrivateTables ? fetchBootstrapTableRows(client, 'zuggi_quotations', false) : emptyTableResult,
+      needsPrivateTables ? fetchBootstrapTableRows(client, 'zuggi_bookings', true) : emptyTableResult,
+      needsPrivateTables ? fetchBootstrapTableRows(client, 'zuggi_support_tickets', false) : emptyTableResult
     ]);
 
     const allResults = [usersRes, vehRes, loadsRes, quotesRes, bookingsRes, ticketsRes];
@@ -1388,7 +1564,7 @@ supabaseRouter.post('/sync', async (req, res) => {
 
     for (const item of list) {
       if (!item || typeof item !== 'object') continue;
-      if (table === 'vs_users') {
+      if (table === 'zuggi_users') {
         const sameId = Boolean(callerId && String(item.id || '') === callerId);
         const samePhone = Boolean(callerPhone10 && extractTenDigits(item.phone) === callerPhone10);
         if (!sameId && !samePhone) {
@@ -1397,14 +1573,14 @@ supabaseRouter.post('/sync', async (req, res) => {
             message: 'Forbidden: You can only update your own user profile.'
           });
         }
-      } else if (table === 'vs_vehicles') {
+      } else if (table === 'zuggi_vehicles') {
         if (!callerId || String(item.ownerId || '') !== callerId) {
           return res.status(403).json({
             success: false,
             message: 'Forbidden: You can only manage vehicles owned by your account.'
           });
         }
-      } else if (table === 'vs_loads') {
+      } else if (table === 'zuggi_loads') {
         if (!callerId) {
           return res.status(403).json({
             success: false,
@@ -1444,7 +1620,7 @@ supabaseRouter.post('/sync', async (req, res) => {
           }
           item.customerId = callerId;
         }
-      } else if (table === 'vs_quotations') {
+      } else if (table === 'zuggi_quotations') {
         const isPartnerOwner = callerId && (String(item.transporterId || '') === callerId || String(item.driverId || '') === callerId);
         // Allow shipper who owns the target load to update quotation acceptance status
         let isLoadShipper = false;
@@ -1460,7 +1636,7 @@ supabaseRouter.post('/sync', async (req, res) => {
             message: 'Forbidden: You do not have permission to modify this quotation.'
           });
         }
-      } else if (table === 'vs_bookings') {
+      } else if (table === 'zuggi_bookings') {
         const isParticipant =
           Boolean(
             callerId &&
@@ -1474,7 +1650,7 @@ supabaseRouter.post('/sync', async (req, res) => {
             message: 'Forbidden: You can only update bookings you participate in.'
           });
         }
-      } else if (table === 'vs_support_tickets') {
+      } else if (table === 'zuggi_support_tickets') {
         if (!callerId || String(item.userId || '') !== callerId) {
           return res.status(403).json({
             success: false,
@@ -1485,8 +1661,8 @@ supabaseRouter.post('/sync', async (req, res) => {
     }
   }
 
-  // Backend enforcement: block unverified drivers/owners from submitting quotes or accepting loads
-  if (!isAdmin && (table === 'vs_quotations' || table === 'vs_bookings')) {
+  // Backend enforcement: block unverified or unpaid-commission drivers/owners from submitting quotes or accepting loads
+  if (!isAdmin && (table === 'zuggi_quotations' || table === 'zuggi_bookings')) {
     for (const item of list) {
       if (!item) continue;
       const partnerId = String(item.transporterId || item.driverId || '').trim();
@@ -1504,6 +1680,13 @@ supabaseRouter.post('/sync', async (req, res) => {
           success: false,
           code: 'PARTNER_BLOCKED',
           message: `Account suspended: ${dbUser.blockedReason || 'Blocked by Admin'}.`
+        });
+      }
+      if (table === 'zuggi_quotations' && dbUser?.hasUnpaidCommission === true) {
+        return res.status(403).json({
+          success: false,
+          code: 'COMMISSION_UNPAID_LOCK',
+          message: `Account locked: Clear your pending Zuggi commission of ₹${Number(dbUser.pendingCommissionAmount || 0).toLocaleString('en-IN')} before bidding on new loads.`
         });
       }
     }

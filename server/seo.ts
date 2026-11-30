@@ -620,7 +620,7 @@ const EVERGREEN_LASTMOD = {
 const SEED_LISTING_IDS = new Set(PUBLIC_SEED_FREIGHT_LISTINGS.map((s) => s.id));
 
 /**
- * Filters raw Supabase vs_loads rows down to genuine, non-test, non-demo, non-blocked,
+ * Filters raw Supabase zuggi_loads rows down to genuine, non-test, non-demo, non-blocked,
  * non-cancelled records strictly for deriving authentic sitemap metadata (such as /freight lastmod).
  * Never injects PUBLIC_SEED_FREIGHT_LISTINGS and never mutates database records.
  */
@@ -1746,10 +1746,42 @@ export function resolveRouteSeo(
   // 10b. Customer Business Dashboard (/business/dashboard)
   if (pathname === '/business/dashboard' || pathname.startsWith('/business/')) {
     return {
-      title: 'Business Dashboard — Trips, 70/30 Ledger & GST Vault | Zuggi Freight',
+      title: 'Business Dashboard — Trips, Digital LR & GST Vault | Zuggi Freight',
       description:
-        'Manage active commercial shipments, 70% advance & 30% POD escrow ledger, Digital LR, GST tax invoices, and saved warehouse addresses on Zuggi.',
+        'Manage active commercial shipments, Digital LR, GST tax invoices, and saved warehouse addresses on Zuggi.',
       canonicalUrl: `${cleanBase}/business/dashboard`,
+      ogType: 'website',
+      ogImage: defaultImage,
+      robots: 'noindex, nofollow',
+      httpStatus: 200,
+      jsonLd: null,
+      prerenderHtml: null
+    };
+  }
+
+  // 10c. Influencer / Creator Portal (/creator)
+  if (pathname === '/creator') {
+    return {
+      title: 'Creator & Influencer Portal — Referral Earnings | Zuggi Freight',
+      description:
+        'Sign in with your creator mobile number to track confirmed referral earnings, 15-day payout schedules, and UPI/bank payout settings on Zuggi.',
+      canonicalUrl: `${cleanBase}/creator`,
+      ogType: 'website',
+      ogImage: defaultImage,
+      robots: 'noindex, nofollow',
+      httpStatus: 200,
+      jsonLd: null,
+      prerenderHtml: null
+    };
+  }
+
+  // 10d. Operations Admin Panel (/admin)
+  if (pathname === '/admin') {
+    return {
+      title: 'Operations Admin Panel | Zuggi Freight',
+      description:
+        'Zuggi Operations Admin Panel for live GPS monitoring, geofence override, KYC & fleet approvals, commission settlements, and influencer program controls.',
+      canonicalUrl: `${cleanBase}/admin`,
       ogType: 'website',
       ogImage: defaultImage,
       robots: 'noindex, nofollow',

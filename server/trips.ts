@@ -123,6 +123,8 @@ export interface TripRecord {
   geofence_config?: GeofenceConfigRecord;
   geofence_state?: GeofenceStateRecord;
   geofence_events?: GeofenceEventRecord[];
+  geofence_overridden?: boolean;
+  geofence_override_reason?: string;
   live_eta?: {
     minutes: number;
     formatted: string;
@@ -1665,7 +1667,37 @@ tripsRouter.get('/', (req, res) => {
     tracking_source: t.tracking_source,
     pickup_city: t.pickup?.city,
     drop_city: t.drop?.city,
+    latest_lat: t.latest_ping?.lat ?? null,
+    latest_lng: t.latest_ping?.lng ?? null,
+    geofence_overridden: Boolean(t.geofence_overridden),
+    geofence_override_reason: t.geofence_override_reason || null,
     updated_at: t.updated_at
   }));
   return res.json({ success: true, trips: summaries });
 });
+
+export function listActiveTripsInMemory(): TripRecord[] {
+  const uniqueTrips = new Map<string, TripRecord>();
+  for (const t of tripsDb.values()) {
+    if (!uniqueTrips.has(t.id)) uniqueTrips.set(t.id, t);
+  }
+  return Array.from(uniqueTrips.values());
+}
+
+export async function applyAdminTripOverride(
+  tripId: string,
+  params: { geofenceOverridden: boolean; reason: string; status?: TripStatus }
+): Promise<TripRecord | null> {
+  let trip = tripsDb.get(tripId) || (await loadTripFromSupabase(tripId));
+  if (!trip) return null;
+  trip.geofence_overridden = params.geofenceOverridden;
+  trip.geofence_override_reason = params.reason;
+  if (params.status && ['ASSIGNED', 'AT_PICKUP', 'IN_TRANSIT', 'DELIVERED'].includes(params.status)) {
+    trip.status = params.status;
+  }
+  trip.updated_at = new Date().toISOString();
+  tripsDb.set(trip.id, trip);
+  if (trip.load_id) tripsDb.set(trip.load_id, trip);
+  await persistTripToSupabase(trip);
+  return trip;
+}

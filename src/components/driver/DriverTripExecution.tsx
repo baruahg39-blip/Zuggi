@@ -46,15 +46,9 @@ import {
 import { LiveTrackingMap } from '../maps/LiveTrackingMap';
 import { GeofenceMonitorPanel } from '../tracking/GeofenceMonitorPanel';
 import { showToast } from '../shared/Toast';
-import {
-  escrowClient,
-  type TripEscrowLedger,
-  type EscrowPayoutTranche,
-  type FleetVendorSummary
-} from '../../services/escrowClient';
-import { FleetEscrowTimelineCard } from '../escrow/FleetEscrowTimelineCard';
 import { TripOtpPanel } from '../trust/TripOtpPanel';
 import { commissionClient } from '../../services/commissionClient';
+import { zuggiOpsClient } from '../../services/zuggiOpsClient';
 
 interface DriverTripExecutionProps {
   bookingId: string | null;
@@ -127,12 +121,10 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
   const [podPhotoDataUrl, setPodPhotoDataUrl] = useState<string | null>(null);
   const [uploadingPhotoType, setUploadingPhotoType] = useState<'loading' | 'pod' | null>(null);
   const [statusFeedback, setStatusFeedback] = useState<{ text: string; error?: boolean } | null>(null);
-  const [escrowLedger, setEscrowLedger] = useState<TripEscrowLedger | null>(null);
-  const [escrowTranches, setEscrowTranches] = useState<EscrowPayoutTranche[]>([]);
-  const [escrowVendor, setEscrowVendor] = useState<FleetVendorSummary | null>(null);
   const [simStep, setSimStep] = useState(5);
-  const [autoGpsEnabled, setAutoGpsEnabled] = useState<boolean>(false);
+  const [autoGpsEnabled, setAutoGpsEnabled] = useState<boolean>(true);
   const [lastGpsPingTime, setLastGpsPingTime] = useState<string | null>(null);
+  const [submittingPod, setSubmittingPod] = useState<boolean>(false);
   const [geofenceConfig, setGeofenceConfig] = useState<GeofenceZoneConfig>(() =>
     logisticsStore.getGeofenceConfig(bookingId || 'none')
   );
@@ -202,27 +194,8 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
     return unsub;
   }, [bookingId]);
 
-  useEffect(() => {
-    let active = true;
-    if (!bookingId) {
-      setEscrowLedger(null);
-      setEscrowTranches([]);
-      setEscrowVendor(null);
-      return;
-    }
-    escrowClient
-      .getTripEscrowLedger(bookingId)
-      .then((res) => {
-        if (!active || !res.success) return;
-        setEscrowLedger(res.ledger || null);
-        setEscrowTranches(res.tranches || []);
-        setEscrowVendor(res.vendor || null);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [bookingId]);
+  // Keep booking synced from live store
+  const GEOFENCE_LOCK_METERS = 400;
 
   // Reset 500m geofence entry flags whenever the active booking changes
   useEffect(() => {
@@ -623,7 +596,7 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
     [booking, load, transmitGpsPoint]
   );
 
-  // Continuous phone GPS watchPosition when Auto Live GPS is toggled on during active driving stages
+  // Continuous 20-second GPS ping loop to zuggi_location_pings + zuggi_trips.latest_lat/lng
   useEffect(() => {
     if (!autoGpsEnabled || !booking || !load) return;
     if (booking.status === 'completed' || booking.status === 'cancelled') {
@@ -631,41 +604,48 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
       return;
     }
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      showToast('Device GPS is unavailable on this browser.', 'error');
-      setAutoGpsEnabled(false);
       return;
     }
 
-    const watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        const nowMs = Date.now();
-        // Throttle pings to once every 12 seconds so battery & mobile data stay light
-        if (nowMs - lastWatchSentAtRef.current < 12000) return;
-        lastWatchSentAtRef.current = nowMs;
-        const speedKmh = pos.coords.speed != null && pos.coords.speed >= 0 ? Math.round(pos.coords.speed * 3.6) : 0;
-        const heading = pos.coords.heading != null && !Number.isNaN(pos.coords.heading) ? Math.round(pos.coords.heading) : 0;
-        void transmitGpsPoint(
-          booking,
-          load,
-          pos.coords.latitude,
-          pos.coords.longitude,
-          speedKmh,
-          heading,
-          'Phone Live GPS',
-          true
-        );
-      },
-      (err) => {
-        if (err.code === err.PERMISSION_DENIED) {
-          showToast('Location permission denied. Allow GPS in phone settings to auto-track.', 'error');
-          setAutoGpsEnabled(false);
-        }
-      },
-      { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }
-    );
+    const pushFromGeolocation = () => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          lastWatchSentAtRef.current = Date.now();
+          const speedKmh =
+            pos.coords.speed != null && pos.coords.speed >= 0
+              ? Math.round(pos.coords.speed * 3.6)
+              : 0;
+          const heading =
+            pos.coords.heading != null && !Number.isNaN(pos.coords.heading)
+              ? Math.round(pos.coords.heading)
+              : 0;
+          void transmitGpsPoint(
+            booking,
+            load,
+            pos.coords.latitude,
+            pos.coords.longitude,
+            speedKmh,
+            heading,
+            'Phone Live GPS (20s)',
+            true
+          );
+        },
+        (err) => {
+          if (err.code === err.PERMISSION_DENIED) {
+            showToast('Location permission denied. Allow GPS in phone settings for 400m geofence unlock.', 'error');
+            setAutoGpsEnabled(false);
+          }
+        },
+        { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }
+      );
+    };
+
+    // Immediate fix on mount/enable, then every 20 seconds
+    pushFromGeolocation();
+    const intervalId = window.setInterval(pushFromGeolocation, 20000);
 
     return () => {
-      navigator.geolocation.clearWatch(watchId);
+      window.clearInterval(intervalId);
     };
   }, [autoGpsEnabled, booking, load, transmitGpsPoint]);
 
@@ -774,8 +754,49 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
     }
   };
 
+  // Real-time 400m Geofencing distance calculation (Haversine)
+  const latestPingForFence = logisticsStore.getLatestPing(booking.id);
+  const currentLat = latestPingForFence?.lat ?? booking.latestLat;
+  const currentLng = latestPingForFence?.lng ?? booking.latestLng;
+
+  const pickupDistanceMeters =
+    typeof currentLat === 'number' && typeof currentLng === 'number'
+      ? Math.round(computeHaversineMeters(currentLat, currentLng, booking.pickup.lat, booking.pickup.lng))
+      : proximity500m.distanceToPickupMeters ?? geofenceState.distanceToPickupMeters ?? null;
+
+  const deliveryDistanceMeters =
+    typeof currentLat === 'number' && typeof currentLng === 'number'
+      ? Math.round(computeHaversineMeters(currentLat, currentLng, booking.delivery.lat, booking.delivery.lng))
+      : proximity500m.distanceToDeliveryMeters ?? geofenceState.distanceToDeliveryMeters ?? null;
+
+  const isGeofenceOverridden = Boolean(booking.geofenceOverridden);
+  const pickupGeofenceBlocked =
+    !isGeofenceOverridden &&
+    (pickupDistanceMeters === null || pickupDistanceMeters > GEOFENCE_LOCK_METERS);
+  const deliveryGeofenceBlocked =
+    !isGeofenceOverridden &&
+    (deliveryDistanceMeters === null || deliveryDistanceMeters > GEOFENCE_LOCK_METERS);
+
+  const formatKmLabel = (meters: number | null): string => {
+    if (meters === null || !Number.isFinite(meters)) return 'unknown';
+    return (meters / 1000).toFixed(2);
+  };
+
   // Handle advancing through the driver workflow
   const handleAdvanceMilestone = (nextStatus: Booking['status']) => {
+    if (nextStatus === 'at_pickup' && pickupGeofenceBlocked) {
+      const msg = `Move within 400m of location to unlock (Currently ${formatKmLabel(pickupDistanceMeters)} km away)`;
+      setStatusFeedback({ text: msg, error: true });
+      showToast(msg, 'error');
+      return;
+    }
+    if (nextStatus === 'at_destination' && deliveryGeofenceBlocked) {
+      const msg = `Move within 400m of location to unlock (Currently ${formatKmLabel(deliveryDistanceMeters)} km away)`;
+      setStatusFeedback({ text: msg, error: true });
+      showToast(msg, 'error');
+      return;
+    }
+
     const res = logisticsStore.updateBookingMilestone(booking.id, nextStatus, {
       loadingProofUrl: loadingProofDataUrl || undefined
     });
@@ -788,19 +809,6 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
       if (nextStatus === 'en_route_pickup' || nextStatus === 'in_transit') {
         setAutoGpsEnabled(true);
       }
-      // Automatically trigger 70% Loading Advance release once loading is verified (IN_TRANSIT)
-      if (nextStatus === 'in_transit' && escrowLedger?.escrow_state === 'FUNDED_LOCKED') {
-        escrowClient
-          .releaseLoadingAdvance(booking.id, 'Loading verified & trip marked IN_TRANSIT')
-          .then((escrowRes) => {
-            if (escrowRes.success && escrowRes.ledger) {
-              setEscrowLedger(escrowRes.ledger);
-              setEscrowTranches(escrowRes.tranches || []);
-              showToast('70% Loading Advance released to your payout account!', 'success');
-            }
-          })
-          .catch(() => {});
-      }
       setTimeout(() => setStatusFeedback(null), 4000);
     } else {
       setStatusFeedback({ text: res.message, error: true });
@@ -808,9 +816,17 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
     }
   };
 
-  // Complete trip via delivery OTP check & real captured POD photo
-  const handleVerifyOtpAndComplete = (e: React.FormEvent) => {
+  // Complete trip via 4-digit Receiver Delivery PIN + Signed POD photo (requires <= 400m geofence or Admin Override)
+  const handleVerifyOtpAndComplete = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingPod) return;
+
+    if (deliveryGeofenceBlocked) {
+      const err = `Move within 400m of location to unlock (Currently ${formatKmLabel(deliveryDistanceMeters)} km away)`;
+      setStatusFeedback({ text: err, error: true });
+      showToast(err, 'error');
+      return;
+    }
 
     if (!podPhotoDataUrl) {
       const err = 'Please capture or upload the Signed Proof of Delivery (POD) photo first.';
@@ -819,24 +835,36 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
       return;
     }
 
-    const res = logisticsStore.verifyDeliveryOtpAndComplete(booking.id, deliveryOtpInput, podPhotoDataUrl);
+    if (deliveryOtpInput.trim().length !== 4) {
+      const err = 'Enter the Receiver’s 4-digit Delivery PIN.';
+      setStatusFeedback({ text: err, error: true });
+      showToast(err, 'error');
+      return;
+    }
 
-    if (res.success) {
+    setSubmittingPod(true);
+    try {
+      // Server-authoritative POD + Delivery PIN verification & partner commission lock
+      const opsRes = await zuggiOpsClient.completePodAndPin(
+        booking.id,
+        deliveryOtpInput.trim(),
+        podPhotoDataUrl
+      );
+      if (!opsRes.success) {
+        const err = opsRes.message || 'Invalid 4-digit Delivery PIN or POD verification failed.';
+        setStatusFeedback({ text: err, error: true });
+        showToast(err, 'error');
+        return;
+      }
+
+      const res = logisticsStore.verifyDeliveryOtpAndComplete(
+        booking.id,
+        deliveryOtpInput.trim(),
+        podPhotoDataUrl
+      );
+
       setAutoGpsEnabled(false);
       void syncStatusToServer(booking, 'completed');
-      // Automatically start 2-hour POD auto-release countdown for 30% Delivery Balance
-      if (escrowLedger && escrowLedger.escrow_state !== 'AWAITING_PAYMENT' && escrowLedger.escrow_state !== 'FULLY_SETTLED') {
-        escrowClient
-          .triggerPodBalance(booking.id, 'pod_uploaded')
-          .then((escrowRes) => {
-            if (escrowRes.success && escrowRes.ledger) {
-              setEscrowLedger(escrowRes.ledger);
-              setEscrowTranches(escrowRes.tranches || []);
-            }
-          })
-          .catch(() => {});
-      }
-      // Non-blocking additive hook for Transporter Commission POD verification
       void commissionClient
         .submitPod(booking.id, {
           podReference: `POD-${booking.id.slice(-8).toUpperCase()}`,
@@ -849,15 +877,25 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
           loadId: booking.loadId
         })
         .catch(() => {});
-      const msg = 'Trip verified & POD uploaded! 30% balance queued for auto-release.';
+
+      await logisticsStore.forceLiveRefresh();
+
+      const commissionDue = opsRes.commissionDue ?? Math.round((Number(booking.totalAgreedAmountInr) || 0) * 0.05);
+      const msg =
+        res.success
+          ? `POD & Delivery PIN verified! Collect freight directly from shipper. Pending Zuggi commission: ₹${commissionDue.toLocaleString('en-IN')}.`
+          : opsRes.message || 'Delivery verified & completed!';
       setStatusFeedback({ text: msg });
       showToast(msg, 'success');
       setTimeout(() => {
         onTripCompleted();
       }, 1500);
-    } else {
-      setStatusFeedback({ text: res.message, error: true });
-      showToast(res.message, 'error');
+    } catch {
+      const err = 'Could not verify POD & PIN due to a network error. Please retry.';
+      setStatusFeedback({ text: err, error: true });
+      showToast(err, 'error');
+    } finally {
+      setSubmittingPod(false);
     }
   };
 
@@ -1124,209 +1162,27 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
           </span>
         </div>
 
-        {/* PRACTICAL TRIP PAYMENT & PAYOUT STATUS */}
-        {(() => {
-          const activeUser = logisticsStore.getCurrentUser();
-          const driverProfile = logisticsStore.getUserById(booking.driverId) || activeUser;
-          const hasBankOrUpi = Boolean(
-            driverProfile?.bankDetails?.upiId || driverProfile?.bankDetails?.accountNumber
-          );
-          const stage1Amt = booking.driverFirstPayoutInr || Math.round(booking.netDriverPayableInr * 0.9);
-          const stage2Amt = booking.driverFinalPayoutInr || Math.round(booking.netDriverPayableInr * 0.1);
-          const customerAdvAmt =
-            booking.customerAdvanceAmountInr || Math.round(booking.totalAgreedAmountInr * 0.9);
-          const customerBalAmt =
-            booking.customerBalanceAmountInr || Math.round(booking.totalAgreedAmountInr * 0.1);
-
-          const isStage1DirectPending =
-            booking.paymentAdvanceStatus === 'processing' &&
-            booking.advancePaymentMethod === 'pay_driver_direct';
-          const isStage2DirectPending =
-            booking.paymentBalanceStatus === 'processing' &&
-            booking.balancePaymentMethod === 'pay_driver_direct';
-
-          const handleConfirmDirect = (stage: 'advance_90' | 'balance_10') => {
-            const res = logisticsStore.driverConfirmDirectPayment(
-              booking.id,
-              stage,
-              activeUser?.id || booking.driverId
-            );
-            if (res.success) {
-              showToast(res.message, 'success');
-              setStatusFeedback({ text: res.message, error: false });
-            } else {
-              showToast(res.message, 'error');
-              setStatusFeedback({ text: res.message, error: true });
-            }
-          };
-
-          return (
-            <div className="p-3.5 rounded-2xl bg-[#060309] border border-gray-800 space-y-3 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
-                <span className="flex items-center gap-1.5 text-[#FF85B7]">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Trip Payment &amp; Payout Status</span>
-                </span>
-                <span className="text-gray-400 font-mono tabular-nums text-[10px]">
-                  Fare: ₹{booking.totalAgreedAmountInr.toLocaleString('en-IN')} (5% Fee: ₹
-                  {booking.platformCommissionInr.toLocaleString('en-IN')})
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
-                {/* Step 1: 90% Pickup */}
-                <div
-                  className={`p-3 rounded-xl border space-y-2 ${
-                    booking.payoutStage1Status === 'settled'
-                      ? 'bg-emerald-950/40 border-emerald-800/60 text-emerald-300'
-                      : isStage1DirectPending
-                      ? 'bg-amber-950/40 border-amber-600/60 text-amber-200'
-                      : booking.paymentAdvanceStatus === 'paid'
-                      ? 'bg-sky-950/40 border-sky-800/60 text-sky-200'
-                      : 'bg-gray-900/90 border-gray-800 text-gray-300'
-                  }`}
-                >
-                  <div className="font-bold flex items-center gap-1.5">
-                    {booking.payoutStage1Status === 'settled' ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    ) : (
-                      <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    )}
-                    <span className="font-mono tabular-nums">
-                      Step 1 (90%): ₹{stage1Amt.toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-gray-300 leading-snug">
-                    {booking.payoutStage1Status === 'settled'
-                      ? booking.advancePaymentMethod === 'pay_driver_direct'
-                        ? 'Confirmed collected directly from customer at pickup.'
-                        : `Paid to your account${booking.stage1PayoutUtr ? ` · UTR ${booking.stage1PayoutUtr}` : ''}`
-                      : isStage1DirectPending
-                      ? `Customer will pay ₹${customerAdvAmt.toLocaleString('en-IN')} directly to you at pickup (Cash / UPI).`
-                      : booking.paymentAdvanceStatus === 'paid'
-                      ? 'Customer paid Zuggi. Admin will transfer your 90% payout to your UPI/Bank.'
-                      : booking.paymentAdvanceStatus === 'processing'
-                      ? 'Customer submitted UTR — Zuggi Admin is verifying.'
-                      : 'Waiting for customer 90% advance payment.'}
-                  </p>
-
-                  {isStage1DirectPending && (
-                    <button
-                      type="button"
-                      onClick={() => handleConfirmDirect('advance_90')}
-                      className="w-full min-h-[40px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs transition cursor-pointer"
-                    >
-                      Confirm ₹{customerAdvAmt.toLocaleString('en-IN')} Received at Pickup
-                    </button>
-                  )}
-                </div>
-
-                {/* Step 2: 10% Final Delivery */}
-                <div
-                  className={`p-3 rounded-xl border space-y-2 ${
-                    booking.dispute &&
-                    (booking.dispute.status === 'OPEN' || booking.dispute.status === 'INVESTIGATING')
-                      ? 'bg-rose-950/40 border-rose-800/60 text-rose-300'
-                      : booking.payoutStage2Status === 'settled'
-                      ? 'bg-emerald-950/40 border-emerald-800/60 text-emerald-300'
-                      : isStage2DirectPending
-                      ? 'bg-amber-950/40 border-amber-600/60 text-amber-200'
-                      : booking.paymentBalanceStatus === 'paid'
-                      ? 'bg-sky-950/40 border-sky-800/60 text-sky-200'
-                      : 'bg-gray-900 border-gray-800 text-gray-400'
-                  }`}
-                >
-                  <div className="font-bold flex items-center gap-1.5">
-                    {booking.dispute &&
-                    (booking.dispute.status === 'OPEN' || booking.dispute.status === 'INVESTIGATING') ? (
-                      <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                    ) : booking.payoutStage2Status === 'settled' ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    ) : (
-                      <Lock className="w-3.5 h-3.5 text-gray-500 shrink-0" />
-                    )}
-                    <span className="font-mono tabular-nums">
-                      Step 2 (10%): ₹{stage2Amt.toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-gray-300 leading-snug">
-                    {booking.dispute &&
-                    (booking.dispute.status === 'OPEN' || booking.dispute.status === 'INVESTIGATING')
-                      ? 'On hold: customer opened a delivery dispute.'
-                      : booking.payoutStage2Status === 'settled'
-                      ? booking.balancePaymentMethod === 'pay_driver_direct'
-                        ? 'Confirmed collected directly from customer at delivery.'
-                        : `Paid to your account${booking.stage2PayoutUtr ? ` · UTR ${booking.stage2PayoutUtr}` : ''}`
-                      : isStage2DirectPending
-                      ? `Customer will pay ₹${customerBalAmt.toLocaleString('en-IN')} directly to you at delivery (Cash / UPI).`
-                      : booking.paymentBalanceStatus === 'paid'
-                      ? 'Customer paid Zuggi. Admin will transfer your 10% final payout.'
-                      : booking.paymentBalanceStatus === 'processing'
-                      ? 'Customer submitted balance UTR — Zuggi Admin is verifying.'
-                      : 'Due after delivery & POD confirmation.'}
-                  </p>
-
-                  {isStage2DirectPending && (
-                    <button
-                      type="button"
-                      onClick={() => handleConfirmDirect('balance_10')}
-                      className="w-full min-h-[40px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs transition cursor-pointer"
-                    >
-                      Confirm ₹{customerBalAmt.toLocaleString('en-IN')} Received at Delivery
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {(Number(booking.driverCommissionDueInr) || 0) > 0 && (
-                <div className="p-2.5 rounded-xl bg-amber-950/35 border border-amber-600/50 text-[11px] text-amber-200 flex flex-wrap items-center justify-between gap-2">
-                  <span>
-                    <strong>Zuggi 5% Commission Due (Cash Collection):</strong>{' '}
-                    <span className="font-mono tabular-nums font-bold text-amber-300">
-                      ₹{(Number(booking.driverCommissionDueInr) || 0).toLocaleString('en-IN')}
-                    </span>{' '}
-                    {booking.driverCommissionStatus === 'verifying_utr'
-                      ? `(UTR ${booking.driverCommissionUtr} verifying with Admin)`
-                      : '— Pay via UPI in Earnings → Commission Due or adjust in next online payout.'}
-                  </span>
-                </div>
-              )}
-
-              {!hasBankOrUpi && (
-                <p className="text-[11px] text-amber-300 bg-amber-950/30 border border-amber-800/50 rounded-xl px-3 py-2">
-                  Tip: Add your UPI ID or Bank Account in <strong>Earnings → Bank / UPI</strong> so Zuggi Admin can transfer your payouts immediately.
-                </p>
-              )}
-
-              {/* LIVE 70% LOADING ADVANCE + 30% POD BALANCE ESCROW TIMELINE */}
-              <div className="pt-2">
-                <FleetEscrowTimelineCard
-                  tripId={booking.id}
-                  totalFreightInr={Number(booking.totalAgreedAmountInr) || 0}
-                  ledger={escrowLedger}
-                  tranches={escrowTranches}
-                  vendor={escrowVendor}
-                  tripLoaded={
-                    booking.status === 'in_transit' ||
-                    booking.status === 'at_destination' ||
-                    booking.status === 'delivered' ||
-                    booking.status === 'completed'
-                  }
-                  tripDelivered={
-                    Boolean(podPhotoDataUrl) ||
-                    booking.status === 'delivered' ||
-                    booking.status === 'completed'
-                  }
-                  onLedgerUpdated={(nextLedger, nextTranches) => {
-                    setEscrowLedger(nextLedger);
-                    setEscrowTranches(nextTranches);
-                  }}
-                  compact
-                />
-              </div>
+        {/* DIRECT SETTLEMENT & 400M GEOFENCE STATUS SUMMARY */}
+        <div className="p-3.5 rounded-2xl bg-[#060309] border border-gray-800 space-y-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
+            <span className="flex items-center gap-1.5 text-[#FF85B7]">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Direct Freight Settlement &amp; 400m Geofence Guard</span>
+            </span>
+            <span className="text-gray-400 font-mono tabular-nums text-[10px]">
+              Freight: ₹{booking.totalAgreedAmountInr.toLocaleString('en-IN')} · Commission: ₹
+              {(Number(booking.partnerCommissionAmount ?? booking.platformCommissionInr) || Math.round(booking.totalAgreedAmountInr * 0.05)).toLocaleString('en-IN')}
+            </span>
+          </div>
+          <p className="text-[11px] text-gray-300 leading-relaxed">
+            Collect agreed freight directly from the Shipper/Receiver via Cash, UPI, or Bank Transfer upon delivery. After POD + 4-digit PIN verification, settle the Zuggi commission via UPI UTR to unlock your next load.
+          </p>
+          {isGeofenceOverridden && (
+            <div className="p-2.5 rounded-xl bg-amber-950/50 border border-amber-700/70 text-amber-200 text-[11px]">
+              <strong>Admin Geofence Override Active:</strong> {booking.geofenceOverrideReason || 'Unlocked by Zuggi Operations'}
             </div>
-          );
-        })()}
+          )}
+        </div>
 
         {/* ZUGGI PROTECTED TRIP OTP VERIFICATION & DRIVER CANCELLATION ASSISTANCE */}
         <TripOtpPanel
@@ -1426,9 +1282,19 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
               </div>
             </div>
 
+            {pickupGeofenceBlocked && (
+              <div className="p-3 rounded-xl bg-amber-950/60 border border-amber-700/70 text-amber-200 text-xs flex items-center gap-2">
+                <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>
+                  Move within 400m of location to unlock (Currently {formatKmLabel(pickupDistanceMeters)} km away)
+                </span>
+              </div>
+            )}
+
             <button
               onClick={() => handleAdvanceMilestone('at_pickup')}
-              className="w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-98 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl shadow-emerald-500/20 flex items-center justify-center gap-2 transition cursor-pointer"
+              disabled={pickupGeofenceBlocked}
+              className="w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed active:scale-98 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl shadow-emerald-500/20 flex items-center justify-center gap-2 transition cursor-pointer"
             >
               <MapPin className="w-5 h-5" />
               <span>Mark Arrived at Pickup</span>
@@ -1541,13 +1407,23 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
               </div>
             </div>
 
+            {deliveryGeofenceBlocked && (
+              <div className="p-3 rounded-xl bg-amber-950/60 border border-amber-700/70 text-amber-200 text-xs flex items-center gap-2">
+                <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>
+                  Move within 400m of location to unlock (Currently {formatKmLabel(deliveryDistanceMeters)} km away)
+                </span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 onClick={() => handleAdvanceMilestone('at_destination')}
-                className="py-4 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-98 text-slate-950 font-black text-xs sm:text-sm uppercase tracking-wider shadow-xl shadow-emerald-500/20 flex items-center justify-center gap-2 transition cursor-pointer"
+                disabled={deliveryGeofenceBlocked}
+                className="py-4 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed active:scale-98 text-slate-950 font-black text-xs sm:text-sm uppercase tracking-wider shadow-xl shadow-emerald-500/20 flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <MapPin className="w-5 h-5" />
-                <span>Mark Reached Destination</span>
+                <span>Mark Arrived / Deliver</span>
               </button>
 
               <button
@@ -1628,12 +1504,22 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
               </div>
             </div>
 
+            {deliveryGeofenceBlocked && (
+              <div className="p-3 rounded-xl bg-amber-950/60 border border-amber-700/70 text-amber-200 text-xs flex items-center gap-2">
+                <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>
+                  Move within 400m of location to unlock (Currently {formatKmLabel(deliveryDistanceMeters)} km away)
+                </span>
+              </div>
+            )}
+
             <button
               type="submit"
-              className="w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-98 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl shadow-emerald-500/20 flex items-center justify-center gap-2 transition cursor-pointer"
+              disabled={deliveryGeofenceBlocked || submittingPod || !podPhotoDataUrl || deliveryOtpInput.trim().length !== 4}
+              className="w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed active:scale-98 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl shadow-emerald-500/20 flex items-center justify-center gap-2 transition cursor-pointer"
             >
               <CheckCircle2 className="w-5 h-5" />
-              <span>Verify OTP &amp; Complete Delivery</span>
+              <span>{submittingPod ? 'Verifying POD & Delivery PIN...' : 'Verify PIN, Upload POD & Complete Delivery'}</span>
             </button>
           </form>
         )}

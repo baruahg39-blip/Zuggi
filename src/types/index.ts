@@ -2,7 +2,14 @@
  * VahanSetu Freight - Commercial Goods Transportation Platform Types
  */
 
-export type UserRole = 'customer' | 'driver' | 'vehicle_owner' | 'transporter' | 'fleet_partner' | 'admin';
+export type UserRole =
+  | 'customer'
+  | 'driver'
+  | 'vehicle_owner'
+  | 'transporter'
+  | 'fleet_partner'
+  | 'creator'
+  | 'admin';
 
 export interface User {
   id: string;
@@ -11,6 +18,14 @@ export interface User {
   email: string;
   role: UserRole;
   avatarUrl?: string;
+  selfieUrl?: string;
+  dlUrl?: string;
+  panUrl?: string;
+  aadhaarUrl?: string;
+  kycStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
+  kycRejectionReason?: string;
+  hasUnpaidCommission?: boolean;
+  pendingCommissionAmount?: number;
   businessName?: string;
   gstin?: string;
   pan?: string;
@@ -105,6 +120,7 @@ export interface CommercialVehicle {
   category: VehicleCategoryType;
   bodyType: 'open' | 'closed_container' | 'tarpaulin' | 'refrigerated' | 'flatbed';
   capacityKg: number;
+  capacityTons?: number;
   modelName: string;
   fuelType: 'diesel' | 'cng' | 'ev' | 'petrol';
   permitType: 'state' | 'national' | 'all_northeast';
@@ -117,6 +133,10 @@ export interface CommercialVehicle {
   isOnline: boolean;
   isAvailable: boolean;
   verificationStatus: VerificationStatus;
+  rejectionReason?: string;
+  rcUrl?: string;
+  insuranceUrl?: string;
+  fitnessUrl?: string;
   documents: VehicleDocument[];
   assignedDriverId?: string;
   driverName?: string;
@@ -207,6 +227,10 @@ export interface LoadItem {
   matchedVehicleCount: number;
   assignedBookingId?: string;
   deliveryOtp: string; // 4-digit code generated for consignee confirmation
+  deliveryPodPin?: string; // Canonical alias for delivery_pod_pin in zuggi_loads
+  receiverName?: string;
+  receiverPhone?: string;
+  referralCode?: string;
   isTestLoad?: boolean;
   cancellationReason?: string;
   cancelledAt?: string;
@@ -319,10 +343,22 @@ export interface Booking {
   cashfreeStage2SplitId?: string;
   dispute?: PaymentDispute;
   deliveryOtp: string;
+  deliveryPodPin?: string;
   pickupConfirmedAt?: string;
   loadingProofUrl?: string;
   podDocumentUrl?: string;
+  podPhotoUrl?: string;
+  podVerified?: boolean;
   podSignatureUrl?: string;
+  partnerCommissionAmount?: number;
+  partnerCommissionSettled?: boolean;
+  commissionUtr?: string;
+  commissionSettledAt?: string;
+  geofenceOverridden?: boolean;
+  geofenceOverrideReason?: string;
+  latestLat?: number;
+  latestLng?: number;
+  referralCode?: string;
   eWayBillNumber?: string;
   trackingToken?: string;
   liveEta?: BookingLiveEta;
@@ -331,6 +367,60 @@ export interface Booking {
   isTestBooking?: boolean;
   createdAt: string;
   completedAt?: string;
+}
+
+export interface ZuggiAppSettings {
+  platform_commission: {
+    percent: number;
+  };
+  referral_program: {
+    active: boolean;
+    commission_rate: number;
+    payout_cycle_days: number;
+  };
+  upi_settlement?: {
+    upi_id: string;
+    merchant_name: string;
+    support_phone: string;
+  };
+}
+
+export interface ZuggiCreator {
+  id: string;
+  userId?: string;
+  fullName: string;
+  phone: string;
+  email?: string;
+  referralCode: string;
+  status: 'ACTIVE' | 'PAUSED' | 'DISABLED';
+  upiId?: string;
+  bankDetails?: {
+    accountHolderName?: string;
+    bankName?: string;
+    accountNumber?: string;
+    ifscCode?: string;
+  };
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface ZuggiCreatorEarning {
+  id: string;
+  creatorId: string;
+  referralCode: string;
+  bookingId: string;
+  loadId: string;
+  pickupCity: string;
+  deliveryCity: string;
+  loadAmount: number;
+  commissionRate: number;
+  commissionAmount: number;
+  settledDate: string;
+  payoutEligibleDate: string;
+  payoutStatus: 'ELIGIBLE' | 'PAID';
+  payoutUtr?: string;
+  paidAt?: string;
+  createdAt: string;
 }
 
 export interface PaymentDispute {

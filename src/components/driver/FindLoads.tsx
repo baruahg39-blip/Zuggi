@@ -25,6 +25,7 @@ import {
 import { CommercialVehicle, LoadItem, Quotation, User, VehicleCategoryType } from '../../types';
 import { logisticsStore } from '../../services/store';
 import { PartnerOnboardingModal } from '../partner/PartnerOnboardingModal';
+import { CommissionLockBanner } from './CommissionLockBanner';
 import { showToast } from '../shared/Toast';
 import {
   applyClientSeo,
@@ -77,8 +78,12 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
     logisticsStore.checkPartnerBookingEligibility(currentUser.id)
   );
 
+  const [liveUser, setLiveUser] = useState<User>(currentUser);
+
   useEffect(() => {
     const update = () => {
+      const freshUser = logisticsStore.getUserById(currentUser.id) || currentUser;
+      setLiveUser(freshUser);
       setPartnerEligibility(logisticsStore.checkPartnerBookingEligibility(currentUser.id));
       setLoads(logisticsStore.getLoads());
       const allVehs = logisticsStore.getVehicles().filter((v) => !v.isBlocked);
@@ -86,7 +91,10 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
       const driverVehicles = myVehs;
       setVehicles(driverVehicles);
       setAllQuotations(logisticsStore.getQuotations());
-      if (driverVehicles.length > 0 && !bidVehicleId) {
+      const eligibleAssigned = driverVehicles.filter((v) => Boolean(v.assignedDriverId) && v.isAvailable !== false);
+      if (eligibleAssigned.length > 0 && !bidVehicleId) {
+        setBidVehicleId(eligibleAssigned[0].id);
+      } else if (driverVehicles.length > 0 && !bidVehicleId) {
         setBidVehicleId(driverVehicles[0].id);
       }
     };
@@ -95,6 +103,15 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
     const unsub = logisticsStore.subscribe(update);
     return unsub;
   }, [bidVehicleId, currentUser.id, currentUser.isTestAccount, currentUser.phone]);
+
+  const hasCommissionLock = Boolean(liveUser.hasUnpaidCommission);
+  const eligibleAssignedVehicles = useMemo(
+    () => vehicles.filter((v) => Boolean(v.assignedDriverId) && v.isAvailable !== false),
+    [vehicles]
+  );
+  const hasUnassignedFleetBlock =
+    (liveUser.role === 'transporter' || liveUser.role === 'fleet_partner' || liveUser.role === 'vehicle_owner') &&
+    eligibleAssignedVehicles.length === 0;
 
   // Open loads filter
   const openLoads = useMemo(() => {
@@ -134,6 +151,14 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
   }, [allQuotations, currentUser.id]);
 
   const handleOpenBidModal = (load: LoadItem) => {
+    if (hasCommissionLock) {
+      showToast('Account locked due to unpaid Zuggi commission. Settle via UPI UTR to unlock bidding.', 'error');
+      return;
+    }
+    if (hasUnassignedFleetBlock) {
+      showToast('Assign a verified driver to at least one truck in Fleet Management before bidding.', 'error');
+      return;
+    }
     if (!partnerEligibility.isEligible) {
       setIsOnboardingModalOpen(true);
       setFeedbackMessage(`Bidding is restricted: ${partnerEligibility.reason}`);
@@ -157,16 +182,24 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
     e.preventDefault();
     if (!activeBidLoad || bidAmount <= 0 || isSubmittingBid) return;
 
+    if (hasCommissionLock) {
+      showToast('Account locked due to unpaid Zuggi commission.', 'error');
+      return;
+    }
+
     if (!partnerEligibility.isEligible) {
       setIsOnboardingModalOpen(true);
       setFeedbackMessage(`Bidding is restricted: ${partnerEligibility.reason}`);
       return;
     }
 
-    const chosenVehicle = vehicles.find((v) => v.id === bidVehicleId) || vehicles[0];
-    if (!chosenVehicle) {
-      setFeedbackMessage('Please register a commercial vehicle in "Manage Fleet" before placing quotations.');
-      showToast('Please register a commercial vehicle in Manage Fleet', 'error');
+    const chosenVehicle =
+      eligibleAssignedVehicles.find((v) => v.id === bidVehicleId) ||
+      eligibleAssignedVehicles[0] ||
+      vehicles.find((v) => v.id === bidVehicleId);
+    if (!chosenVehicle || !chosenVehicle.assignedDriverId || chosenVehicle.isAvailable === false) {
+      setFeedbackMessage('Assign a verified driver to an available truck in Manage Fleet before placing quotations.');
+      showToast('Truck must have a verified assigned driver to bid on loads.', 'error');
       return;
     }
 
@@ -258,6 +291,14 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
 
   const handleInstantAcceptLoad = (load: LoadItem) => {
     if (acceptingLoadId) return;
+    if (hasCommissionLock) {
+      showToast('Settle pending Zuggi commission via UPI UTR before accepting new loads.', 'error');
+      return;
+    }
+    if (hasUnassignedFleetBlock) {
+      showToast('Assign a verified driver to at least one truck before accepting loads.', 'error');
+      return;
+    }
     if (!partnerEligibility.isEligible) {
       setIsOnboardingModalOpen(true);
       setFeedbackMessage(`Load acceptance locked: ${partnerEligibility.reason}`);
@@ -265,7 +306,11 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
       return;
     }
     setAcceptingLoadId(load.id);
-    const res = logisticsStore.instantAcceptLoad(load.id, currentUser, bidVehicleId || vehicles[0]?.id);
+    const res = logisticsStore.instantAcceptLoad(
+      load.id,
+      liveUser,
+      bidVehicleId || eligibleAssignedVehicles[0]?.id || vehicles[0]?.id
+    );
     setAcceptingLoadId(null);
     if (!res.success || !res.bookingId) {
       showToast(res.message || 'Could not accept ride.', 'error');
@@ -363,6 +408,37 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
         </div>
       )}
 
+      {/* HARD COMMISSION LOCK: Completely blocks viewing/bidding on new loads when has_unpaid_commission = true */}
+      {hasCommissionLock ? (
+        <CommissionLockBanner
+          currentUser={liveUser}
+          onUnlocked={() => setLiveUser(logisticsStore.getUserById(currentUser.id) || liveUser)}
+        />
+      ) : hasUnassignedFleetBlock ? (
+        <div className="p-6 rounded-3xl bg-amber-50 border-2 border-amber-300 space-y-3">
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+              <Truck className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-black text-[#171318]">
+                Assign a Verified Driver to Your Truck to View &amp; Bid on Loads
+              </h3>
+              <p className="text-xs text-amber-950/90 mt-1 leading-relaxed">
+                Unassigned fleet trucks remain marked Unavailable and cannot view or bid on freight loads. Open Fleet Management and link a verified driver using Driver Phone Lookup.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onBack}
+            className="px-4 py-2.5 rounded-xl bg-[#171318] hover:bg-black text-white text-xs font-bold cursor-pointer"
+          >
+            Back to Desk &amp; Manage Fleet
+          </button>
+        </div>
+      ) : (
+      <>
       {/* TAB 1: AVAILABLE LOADS */}
       {activeTab === 'available' && (
         <div className="space-y-4">
@@ -706,6 +782,8 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
             })
           )}
         </div>
+      )}
+      </>
       )}
 
       {/* MODAL: SUBMIT FREIGHT BID */}

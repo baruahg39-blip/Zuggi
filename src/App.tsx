@@ -23,6 +23,7 @@ import { DriverFleetManagement } from './components/driver/DriverFleetManagement
 import { DriverEarnings } from './components/driver/DriverEarnings';
 import { DriverTripHistory } from './components/driver/DriverTripHistory';
 import { AdminDashboard } from './components/admin/AdminDashboard';
+import { CreatorPortal } from './components/creator/CreatorPortal';
 import { VehicleOwnerDashboard } from './components/owner/VehicleOwnerDashboard';
 import { FleetPartnerDashboard } from './components/fleet/FleetPartnerDashboard';
 import { InvoiceModal } from './components/shared/InvoiceModal';
@@ -54,6 +55,16 @@ function isBusinessDashboardRoute(pathname: string): boolean {
   return clean === '/business/dashboard';
 }
 
+function isCreatorRoute(pathname: string): boolean {
+  const clean = (pathname || '/').replace(/\/+$/, '').toLowerCase();
+  return clean === '/creator';
+}
+
+function isAdminRoute(pathname: string): boolean {
+  const clean = (pathname || '/').replace(/\/+$/, '').toLowerCase();
+  return clean === '/admin';
+}
+
 function isPublicCatalogRoute(pathname: string): boolean {
   const clean = (pathname || '/').replace(/\/+$/, '') || '/';
   return (
@@ -79,6 +90,8 @@ function isKnownSignedOutRoute(pathname: string): boolean {
     clean === '/contact' ||
     clean === '/partner' ||
     isBusinessDashboardRoute(clean) ||
+    isCreatorRoute(clean) ||
+    isAdminRoute(clean) ||
     isLegalRoute(clean) ||
     isPublicCatalogRoute(clean) ||
     isSeoLandingRoute(clean)
@@ -350,6 +363,16 @@ export default function App() {
     );
   }
 
+  // Standalone Influencer / Creator Dashboard (/creator)
+  if (isCreatorRoute(currentPath)) {
+    return (
+      <>
+        <CreatorPortal onBackHome={() => navigateSpa('/')} />
+        <ToastContainer />
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#F8F6F8] text-[#171318] flex flex-col font-sans selection:bg-[#E83E83] selection:text-white w-full max-w-full overflow-x-hidden">
       {/* Main Header */}
@@ -375,7 +398,27 @@ export default function App() {
         {isLegalRoute(currentPath) ? (
           <LegalPagesView pathname={currentPath} isSignedIn={Boolean(currentUser)} />
         ) : !currentUser ? (
-          isBusinessDashboardRoute(currentPath) ? (
+          isAdminRoute(currentPath) ? (
+            <div className="min-h-[60vh] flex flex-col items-center justify-center text-center p-6 sm:p-10 space-y-4 bg-white rounded-3xl border border-slate-200 shadow-sm max-w-lg mx-auto my-10">
+              <div className="w-14 h-14 rounded-2xl bg-[#171318] text-white flex items-center justify-center">
+                <ShieldCheck className="w-7 h-7" />
+              </div>
+              <h1 className="text-xl sm:text-2xl font-black text-[#171318]">
+                Zuggi Operations Admin Panel
+              </h1>
+              <p className="text-xs sm:text-sm text-[#77717A] leading-relaxed">
+                Sign in with your authorized Super Admin credentials to monitor live GPS trips, review KYC &amp; fleet documents, settle partner commissions, and manage the Influencer Program.
+              </p>
+              <button
+                type="button"
+                onClick={() => handleOpenAuthModal('admin')}
+                className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#171318] hover:bg-black text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>Sign In as Super Admin</span>
+              </button>
+            </div>
+          ) : isBusinessDashboardRoute(currentPath) ? (
             <div className="min-h-[60vh] flex flex-col items-center justify-center text-center p-6 sm:p-10 space-y-4 bg-white rounded-3xl border border-slate-200 shadow-sm max-w-lg mx-auto my-10">
               <div className="w-14 h-14 rounded-2xl bg-[#FFF0F6] border border-[#E83E83]/25 flex items-center justify-center text-[#E83E83]">
                 <Building2 className="w-7 h-7" />
@@ -384,7 +427,7 @@ export default function App() {
                 Customer Business Dashboard
               </h1>
               <p className="text-xs sm:text-sm text-[#77717A] leading-relaxed">
-                Sign in with your business shipper account to track active shipments, inspect your 70/30 escrow ledger, download Digital LRs, GST Tax Invoices, and PODs, and manage saved warehouse locations.
+                Sign in with your business shipper account to track active shipments, download Digital LRs, GST Tax Invoices, and PODs, and manage saved warehouse locations.
               </p>
               <button
                 type="button"

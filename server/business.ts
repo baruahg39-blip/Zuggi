@@ -70,7 +70,7 @@ function isMissingTableError(error: any): boolean {
   );
 }
 
-// Dual-layer persistence: Native PostgreSQL tables when migrated + resilient vs_users mirror & memory fallback
+// Dual-layer persistence: Native PostgreSQL tables when migrated + resilient zuggi_users mirror & memory fallback
 const memoryProfilesByUserId = new Map<string, BusinessProfileRecord>();
 const memoryAddressesByUserId = new Map<string, SavedAddressRecord[]>();
 
@@ -137,7 +137,7 @@ async function mirrorBusinessDataToUserDoc(
         : {}),
       ...(patch.savedAddresses ? { savedAddresses: patch.savedAddresses } : {})
     };
-    await upsertSupabaseRecords('vs_users', [updatedUser]);
+    await upsertSupabaseRecords('zuggi_users', [updatedUser]);
   } catch {
     // Non-fatal mirror failure
   }

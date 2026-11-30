@@ -251,31 +251,31 @@ export const NH27_CORRIDOR_WAYPOINTS = [
 ];
 
 const STORAGE_KEYS = {
-  CURRENT_USER: 'vs_current_user',
-  USERS: 'vs_users',
-  VEHICLES: 'vs_vehicles',
-  LOADS: 'vs_loads',
-  QUOTATIONS: 'vs_quotations',
-  BOOKINGS: 'vs_bookings',
-  LOCATION_PINGS: 'vs_location_pings',
-  INVOICES: 'vs_invoices',
-  SETTLEMENTS: 'vs_settlements',
-  NOTIFICATIONS: 'vs_notifications',
-  TICKETS: 'vs_support_tickets',
-  FEEDBACKS: 'vs_trip_feedbacks',
-  CASHFREE_VENDORS: 'vs_cashfree_vendors',
-  PAYMENT_TRANSACTIONS: 'vs_payment_transactions',
-  DISPUTES: 'vs_payment_disputes',
-  PARTNER_APPLICATIONS: 'vs_partner_applications',
-  AGREEMENT_ACCEPTANCES: 'vs_agreement_acceptances',
-  USER_REGISTRY: 'vs_user_profile_registry',
-  GEOFENCE_CONFIGS: 'vs_geofence_configs',
-  GEOFENCE_STATES: 'vs_geofence_states',
-  GEOFENCE_EVENTS: 'vs_geofence_events',
-  BUSINESS_PAYMENT_SETTINGS: 'vs_business_payment_settings'
+  CURRENT_USER: 'zuggi_current_user',
+  USERS: 'zuggi_users',
+  VEHICLES: 'zuggi_vehicles',
+  LOADS: 'zuggi_loads',
+  QUOTATIONS: 'zuggi_quotations',
+  BOOKINGS: 'zuggi_bookings',
+  LOCATION_PINGS: 'zuggi_location_pings',
+  INVOICES: 'zuggi_invoices',
+  SETTLEMENTS: 'zuggi_settlements',
+  NOTIFICATIONS: 'zuggi_notifications',
+  TICKETS: 'zuggi_support_tickets',
+  FEEDBACKS: 'zuggi_trip_feedbacks',
+  CASHFREE_VENDORS: 'zuggi_cashfree_vendors',
+  PAYMENT_TRANSACTIONS: 'zuggi_payment_transactions',
+  DISPUTES: 'zuggi_payment_disputes',
+  PARTNER_APPLICATIONS: 'zuggi_partner_applications',
+  AGREEMENT_ACCEPTANCES: 'zuggi_agreement_acceptances',
+  USER_REGISTRY: 'zuggi_user_profile_registry',
+  GEOFENCE_CONFIGS: 'zuggi_geofence_configs',
+  GEOFENCE_STATES: 'zuggi_geofence_states',
+  GEOFENCE_EVENTS: 'zuggi_geofence_events',
+  BUSINESS_PAYMENT_SETTINGS: 'zuggi_business_payment_settings'
 };
 
-const BROADCAST_NAME = 'vahansetu_state_sync';
+const BROADCAST_NAME = 'zuggi_state_sync';
 let broadcastChannel: BroadcastChannel | null = null;
 try {
   if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
@@ -327,8 +327,8 @@ class LogisticsStore {
       localStorage.removeItem(STORAGE_KEYS.USER_REGISTRY);
       localStorage.removeItem(STORAGE_KEYS.CASHFREE_VENDORS);
       localStorage.removeItem(STORAGE_KEYS.PARTNER_APPLICATIONS);
-      localStorage.removeItem('vs_auth_token');
-      sessionStorage.removeItem('vs_session_stub');
+      localStorage.removeItem('zuggi_auth_token');
+      sessionStorage.removeItem('zuggi_session_stub');
     } catch {
       // ignore storage errors
     }
@@ -413,7 +413,7 @@ class LogisticsStore {
             if (this.currentUserMemory) {
               this.currentUserMemory = null;
               try {
-                sessionStorage.removeItem('vs_session_stub');
+                sessionStorage.removeItem('zuggi_session_stub');
               } catch {
                 // ignore
               }
@@ -458,7 +458,7 @@ class LogisticsStore {
               hasPasscode: Boolean(mergedUser.hasPasscode),
               createdAt: mergedUser.createdAt
             };
-            sessionStorage.setItem('vs_session_stub', JSON.stringify(nonPiiStub));
+            sessionStorage.setItem('zuggi_session_stub', JSON.stringify(nonPiiStub));
           } catch {
             // ignore storage errors
           }
@@ -553,7 +553,7 @@ class LogisticsStore {
       localStorage.removeItem(STORAGE_KEYS.USER_REGISTRY);
       localStorage.removeItem(STORAGE_KEYS.CASHFREE_VENDORS);
       localStorage.removeItem(STORAGE_KEYS.PARTNER_APPLICATIONS);
-      localStorage.removeItem('vs_auth_token');
+      localStorage.removeItem('zuggi_auth_token');
     } catch {
       // ignore storage access errors
     }
@@ -633,7 +633,7 @@ class LogisticsStore {
     }
     if (typeof window === 'undefined') return null;
     try {
-      const stubRaw = sessionStorage.getItem('vs_session_stub');
+      const stubRaw = sessionStorage.getItem('zuggi_session_stub');
       if (!stubRaw) return null;
       const stub = JSON.parse(stubRaw);
       if (stub && stub.id && stub.role && stub.name) {
@@ -666,7 +666,7 @@ class LogisticsStore {
       try {
         localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
         if (!user) {
-          sessionStorage.removeItem('vs_session_stub');
+          sessionStorage.removeItem('zuggi_session_stub');
         } else {
           // Persist ONLY non-PII display/routing metadata in sessionStorage (no phone, email, PAN, GSTIN, address, or bank details)
           const nonPiiStub = {
@@ -681,7 +681,7 @@ class LogisticsStore {
             hasPasscode: Boolean(user.hasPasscode),
             createdAt: user.createdAt
           };
-          sessionStorage.setItem('vs_session_stub', JSON.stringify(nonPiiStub));
+          sessionStorage.setItem('zuggi_session_stub', JSON.stringify(nonPiiStub));
         }
       } catch {
         // ignore storage errors
@@ -737,7 +737,7 @@ class LogisticsStore {
   }
 
   private syncToSupabase(
-    table: 'vs_users' | 'vs_vehicles' | 'vs_loads' | 'vs_quotations' | 'vs_bookings' | 'vs_support_tickets',
+    table: 'zuggi_users' | 'zuggi_vehicles' | 'zuggi_loads' | 'zuggi_quotations' | 'zuggi_bookings' | 'zuggi_support_tickets',
     payload: any | any[]
   ) {
     if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
@@ -795,7 +795,7 @@ class LogisticsStore {
           method: 'POST',
           credentials: 'include',
           headers: this.buildAuthHeaders(true),
-          body: JSON.stringify({ table: 'vs_loads', record })
+          body: JSON.stringify({ table: 'zuggi_loads', record })
         });
         const data = await res.json().catch(() => ({}));
         return { res, data };
@@ -918,6 +918,14 @@ class LogisticsStore {
               ...currentUser,
               phone: u.phone || currentUser.phone,
               email: u.email || currentUser.email,
+              selfieUrl: u.selfieUrl || currentUser.selfieUrl,
+              dlUrl: u.dlUrl || currentUser.dlUrl,
+              panUrl: u.panUrl || currentUser.panUrl,
+              aadhaarUrl: u.aadhaarUrl || currentUser.aadhaarUrl,
+              kycStatus: u.kycStatus || currentUser.kycStatus,
+              kycRejectionReason: u.kycRejectionReason ?? currentUser.kycRejectionReason,
+              hasUnpaidCommission: Boolean(u.hasUnpaidCommission),
+              pendingCommissionAmount: Number(u.pendingCommissionAmount || 0),
               isVerified: u.isVerified === true,
               isBlocked: Boolean(u.isBlocked),
               blockedReason: u.blockedReason,
@@ -1231,7 +1239,7 @@ class LogisticsStore {
     if (user.phone) {
       this.saveRegisteredProfile(user.phone, user);
     }
-    this.syncToSupabase('vs_users', user);
+    this.syncToSupabase('zuggi_users', user);
 
     this.triggerChange();
   }
@@ -1257,7 +1265,7 @@ class LogisticsStore {
     }
     localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(vehicles));
     setDoc(doc(db, 'vehicles', vehicle.id), vehicle).catch(() => {});
-    this.syncToSupabase('vs_vehicles', vehicle);
+    this.syncToSupabase('zuggi_vehicles', vehicle);
 
     const contactPhone = vehicle.driverPhone || this.getUserById(vehicle.ownerId)?.phone;
     if (contactPhone) {
@@ -1280,7 +1288,7 @@ class LogisticsStore {
       v.isOnline = isOnline;
       localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(vehicles));
       updateDoc(doc(db, 'vehicles', vehicleId), { isOnline }).catch(() => {});
-      this.syncToSupabase('vs_vehicles', v);
+      this.syncToSupabase('zuggi_vehicles', v);
       this.triggerChange();
     }
   }
@@ -1301,7 +1309,7 @@ class LogisticsStore {
         verificationStatus: status,
         documents: v.documents
       }).catch(() => {});
-      this.syncToSupabase('vs_vehicles', v);
+      this.syncToSupabase('zuggi_vehicles', v);
       
       this.addNotification({
         recipientRole: 'driver',
@@ -1354,6 +1362,10 @@ class LogisticsStore {
       status: 'posted',
       matchedVehicleCount: Math.max(matched, 0),
       deliveryOtp,
+      deliveryPodPin: newLoadData.deliveryPodPin || deliveryOtp,
+      receiverName: newLoadData.receiverName || newLoadData.delivery?.contactName,
+      receiverPhone: newLoadData.receiverPhone || newLoadData.delivery?.contactPhone,
+      referralCode: newLoadData.referralCode ? newLoadData.referralCode.trim().toUpperCase() : undefined,
       isTestLoad
     };
 
@@ -1365,7 +1377,7 @@ class LogisticsStore {
       console.warn('Firestore load sync notice:', err?.message);
     });
     if (!options?.skipImmediateSync) {
-      this.syncToSupabase('vs_loads', newLoad);
+      this.syncToSupabase('zuggi_loads', newLoad);
     }
 
     // Notify drivers in network
@@ -1390,7 +1402,7 @@ class LogisticsStore {
     load.status = 'cancelled';
     load.cancellationReason = reason;
     localStorage.setItem(STORAGE_KEYS.LOADS, JSON.stringify(loads));
-    this.syncToSupabase('vs_loads', load);
+    this.syncToSupabase('zuggi_loads', load);
 
     if (load.assignedBookingId) {
       const bookings = this.getBookings();
@@ -1399,7 +1411,7 @@ class LogisticsStore {
         b.status = 'cancelled';
         localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
         updateDoc(doc(db, 'bookings', b.id), { status: 'cancelled' }).catch(() => {});
-        this.syncToSupabase('vs_bookings', b);
+        this.syncToSupabase('zuggi_bookings', b);
       }
     }
 
@@ -1429,7 +1441,7 @@ class LogisticsStore {
       load.status = status;
       localStorage.setItem(STORAGE_KEYS.LOADS, JSON.stringify(loads));
       updateDoc(doc(db, 'loads', loadId), { status }).catch(() => {});
-      this.syncToSupabase('vs_loads', load);
+      this.syncToSupabase('zuggi_loads', load);
       this.triggerChange();
     }
   }
@@ -1499,7 +1511,7 @@ class LogisticsStore {
     }).catch((err) => {
       console.warn('Firestore bid save notice:', err?.message);
     });
-    this.syncToSupabase('vs_quotations', newQuote);
+    this.syncToSupabase('zuggi_quotations', newQuote);
 
     // Mark load as bidding
     if (load && load.status === 'posted') {
@@ -1537,7 +1549,7 @@ class LogisticsStore {
         status: 'countered',
         updatedAt: new Date().toISOString()
       }).catch(() => {});
-      this.syncToSupabase('vs_quotations', q);
+      this.syncToSupabase('zuggi_quotations', q);
 
       this.addNotification({
         recipientRole: 'driver',
@@ -1579,7 +1591,7 @@ class LogisticsStore {
       status: 'submitted',
       updatedAt: new Date().toISOString()
     }).catch(() => {});
-    this.syncToSupabase('vs_quotations', q);
+    this.syncToSupabase('zuggi_quotations', q);
 
     if (load) {
       this.addNotification({
@@ -1607,7 +1619,7 @@ class LogisticsStore {
       status: 'withdrawn',
       updatedAt: new Date().toISOString()
     }).catch(() => {});
-    this.syncToSupabase('vs_quotations', q);
+    this.syncToSupabase('zuggi_quotations', q);
     this.triggerChange();
     return { success: true, message: 'Bid withdrawn successfully.' };
   }
@@ -1627,7 +1639,7 @@ class LogisticsStore {
       rejectionReason: reason,
       rejectedAt: new Date().toISOString()
     }).catch(() => {});
-    this.syncToSupabase('vs_quotations', quote);
+    this.syncToSupabase('zuggi_quotations', quote);
 
     const load = this.getLoadById(quote.loadId);
     this.addNotification({
@@ -1745,12 +1757,12 @@ class LogisticsStore {
     if (v) {
       v.isAvailable = false;
       localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(vehicles));
-      this.syncToSupabase('vs_vehicles', v);
+      this.syncToSupabase('zuggi_vehicles', v);
     }
 
-    this.syncToSupabase('vs_bookings', newBooking);
-    this.syncToSupabase('vs_loads', load);
-    this.syncToSupabase('vs_quotations', quotes.filter((qItem) => qItem.loadId === load.id));
+    this.syncToSupabase('zuggi_bookings', newBooking);
+    this.syncToSupabase('zuggi_loads', load);
+    this.syncToSupabase('zuggi_quotations', quotes.filter((qItem) => qItem.loadId === load.id));
 
     // Atomic Mutual Exclusion in Firestore
     runTransaction(db, async (transaction: any) => {
@@ -2074,9 +2086,9 @@ class LogisticsStore {
       assignedBookingId: bookingId,
       assignedDriverId: newBooking.driverId
     }).catch(() => {});
-    this.syncToSupabase('vs_bookings', newBooking);
-    this.syncToSupabase('vs_loads', load);
-    this.syncToSupabase('vs_vehicles', assignedVehicle);
+    this.syncToSupabase('zuggi_bookings', newBooking);
+    this.syncToSupabase('zuggi_loads', load);
+    this.syncToSupabase('zuggi_vehicles', assignedVehicle);
 
     // Sync assignment to backend /trips/:id/assign so live-tracking endpoint has encrypted token immediately
     if (typeof fetch !== 'undefined') {
@@ -2155,7 +2167,7 @@ class LogisticsStore {
     if (b && b.trackingToken !== trackingToken) {
       b.trackingToken = trackingToken;
       localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
-      this.syncToSupabase('vs_bookings', b);
+      this.syncToSupabase('zuggi_bookings', b);
       this.triggerChange();
     }
   }
@@ -2167,7 +2179,7 @@ class LogisticsStore {
     if (b) {
       b.liveEta = liveEta;
       localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
-      this.syncToSupabase('vs_bookings', b);
+      this.syncToSupabase('zuggi_bookings', b);
       this.triggerChange();
     }
   }
@@ -2197,7 +2209,7 @@ class LogisticsStore {
       if (prevVehicle) {
         prevVehicle.isAvailable = true;
         updateDoc(doc(db, 'vehicles', prevVehicle.id), { isAvailable: true }).catch(() => {});
-        this.syncToSupabase('vs_vehicles', prevVehicle);
+        this.syncToSupabase('zuggi_vehicles', prevVehicle);
       }
     }
 
@@ -2219,7 +2231,7 @@ class LogisticsStore {
         isAvailable: false,
         isOnline: true
       }).catch(() => {});
-      this.syncToSupabase('vs_vehicles', vehicle);
+      this.syncToSupabase('zuggi_vehicles', vehicle);
     }
 
     localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
@@ -2228,7 +2240,7 @@ class LogisticsStore {
       driverId: booking.driverId,
       ...(trackingToken ? { trackingToken } : {})
     }).catch(() => {});
-    this.syncToSupabase('vs_bookings', booking);
+    this.syncToSupabase('zuggi_bookings', booking);
 
     const loads = this.getLoads();
     const matchedLoad = loads.find((l) => l.id === booking.loadId);
@@ -2328,7 +2340,7 @@ class LogisticsStore {
       isBlocked,
       blockedReason: target.blockedReason || null
     }).catch(() => {});
-    this.syncToSupabase('vs_users', target);
+    this.syncToSupabase('zuggi_users', target);
 
     this.triggerChange();
     return {
@@ -2357,7 +2369,7 @@ class LogisticsStore {
       isOnline: v.isOnline,
       isAvailable: v.isAvailable
     }).catch(() => {});
-    this.syncToSupabase('vs_vehicles', v);
+    this.syncToSupabase('zuggi_vehicles', v);
 
     this.addNotification({
       recipientRole: 'driver',
@@ -2393,7 +2405,7 @@ class LogisticsStore {
       isBlocked,
       blockedReason: load.blockedReason || null
     }).catch(() => {});
-    this.syncToSupabase('vs_loads', load);
+    this.syncToSupabase('zuggi_loads', load);
 
     this.addNotification({
       recipientRole: 'customer',
@@ -2468,7 +2480,7 @@ class LogisticsStore {
         v.isAvailable = true;
         v.completedTrips += 1;
         localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(vehicles));
-        this.syncToSupabase('vs_vehicles', v);
+        this.syncToSupabase('zuggi_vehicles', v);
       }
 
       if (dispute && dispute.status !== 'RESOLVED_RELEASED') {
@@ -2519,7 +2531,7 @@ class LogisticsStore {
 
     // Sync to Firestore & Supabase
     const syncedBooking = this.getBookingById(booking.id) || booking;
-    this.syncToSupabase('vs_bookings', syncedBooking);
+    this.syncToSupabase('zuggi_bookings', syncedBooking);
 
     updateDoc(doc(db, 'bookings', bookingId), {
       status: milestone,
@@ -2659,7 +2671,7 @@ class LogisticsStore {
     if (booking) {
       booking.geofenceConfig = nextConfig;
       localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
-      this.syncToSupabase('vs_bookings', booking);
+      this.syncToSupabase('zuggi_bookings', booking);
     }
 
     // Re-evaluate latest ping immediately under updated radius rules
@@ -2898,7 +2910,7 @@ class LogisticsStore {
       if (!targetBooking.geofenceConfig) targetBooking.geofenceConfig = config;
       localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(latestBookings));
       if (createdEvents.length > 0) {
-        this.syncToSupabase('vs_bookings', targetBooking);
+        this.syncToSupabase('zuggi_bookings', targetBooking);
       }
     }
 
@@ -3245,7 +3257,7 @@ class LogisticsStore {
     });
 
     localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
-    this.syncToSupabase('vs_bookings', booking);
+    this.syncToSupabase('zuggi_bookings', booking);
 
     if (payload.method === 'pay_driver_direct') {
       this.addNotification({
@@ -3339,7 +3351,7 @@ class LogisticsStore {
       }
 
       localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
-      this.syncToSupabase('vs_bookings', booking);
+      this.syncToSupabase('zuggi_bookings', booking);
 
       this.addNotification({
         recipientRole: 'customer',
@@ -3383,7 +3395,7 @@ class LogisticsStore {
     }
 
     localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
-    this.syncToSupabase('vs_bookings', booking);
+    this.syncToSupabase('zuggi_bookings', booking);
 
     this.addNotification({
       recipientRole: 'customer',
@@ -3513,7 +3525,7 @@ class LogisticsStore {
     });
     localStorage.setItem(STORAGE_KEYS.SETTLEMENTS, JSON.stringify(settlements));
     localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
-    this.syncToSupabase('vs_bookings', booking);
+    this.syncToSupabase('zuggi_bookings', booking);
 
     this.addNotification({
       recipientRole: 'customer',
@@ -3593,7 +3605,7 @@ class LogisticsStore {
     });
 
     localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
-    this.syncToSupabase('vs_bookings', booking);
+    this.syncToSupabase('zuggi_bookings', booking);
 
     this.addNotification({
       recipientRole: 'admin',
@@ -3667,7 +3679,7 @@ class LogisticsStore {
       }
 
       localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
-      this.syncToSupabase('vs_bookings', booking);
+      this.syncToSupabase('zuggi_bookings', booking);
 
       this.addNotification({
         recipientRole: 'driver',
@@ -3703,7 +3715,7 @@ class LogisticsStore {
     }
 
     localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
-    this.syncToSupabase('vs_bookings', booking);
+    this.syncToSupabase('zuggi_bookings', booking);
 
     this.addNotification({
       recipientRole: 'driver',
@@ -3814,7 +3826,7 @@ class LogisticsStore {
     });
 
     localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
-    this.syncToSupabase('vs_bookings', booking);
+    this.syncToSupabase('zuggi_bookings', booking);
 
     this.addNotification({
       recipientRole: 'driver',
@@ -3874,7 +3886,7 @@ class LogisticsStore {
     });
 
     localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
-    this.syncToSupabase('vs_bookings', booking);
+    this.syncToSupabase('zuggi_bookings', booking);
 
     this.addNotification({
       recipientRole: 'driver',
@@ -3955,7 +3967,7 @@ class LogisticsStore {
     });
 
     localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
-    this.syncToSupabase('vs_bookings', booking);
+    this.syncToSupabase('zuggi_bookings', booking);
 
     this.addNotification({
       recipientRole: 'admin',
@@ -4022,7 +4034,7 @@ class LogisticsStore {
     disputes.unshift(dispute);
     localStorage.setItem(STORAGE_KEYS.DISPUTES, JSON.stringify(disputes));
     localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
-    this.syncToSupabase('vs_bookings', booking);
+    this.syncToSupabase('zuggi_bookings', booking);
 
     // Notify Admin & Driver
     this.addNotification({
@@ -4097,7 +4109,7 @@ class LogisticsStore {
 
       localStorage.setItem(STORAGE_KEYS.DISPUTES, JSON.stringify(disputes));
       localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
-      this.syncToSupabase('vs_bookings', booking);
+      this.syncToSupabase('zuggi_bookings', booking);
 
       this.addNotification({
         recipientRole: 'customer',
@@ -4287,7 +4299,7 @@ class LogisticsStore {
 
     tickets.unshift(newTicket);
     localStorage.setItem(STORAGE_KEYS.TICKETS, JSON.stringify(tickets));
-    this.syncToSupabase('vs_support_tickets', newTicket);
+    this.syncToSupabase('zuggi_support_tickets', newTicket);
 
     // Notify Central Logistics Admin
     this.addNotification({
@@ -4360,7 +4372,7 @@ class LogisticsStore {
 
     tickets[index] = ticket;
     localStorage.setItem(STORAGE_KEYS.TICKETS, JSON.stringify(tickets));
-    this.syncToSupabase('vs_support_tickets', ticket);
+    this.syncToSupabase('zuggi_support_tickets', ticket);
     this.triggerChange();
     return ticket;
   }
@@ -4407,7 +4419,7 @@ class LogisticsStore {
 
     tickets[index] = ticket;
     localStorage.setItem(STORAGE_KEYS.TICKETS, JSON.stringify(tickets));
-    this.syncToSupabase('vs_support_tickets', ticket);
+    this.syncToSupabase('zuggi_support_tickets', ticket);
     this.triggerChange();
     return ticket;
   }
@@ -4420,7 +4432,7 @@ class LogisticsStore {
     tickets[index].priority = priority;
     tickets[index].updatedAt = new Date().toISOString();
     localStorage.setItem(STORAGE_KEYS.TICKETS, JSON.stringify(tickets));
-    this.syncToSupabase('vs_support_tickets', tickets[index]);
+    this.syncToSupabase('zuggi_support_tickets', tickets[index]);
     this.triggerChange();
     return tickets[index];
   }
@@ -4506,7 +4518,7 @@ class LogisticsStore {
         }
       });
       localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(vehicles));
-      if (updatedVehicles.length > 0) this.syncToSupabase('vs_vehicles', updatedVehicles);
+      if (updatedVehicles.length > 0) this.syncToSupabase('zuggi_vehicles', updatedVehicles);
 
       // Update quotations rating in store
       const quotes = this.getQuotations();
@@ -4518,7 +4530,7 @@ class LogisticsStore {
         }
       });
       localStorage.setItem(STORAGE_KEYS.QUOTATIONS, JSON.stringify(quotes));
-      if (updatedQuotes.length > 0) this.syncToSupabase('vs_quotations', updatedQuotes);
+      if (updatedQuotes.length > 0) this.syncToSupabase('zuggi_quotations', updatedQuotes);
     }
 
     // Send high-priority notification to driver with shipper's review
@@ -4646,7 +4658,7 @@ class LogisticsStore {
         }
       });
       localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(existingVehicles));
-      if (addedVehicles.length > 0) this.syncToSupabase('vs_vehicles', addedVehicles);
+      if (addedVehicles.length > 0) this.syncToSupabase('zuggi_vehicles', addedVehicles);
     }
 
     // Add alert notification for Admin Compliance Desk
@@ -4719,7 +4731,7 @@ class LogisticsStore {
       if (user) {
         user.isVerified = true;
         this.usersMemory = users;
-        this.syncToSupabase('vs_users', user);
+        this.syncToSupabase('zuggi_users', user);
       }
 
       // Also verify registered vehicles
@@ -4732,14 +4744,14 @@ class LogisticsStore {
         }
       });
       localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(vehicles));
-      if (verifiedVehicles.length > 0) this.syncToSupabase('vs_vehicles', verifiedVehicles);
+      if (verifiedVehicles.length > 0) this.syncToSupabase('zuggi_vehicles', verifiedVehicles);
     } else if (review.action === 'SUSPENDED') {
       const users = this.getUsers();
       const user = users.find((u) => u.id === app.userId);
       if (user) {
         user.isVerified = false;
         this.usersMemory = users;
-        this.syncToSupabase('vs_users', user);
+        this.syncToSupabase('zuggi_users', user);
       }
     }
 
@@ -4794,7 +4806,7 @@ class LogisticsStore {
 
     user.isVerified = approved;
     this.usersMemory = users;
-    this.syncToSupabase('vs_users', user);
+    this.syncToSupabase('zuggi_users', user);
 
     // Sync matching vehicles
     const vehicles = this.getVehicles();
@@ -4818,7 +4830,7 @@ class LogisticsStore {
     });
     if (touchedVehicles.length > 0) {
       localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(vehicles));
-      this.syncToSupabase('vs_vehicles', touchedVehicles);
+      this.syncToSupabase('zuggi_vehicles', touchedVehicles);
     }
 
     // Update matching PartnerApplication if present

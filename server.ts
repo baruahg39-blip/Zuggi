@@ -15,6 +15,7 @@ import { businessRouter } from './server/business.js';
 import { trustRouter } from './server/trust.js';
 import { commissionRouter } from './server/commission.js';
 import { kycRouter } from './server/kyc.js';
+import { zuggiOpsRouter } from './server/zuggiOps.js';
 import { tripsRouter, anonymizeDriverDataByPhone } from './server/trips.js';
 import {
   supabaseRouter,
@@ -684,7 +685,7 @@ app.post('/api/auth/set-passcode', authActionRateLimiter, async (req, res) => {
 
     passcodeUserStore.set(clean10, mergedUser);
     passcodeAttemptStore.delete(clean10);
-    await upsertSupabaseRecords('vs_users', [mergedUser], { isAdmin: false });
+    await upsertSupabaseRecords('zuggi_users', [mergedUser], { isAdmin: false });
 
     const sessionToken = issueUserSessionToken(mergedUser);
     setUserSessionCookie(req, res, sessionToken);
@@ -845,7 +846,7 @@ app.post('/api/auth/reset-passcode', passwordResetRateLimiter, async (req, res) 
     passcodeAttemptStore.delete(clean10);
     revokeUserSessions(mergedUser.id, clean10);
     passcodeUserStore.set(clean10, mergedUser);
-    await upsertSupabaseRecords('vs_users', [mergedUser]);
+    await upsertSupabaseRecords('zuggi_users', [mergedUser]);
 
     const sessionToken = issueUserSessionToken(mergedUser);
     setUserSessionCookie(req, res, sessionToken);
@@ -1021,7 +1022,7 @@ app.post('/api/auth/admin-claim', loginRateLimiter, async (req, res) => {
     createdAt: '2026-01-01T00:00:00Z'
   };
   await upsertSupabaseRecords(
-    'vs_users',
+    'zuggi_users',
     [
       {
         ...existingOwner,
@@ -1222,7 +1223,7 @@ app.post('/api/admin/partners/verify', async (req, res) => {
         const memPrev = passcodeUserStore.get(targetPhone10) || {};
         passcodeUserStore.set(targetPhone10, { ...memPrev, ...updatedUser });
       }
-      await upsertSupabaseRecords('vs_users', [updatedUser], { isAdmin: true });
+      await upsertSupabaseRecords('zuggi_users', [updatedUser], { isAdmin: true });
 
       // Update partner vehicles in Supabase as well
       const ownerVehicles = await findSupabaseVehiclesByOwner(String(updatedUser.id));
@@ -1237,7 +1238,7 @@ app.post('/api/admin/partners/verify', async (req, res) => {
           isOnline: isApproved ? v.isOnline : false,
           isAvailable: isApproved ? true : false
         }));
-        await upsertSupabaseRecords('vs_vehicles', nextVehicles, { isAdmin: true });
+        await upsertSupabaseRecords('zuggi_vehicles', nextVehicles, { isAdmin: true });
       }
 
       return res.json({
@@ -1748,6 +1749,7 @@ app.use('/api', businessRouter);
 app.use('/api', trustRouter);
 app.use('/api', commissionRouter);
 app.use('/api', kycRouter);
+app.use('/api', zuggiOpsRouter);
 
 // --- OPENSTREETMAP FREE ROUTING & GEOCODING PROXY (Photon + Nominatim + OSRM) ---
 // 100% free, zero API keys required.

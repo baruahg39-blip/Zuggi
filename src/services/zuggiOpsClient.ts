@@ -1,0 +1,386 @@
+import { logisticsStore } from './store';
+import type { ZuggiAppSettings, ZuggiCreator, ZuggiCreatorEarning } from '../types';
+
+const CREATOR_TOKEN_KEY = 'zuggi_creator_token';
+
+function buildCreatorHeaders(includeJson = false): Record<string, string> {
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'XMLHttpRequest'
+  };
+  if (includeJson) headers['Content-Type'] = 'application/json';
+  try {
+    const token = sessionStorage.getItem(CREATOR_TOKEN_KEY);
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+      headers['x-zuggi-user-token'] = token;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return headers;
+}
+
+export interface LiveAdminTripRow {
+  id: string;
+  bookingId: string;
+  loadId: string;
+  status: string;
+  pickupCity: string;
+  deliveryCity: string;
+  pickupLat: number | null;
+  pickupLng: number | null;
+  dropLat: number | null;
+  dropLng: number | null;
+  latestLat: number | null;
+  latestLng: number | null;
+  driverId: string;
+  driverName: string;
+  driverPhone: string;
+  driverSelfieUrl: string | null;
+  vehicleReg: string;
+  receiverName: string;
+  receiverPhone: string;
+  deliveryPodPin: string;
+  podVerified: boolean;
+  geofenceOverridden: boolean;
+  geofenceOverrideReason: string;
+  updatedAt: string;
+}
+
+export interface AdminCommissionRow {
+  bookingId: string;
+  loadId: string;
+  route: string;
+  partnerId: string;
+  partnerName: string;
+  partnerPhone: string;
+  totalAgreedAmountInr: number;
+  commissionAmountInr: number;
+  commissionUtr: string;
+  podVerified: boolean;
+  referralCode: string | null;
+  completedAt: string;
+}
+
+export interface CreatorDashboardResponse {
+  success: boolean;
+  programActive?: boolean;
+  commissionRate?: number;
+  payoutCycleDays?: number;
+  creator?: ZuggiCreator;
+  summary?: {
+    todayConfirmedEarnings: number;
+    nextPayoutDue: number;
+    nextEligibleDate: string | null;
+    totalPaidToDate: number;
+  };
+  earnings?: Array<{
+    id: string;
+    settledDate: string;
+    pickupCity: string;
+    deliveryCity: string;
+    loadAmount: number;
+    commissionRate: number;
+    commissionAmount: number;
+    payoutEligibleDate: string;
+    payoutStatus: 'ELIGIBLE' | 'PAID';
+    payoutUtr: string | null;
+    paidAt: string | null;
+  }>;
+  message?: string;
+}
+
+export const zuggiOpsClient = {
+  async getAppSettings(): Promise<ZuggiAppSettings> {
+    try {
+      const res = await fetch('/api/ops/settings', { cache: 'no-store' });
+      const data = await res.json();
+      if (data?.success && data.settings) return data.settings;
+    } catch {
+      // fallback
+    }
+    return {
+      platform_commission: { percent: 5 },
+      referral_program: { active: true, commission_rate: 0.01, payout_cycle_days: 15 },
+      upi_settlement: {
+        upi_id: 'zuggi.logistics@hdfcbank',
+        merchant_name: 'Zuggi Freight Logistics',
+        support_phone: '+91 96789 44132'
+      }
+    };
+  },
+
+  async updateAppSettings(patch: Partial<ZuggiAppSettings>): Promise<{ success: boolean; settings?: ZuggiAppSettings; message?: string }> {
+    const res = await fetch('/api/ops/settings', {
+      method: 'PUT',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify(patch)
+    });
+    return res.json();
+  },
+
+  async validateReferralCode(code: string): Promise<{
+    success: boolean;
+    valid: boolean;
+    programActive: boolean;
+    code?: string;
+    creatorName?: string;
+    message?: string;
+  }> {
+    const clean = encodeURIComponent(code.trim().toUpperCase());
+    const res = await fetch(`/api/ops/referral/validate/${clean}`, { cache: 'no-store' });
+    return res.json();
+  },
+
+  async lookupDriverByPhone(phone: string): Promise<{
+    success: boolean;
+    driver?: {
+      id: string;
+      name: string;
+      phone: string;
+      role: string;
+      selfieUrl: string | null;
+      kycStatus: 'PENDING' | 'APPROVED' | 'REJECTED';
+      isVerified: boolean;
+      city: string;
+    };
+    message?: string;
+  }> {
+    const res = await fetch(`/api/ops/driver/lookup-by-phone?phone=${encodeURIComponent(phone)}`, {
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(false)
+    });
+    return res.json();
+  },
+
+  async resendDeliveryPin(loadId: string, payload?: { receiverPhone?: string; receiverName?: string; pin?: string }): Promise<{
+    success: boolean;
+    message?: string;
+  }> {
+    const res = await fetch(`/api/ops/loads/${encodeURIComponent(loadId)}/resend-pin`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify(payload || {})
+    });
+    return res.json();
+  },
+
+  async completePodAndPin(bookingId: string, pin: string, podPhotoUrl: string): Promise<{
+    success: boolean;
+    commissionDue?: number;
+    message?: string;
+  }> {
+    const res = await fetch(`/api/ops/bookings/${encodeURIComponent(bookingId)}/complete-pod`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify({ pin, podPhotoUrl })
+    });
+    return res.json();
+  },
+
+  async submitCommissionUtr(bookingId: string, utr: string): Promise<{ success: boolean; message?: string }> {
+    const res = await fetch(`/api/ops/bookings/${encodeURIComponent(bookingId)}/submit-commission-utr`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify({ utr })
+    });
+    return res.json();
+  },
+
+  // --- Admin Operations ---
+  async getAdminLiveTrips(): Promise<{ success: boolean; trips: LiveAdminTripRow[] }> {
+    const res = await fetch('/api/ops/admin/live-trips', {
+      credentials: 'include',
+      cache: 'no-store',
+      headers: logisticsStore.buildAuthHeaders(false)
+    });
+    return res.json();
+  },
+
+  async overrideTripGeofence(tripId: string, reason: string, status?: string): Promise<{ success: boolean; message?: string }> {
+    const res = await fetch(`/api/ops/admin/trips/${encodeURIComponent(tripId)}/geofence-override`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify({ reason, status })
+    });
+    return res.json();
+  },
+
+  async reviewDriverKyc(userId: string, decision: 'APPROVED' | 'REJECTED', reason?: string): Promise<{ success: boolean; message?: string }> {
+    const res = await fetch(`/api/ops/admin/kyc/driver/${encodeURIComponent(userId)}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify({ decision, reason })
+    });
+    return res.json();
+  },
+
+  async reviewVehicleKyc(vehicleId: string, decision: 'APPROVED' | 'REJECTED', reason?: string): Promise<{ success: boolean; message?: string }> {
+    const res = await fetch(`/api/ops/admin/kyc/vehicle/${encodeURIComponent(vehicleId)}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify({ decision, reason })
+    });
+    return res.json();
+  },
+
+  async getAdminPendingCommissions(): Promise<{ success: boolean; settlements: AdminCommissionRow[] }> {
+    const res = await fetch('/api/ops/admin/commissions', {
+      credentials: 'include',
+      cache: 'no-store',
+      headers: logisticsStore.buildAuthHeaders(false)
+    });
+    return res.json();
+  },
+
+  async settleAdminCommission(bookingId: string, utr?: string): Promise<{ success: boolean; message?: string }> {
+    const res = await fetch(`/api/ops/admin/commissions/${encodeURIComponent(bookingId)}/settle`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify({ utr })
+    });
+    return res.json();
+  },
+
+  async patchAdminEntity(
+    table: 'zuggi_users' | 'zuggi_vehicles' | 'zuggi_loads' | 'zuggi_bookings',
+    id: string,
+    updates: Record<string, any>
+  ): Promise<{ success: boolean; record?: any; message?: string }> {
+    const res = await fetch(`/api/ops/admin/entity/${table}/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify({ updates })
+    });
+    return res.json();
+  },
+
+  async getAdminCreators(): Promise<{
+    success: boolean;
+    creators: ZuggiCreator[];
+    earnings: ZuggiCreatorEarning[];
+    settings: ZuggiAppSettings;
+  }> {
+    const res = await fetch('/api/ops/admin/creators', {
+      credentials: 'include',
+      cache: 'no-store',
+      headers: logisticsStore.buildAuthHeaders(false)
+    });
+    return res.json();
+  },
+
+  async createCreator(payload: {
+    fullName: string;
+    phone: string;
+    email?: string;
+    referralCode: string;
+    upiId?: string;
+  }): Promise<{ success: boolean; creator?: ZuggiCreator; message?: string }> {
+    const res = await fetch('/api/ops/admin/creators', {
+      method: 'POST',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify(payload)
+    });
+    return res.json();
+  },
+
+  async updateCreator(id: string, patch: { status?: string; fullName?: string; upiId?: string }): Promise<{ success: boolean; creator?: ZuggiCreator }> {
+    const res = await fetch(`/api/ops/admin/creators/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify(patch)
+    });
+    return res.json();
+  },
+
+  async markCreatorEarningPaid(id: string, payoutUtr: string): Promise<{ success: boolean; message?: string }> {
+    const res = await fetch(`/api/ops/admin/creator-earnings/${encodeURIComponent(id)}/pay`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify({ payoutUtr })
+    });
+    return res.json();
+  },
+
+  // --- Creator Portal ---
+  getCreatorToken(): string | null {
+    try {
+      return sessionStorage.getItem(CREATOR_TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  },
+
+  setCreatorToken(token: string | null) {
+    try {
+      if (token) sessionStorage.setItem(CREATOR_TOKEN_KEY, token);
+      else sessionStorage.removeItem(CREATOR_TOKEN_KEY);
+    } catch {
+      // ignore
+    }
+  },
+
+  async sendCreatorOtp(phone: string): Promise<{ success: boolean; message?: string; previewOtp?: string }> {
+    const res = await fetch('/api/creator/send-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({ phone })
+    });
+    return res.json();
+  },
+
+  async verifyCreatorOtp(phone: string, otp: string): Promise<{
+    success: boolean;
+    sessionToken?: string;
+    creator?: ZuggiCreator;
+    message?: string;
+  }> {
+    const res = await fetch('/api/creator/verify-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({ phone, otp })
+    });
+    const data = await res.json();
+    if (data?.success && data.sessionToken) {
+      this.setCreatorToken(data.sessionToken);
+    }
+    return data;
+  },
+
+  async getCreatorDashboard(): Promise<CreatorDashboardResponse> {
+    const res = await fetch('/api/creator/dashboard', {
+      cache: 'no-store',
+      headers: buildCreatorHeaders(false)
+    });
+    return res.json();
+  },
+
+  async updateCreatorPayoutSettings(payload: {
+    upiId?: string;
+    bankDetails?: {
+      accountHolderName?: string;
+      bankName?: string;
+      accountNumber?: string;
+      ifscCode?: string;
+    };
+  }): Promise<{ success: boolean; creator?: ZuggiCreator; message?: string }> {
+    const res = await fetch('/api/creator/payout-settings', {
+      method: 'PUT',
+      headers: buildCreatorHeaders(true),
+      body: JSON.stringify(payload)
+    });
+    return res.json();
+  }
+};

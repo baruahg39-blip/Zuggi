@@ -35,6 +35,7 @@ import {
 import { logisticsStore } from '../../services/store';
 import { CURRENT_AGREEMENT_VERSION, PARTNER_AGREEMENTS } from '../../data/agreementsData';
 import { PartnerAgreementModal } from './PartnerAgreementModal';
+import { LiveSelfieCapture } from '../shared/LiveSelfieCapture';
 
 interface PartnerOnboardingModalProps {
   currentUser: User;
@@ -135,6 +136,9 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
     }
   ]);
 
+  // Live Selfie (Mandatory front camera capture for drivers & owner-drivers)
+  const [selfieUrl, setSelfieUrl] = useState<string>(currentUser.selfieUrl || '');
+
   // Documents
   const [documents, setDocuments] = useState<PartnerUploadedDoc[]>([]);
 
@@ -200,8 +204,8 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
         id: 'doc_pan',
         name: 'PAN Card (Income Tax Dept)',
         category: 'pan',
-        documentNumber: panNumber || 'BNAPK9281M',
-        fileUrl: 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=600&q=80',
+        documentNumber: panNumber || '',
+        fileUrl: currentUser.panUrl || '',
         status: 'pending',
         uploadedAt: new Date().toISOString()
       },
@@ -209,21 +213,26 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
         id: 'doc_aadhaar',
         name: 'Aadhaar Card (UIDAI)',
         category: 'aadhaar',
-        documentNumber: aadhaarNumber || '4912 3819 0182',
-        fileUrl: 'https://images.unsplash.com/photo-1450133064473-71024230f91b?auto=format&fit=crop&w=600&q=80',
-        status: 'pending',
-        uploadedAt: new Date().toISOString()
-      },
-      {
-        id: 'doc_bank',
-        name: 'Bank Passbook / Cancelled Cheque (Cashfree Penny Drop)',
-        category: 'bank_proof',
-        documentNumber: ifscCode || 'HDFC0000128',
-        fileUrl: 'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=600&q=80',
+        documentNumber: aadhaarNumber || '',
+        fileUrl: currentUser.aadhaarUrl || '',
         status: 'pending',
         uploadedAt: new Date().toISOString()
       }
     ];
+
+    if (type === 'individual_owner' || type === 'driver') {
+      baseDocs.unshift({
+        id: 'doc_dl',
+        name: 'Commercial / Transport Driving License (DL)',
+        category: 'dl',
+        documentNumber: '',
+        expiryDate: '2029-06-30',
+        vehicleClass: 'LMV-TR, HGV, TRANS',
+        fileUrl: currentUser.dlUrl || '',
+        status: 'pending',
+        uploadedAt: new Date().toISOString()
+      });
+    }
 
     if (type === 'individual_owner') {
       baseDocs.push(
@@ -231,19 +240,9 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
           id: 'doc_rc',
           name: 'Vehicle Registration Certificate (RC)',
           category: 'rc',
-          documentNumber: 'AS-03-CC-8822',
-          expiryDate: '2037-04-18',
-          fileUrl: 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=600&q=80',
-          status: 'pending',
-          uploadedAt: new Date().toISOString()
-        },
-        {
-          id: 'doc_permit',
-          name: 'State / All India Commercial Goods Permit',
-          category: 'permit',
-          documentNumber: 'PRM-AS-2023-8822',
-          expiryDate: '2028-05-15',
-          fileUrl: 'https://images.unsplash.com/photo-1450133064473-71024230f91b?auto=format&fit=crop&w=600&q=80',
+          documentNumber: '',
+          expiryDate: '2035-04-18',
+          fileUrl: '',
           status: 'pending',
           uploadedAt: new Date().toISOString()
         },
@@ -251,9 +250,9 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
           id: 'doc_insurance',
           name: 'Commercial Vehicle Insurance Policy',
           category: 'insurance',
-          documentNumber: 'POL-CH-918204192',
-          expiryDate: '2026-12-15',
-          fileUrl: 'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=600&q=80',
+          documentNumber: '',
+          expiryDate: '2027-12-15',
+          fileUrl: '',
           status: 'pending',
           uploadedAt: new Date().toISOString()
         },
@@ -261,67 +260,23 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
           id: 'doc_fitness',
           name: 'Certificate of Fitness (Form 38)',
           category: 'fitness',
-          documentNumber: 'FIT-DIB-2025-00192',
-          expiryDate: '2026-10-20',
-          fileUrl: 'https://images.unsplash.com/photo-1554224154-26032ffc0d07?auto=format&fit=crop&w=600&q=80',
-          status: 'pending',
-          uploadedAt: new Date().toISOString()
-        },
-        {
-          id: 'doc_puc',
-          name: 'Pollution Under Control (PUC) Certificate',
-          category: 'puc',
-          documentNumber: 'PUC-AS03-91820',
-          expiryDate: '2026-08-10',
-          fileUrl: 'https://images.unsplash.com/photo-1554224154-26032ffc0d07?auto=format&fit=crop&w=600&q=80',
-          status: 'pending',
-          uploadedAt: new Date().toISOString()
-        }
-      );
-    } else if (type === 'driver') {
-      baseDocs.push(
-        {
-          id: 'doc_dl',
-          name: 'Commercial / Transport Driving License',
-          category: 'dl',
-          documentNumber: 'AS-03-20150029182',
-          expiryDate: '2029-06-30',
-          vehicleClass: 'LMV-TR, HGV, TRANS',
-          fileUrl: 'https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&w=600&q=80',
-          status: 'pending',
-          uploadedAt: new Date().toISOString()
-        },
-        {
-          id: 'doc_photo',
-          name: 'Driver Passport Photograph',
-          category: 'profile_photo',
-          documentNumber: 'PHOTO-01',
-          fileUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=600&q=80',
+          documentNumber: '',
+          expiryDate: '2027-10-20',
+          fileUrl: '',
           status: 'pending',
           uploadedAt: new Date().toISOString()
         }
       );
     } else if (type === 'fleet_partner') {
-      baseDocs.push(
-        {
-          id: 'doc_gst',
-          name: 'GST Registration Certificate',
-          category: 'gst',
-          documentNumber: gstin || '18AABCB9182F1Z8',
-          fileUrl: 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=600&q=80',
-          status: 'pending',
-          uploadedAt: new Date().toISOString()
-        },
-        {
-          id: 'doc_fleet_auth',
-          name: 'Company Incorporation / Board Resolution Authorization',
-          category: 'fleet_auth',
-          documentNumber: 'BR-2025-01',
-          fileUrl: 'https://images.unsplash.com/photo-1450133064473-71024230f91b?auto=format&fit=crop&w=600&q=80',
-          status: 'pending',
-          uploadedAt: new Date().toISOString()
-        }
-      );
+      baseDocs.push({
+        id: 'doc_gst',
+        name: 'GST Registration Certificate',
+        category: 'gst',
+        documentNumber: gstin || '',
+        fileUrl: '',
+        status: 'pending',
+        uploadedAt: new Date().toISOString()
+      });
     }
 
     setDocuments(baseDocs);
@@ -378,6 +333,12 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
   const handleSubmitOnboarding = (e: React.FormEvent) => {
     e.preventDefault();
 
+    if ((partnerType === 'driver' || partnerType === 'individual_owner') && !selfieUrl) {
+      setSubmissionFeedback('A live front-camera selfie is mandatory for Driver KYC. Complete Step 4 (KYC Vault) first.');
+      setCurrentStep(4);
+      return;
+    }
+
     if (!agreedToMainTerms || !agreedToPrivacy || !agreedToGpsTracking) {
       setSubmissionFeedback('Please review and check all three mandatory legal agreement consents to proceed.');
       return;
@@ -426,7 +387,7 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
         city: city.trim(),
         state: state.trim(),
         pincode: pincode.trim(),
-        profilePhotoUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=300&q=80',
+        profilePhotoUrl: selfieUrl || undefined,
         emergencyContact: partnerType !== 'fleet_partner' ? {
           name: emergencyName || 'Family Member',
           phone: emergencyPhone || phone,
@@ -465,6 +426,24 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
           timestamp: new Date().toISOString(),
           agreements: agreementsList
         }
+      });
+
+      // Persist structured KYC photo URLs directly onto zuggi_users for Admin Lightbox & Shipper Trip Card
+      const dlDoc = documents.find((d) => d.category === 'dl');
+      const panDoc = documents.find((d) => d.category === 'pan');
+      const aadhaarDoc = documents.find((d) => d.category === 'aadhaar');
+      logisticsStore.saveUser({
+        ...currentUser,
+        name: fullName.trim() || currentUser.name,
+        city: city.trim() || currentUser.city,
+        state: state.trim() || currentUser.state,
+        pan: panNumber.trim().toUpperCase() || currentUser.pan,
+        gstin: gstin.trim().toUpperCase() || currentUser.gstin,
+        selfieUrl: selfieUrl || currentUser.selfieUrl,
+        dlUrl: dlDoc?.fileUrl || currentUser.dlUrl,
+        panUrl: panDoc?.fileUrl || currentUser.panUrl,
+        aadhaarUrl: aadhaarDoc?.fileUrl || currentUser.aadhaarUrl,
+        kycStatus: currentUser.kycStatus === 'APPROVED' ? 'APPROVED' : 'PENDING'
       });
 
       if (accountNumber.trim() || upiId.trim() || ifscCode.trim()) {
@@ -1157,12 +1136,20 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
             {/* STEP 4: KYC & DOCUMENT VAULT */}
             {currentStep === 4 && (
               <div className="space-y-4">
+                {/* Mandatory Live Selfie Capture (Front Camera, Blocks Gallery Upload) */}
+                <LiveSelfieCapture
+                  value={selfieUrl}
+                  onChange={(dataUrl) => setSelfieUrl(dataUrl)}
+                  required={partnerType !== 'fleet_partner'}
+                  darkTheme={true}
+                />
+
                 <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-start gap-3 text-xs">
                   <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
                   <div>
-                    <span className="font-bold text-white block">Parivahan & Statutory Document Verification:</span>
+                    <span className="font-bold text-white block">Statutory Document Uploads (DL, PAN, Aadhaar &amp; Truck Docs):</span>
                     <p className="text-[11px] text-slate-400">
-                      Uploaded certificates are verified by the Zuggi Compliance Desk against the National Register (Parivahan Vahan / Sarathi). Clear, unblurred photos or PDFs are required.
+                      Upload clear photos or PDFs. Zuggi Operations inspects your Live Selfie side-by-side with your Driving License, PAN, and Aadhaar.
                     </p>
                   </div>
                 </div>
@@ -1203,7 +1190,6 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
                         </div>
                       )}
 
-                      {/* Document Details & Expiry */}
                       <div className="grid grid-cols-2 gap-2 text-[11px]">
                         <div>
                           <label className="text-slate-500 block mb-0.5">Certificate Number</label>
@@ -1235,31 +1221,35 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
                         )}
                       </div>
 
-                      {/* Mock File Upload Attachment */}
                       <div className="flex items-center justify-between pt-1 border-t border-slate-800/80">
-                        <span className="text-[10px] text-slate-500 flex items-center gap-1 font-mono">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                          <span>Attached Document Active</span>
+                        <span className="text-[10px] text-slate-400 flex items-center gap-1 font-mono">
+                          <CheckCircle2 className={`w-3 h-3 ${doc.fileUrl ? 'text-emerald-400' : 'text-slate-600'}`} />
+                          <span>{doc.fileUrl ? 'File Attached' : 'Upload Required'}</span>
                         </span>
                         <label className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-400 text-[11px] font-semibold transition cursor-pointer flex items-center gap-1">
                           <Upload className="w-3 h-3" />
-                          <span>Re-upload</span>
+                          <span>{doc.fileUrl ? 'Replace File' : 'Upload File'}</span>
                           <input
                             type="file"
                             accept="image/jpeg,image/png,image/webp,application/pdf"
                             className="hidden"
                             onChange={(e) => {
                               const file = e.target.files?.[0];
+                              e.target.value = '';
                               if (!file) return;
                               const allowedTypes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf']);
                               if (!allowedTypes.has((file.type || '').toLowerCase()) || file.size > 5 * 1024 * 1024) {
-                                e.target.value = '';
                                 return;
                               }
-                              const updated = [...documents];
-                              updated[idx].status = 'pending';
-                              updated[idx].rejectionReason = undefined;
-                              setDocuments(updated);
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                const updated = [...documents];
+                                updated[idx].fileUrl = String(reader.result || '');
+                                updated[idx].status = 'pending';
+                                updated[idx].rejectionReason = undefined;
+                                setDocuments(updated);
+                              };
+                              reader.readAsDataURL(file);
                             }}
                           />
                         </label>

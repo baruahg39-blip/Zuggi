@@ -31,7 +31,6 @@ import { exportCustomerBookingsToCsv } from '../../utils/csvExport';
 import { ShipperLiveTracker } from '../tracking/ShipperLiveTracker';
 import { DriverGpsSimulatorModal } from '../tracking/DriverGpsSimulatorModal';
 import { LocationAutocompleteInput, SelectedPlace } from '../shared/LocationAutocompleteInput';
-import { CashfreeEscrowModal } from '../payments/CashfreeEscrowModal';
 import { PaymentReceiptModal } from '../payments/PaymentReceiptModal';
 import { CustomerTrustHub } from '../trust/CustomerTrustHub';
 import { VerifiedPartnerBadge } from '../trust/VerifiedPartnerBadge';
@@ -84,12 +83,8 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
   const [showDriverSimulator, setShowDriverSimulator] = useState<boolean>(false);
   const [simulatorTripId, setSimulatorTripId] = useState<string>('trip_demo_01');
   const [simulatorToken, setSimulatorToken] = useState<string>('');
-  const [paymentModalTarget, setPaymentModalTarget] = useState<{
-    booking: Booking;
-    stage: 'advance_90' | 'balance_10';
-  } | null>(null);
   const [receiptBooking, setReceiptBooking] = useState<Booking | null>(null);
-  const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
+  const [paymentNotice] = useState<string | null>(null);
 
   useEffect(() => {
     const update = () => {
@@ -884,12 +879,14 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
             </div>
 
             <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-1.5">
-              <span className="text-xs font-bold text-[#77717A] uppercase tracking-wider block">Payment Options</span>
+              <span className="text-xs font-bold text-[#77717A] uppercase tracking-wider block">Freight Settlement</span>
               <span className="text-lg font-black text-[#171318] flex items-center gap-1.5">
                 <ShieldCheck className="w-5 h-5 text-[#16A36A]" />
-                <span>UPI · Bank · On-Site</span>
+                <span>Direct to Driver / Transporter</span>
               </span>
-              <p className="text-xs text-[#77717A]">Pay Zuggi via UPI/NEFT or pay the driver directly</p>
+              <p className="text-xs text-[#77717A]">
+                Pay freight directly to Driver/Transporter via Cash, UPI, or Bank Transfer upon delivery.
+              </p>
             </div>
           </div>
 
@@ -897,140 +894,62 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
           <div className="bg-white rounded-3xl border border-gray-200 shadow-sm overflow-hidden">
             <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-extrabold text-[#171318]">Booking Payments</h3>
-                <p className="text-xs text-[#77717A]">Pay 90% advance, settle 10% on delivery, or view receipts</p>
+                <h3 className="text-sm font-extrabold text-[#171318]">Freight Settlements &amp; GST Invoices</h3>
+                <p className="text-xs text-[#77717A]">
+                  Pay freight directly to Driver/Transporter via Cash, UPI, or Bank Transfer upon delivery.
+                </p>
               </div>
               <span className="text-xs font-semibold text-[#77717A]">{bookings.length} Booking(s)</span>
             </div>
 
             {bookings.length === 0 ? (
               <div className="p-8 text-center text-xs text-[#77717A]">
-                No booked shipments yet. Once you accept a transporter quote, your payment steps will appear here.
+                No booked shipments yet. Once you accept a transporter quote, your freight summary and GST invoices will appear here.
               </div>
             ) : (
               <div className="divide-y divide-gray-100">
-                {bookings.map((b) => {
-                  const advAmt = Number(b.customerAdvanceAmountInr) || Math.round((Number(b.totalAgreedAmountInr) || 0) * 0.90);
-                  const balAmt = Number(b.customerBalanceAmountInr) || Math.round((Number(b.totalAgreedAmountInr) || 0) * 0.10);
-                  const advLabel =
-                    b.paymentAdvanceStatus === 'paid'
-                      ? 'Paid'
-                      : b.paymentAdvanceStatus === 'processing'
-                      ? b.advancePaymentMethod === 'pay_driver_direct'
-                        ? 'Pay Driver at Pickup'
-                        : 'Verifying UTR'
-                      : 'Unpaid';
-                  const balLabel =
-                    b.paymentBalanceStatus === 'paid'
-                      ? 'Paid'
-                      : b.paymentBalanceStatus === 'processing'
-                      ? b.balancePaymentMethod === 'pay_driver_direct'
-                        ? 'Pay Driver at Delivery'
-                        : 'Verifying UTR'
-                      : 'On Delivery';
-
-                  return (
-                    <div key={b.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-bold text-[#77717A]">#{b.id}</span>
-                          <span className="text-sm font-extrabold text-[#171318]">
-                            {b.pickup.city} → {b.delivery.city}
-                          </span>
-                        </div>
-                        <p className="text-xs text-[#77717A]">
-                          {b.goodsDescription} · Total Fare:{' '}
-                          <strong className="text-[#171318] font-mono tabular-nums">
-                            ₹{(Number(b.totalAgreedAmountInr) || 0).toLocaleString('en-IN')}
-                          </strong>
-                        </p>
-                        <div className="flex flex-wrap items-center gap-4 text-xs pt-0.5">
-                          <span className="text-[#77717A]">
-                            Advance (90%):{' '}
-                            <strong
-                              className={
-                                b.paymentAdvanceStatus === 'paid'
-                                  ? 'text-[#16A36A]'
-                                  : b.paymentAdvanceStatus === 'processing'
-                                  ? 'text-amber-600'
-                                  : 'text-[#E83E83]'
-                              }
-                            >
-                              ₹{advAmt.toLocaleString('en-IN')} ({advLabel})
-                            </strong>
-                          </span>
-                          <span className="text-[#77717A]">
-                            Balance (10%):{' '}
-                            <strong
-                              className={
-                                b.paymentBalanceStatus === 'paid'
-                                  ? 'text-[#16A36A]'
-                                  : b.paymentBalanceStatus === 'processing'
-                                  ? 'text-amber-600'
-                                  : 'text-[#171318]'
-                              }
-                            >
-                              ₹{balAmt.toLocaleString('en-IN')} ({balLabel})
-                            </strong>
-                          </span>
-                        </div>
-                      </div>
-
+                {bookings.map((b) => (
+                  <div key={b.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        {b.paymentAdvanceStatus !== 'paid' && (
-                          <button
-                            type="button"
-                            onClick={() => setPaymentModalTarget({ booking: b, stage: 'advance_90' })}
-                            className="min-h-[40px] px-4 rounded-xl bg-[#E83E83] hover:bg-[#d62e73] text-white text-xs font-bold transition cursor-pointer"
-                          >
-                            {b.paymentAdvanceStatus === 'processing' ? 'Update Advance' : `Pay Advance (₹${advAmt.toLocaleString('en-IN')})`}
-                          </button>
-                        )}
-                        {b.paymentAdvanceStatus === 'paid' && b.paymentBalanceStatus !== 'paid' && (
-                          <button
-                            type="button"
-                            onClick={() => setPaymentModalTarget({ booking: b, stage: 'balance_10' })}
-                            className="min-h-[40px] px-4 rounded-xl bg-[#171318] hover:bg-black text-white text-xs font-bold transition cursor-pointer"
-                          >
-                            {b.paymentBalanceStatus === 'processing' ? 'Update Balance' : `Pay Balance (₹${balAmt.toLocaleString('en-IN')})`}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setReceiptBooking(b)}
-                          className="min-h-[40px] px-3.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#171318] text-xs font-semibold transition cursor-pointer"
-                        >
-                          Receipt
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onViewInvoice(b.id)}
-                          className="min-h-[40px] px-3.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#171318] text-xs font-semibold transition cursor-pointer"
-                        >
-                          GST Invoice
-                        </button>
+                        <span className="font-mono text-xs font-bold text-[#77717A]">#{b.id}</span>
+                        <span className="text-sm font-extrabold text-[#171318]">
+                          {b.pickup.city} → {b.delivery.city}
+                        </span>
                       </div>
+                      <p className="text-xs text-[#77717A]">
+                        {b.goodsDescription} · Agreed Freight:{' '}
+                        <strong className="text-[#171318] font-mono tabular-nums">
+                          ₹{(Number(b.totalAgreedAmountInr) || 0).toLocaleString('en-IN')}
+                        </strong>
+                      </p>
+                      <p className="text-[11px] text-[#77717A]">
+                        Pay directly via Cash, UPI, or Bank Transfer upon delivery.
+                      </p>
                     </div>
-                  );
-                })}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setReceiptBooking(b)}
+                        className="min-h-[40px] px-3.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#171318] text-xs font-semibold transition cursor-pointer"
+                      >
+                        Receipt
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onViewInvoice(b.id)}
+                        className="min-h-[40px] px-3.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#171318] text-xs font-semibold transition cursor-pointer"
+                      >
+                        GST Invoice
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>
         </div>
-      )}
-
-      {/* Payment Modal from Payments Tab */}
-      {paymentModalTarget && (
-        <CashfreeEscrowModal
-          booking={paymentModalTarget.booking}
-          stage={paymentModalTarget.stage}
-          currentUser={currentUser}
-          onClose={() => setPaymentModalTarget(null)}
-          onPaymentSuccess={(msg) => {
-            setPaymentNotice(msg);
-            setTimeout(() => setPaymentNotice(null), 6000);
-          }}
-        />
       )}
 
       {/* Receipt Modal from Payments Tab */}

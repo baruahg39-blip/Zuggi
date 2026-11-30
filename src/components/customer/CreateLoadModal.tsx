@@ -27,6 +27,7 @@ import {
   type RebookTripPrefill,
   type SavedBusinessAddress
 } from '../../services/businessClient';
+import { zuggiOpsClient } from '../../services/zuggiOpsClient';
 
 interface CreateLoadModalProps {
   isOpen: boolean;
@@ -112,19 +113,33 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
   const [helpersNeeded, setHelpersNeeded] = useState(0);
   const [eWayBillNumber, setEWayBillNumber] = useState('');
 
-  // Pricing mode state
+  // Pricing mode & conditional referral state
   const [pricingMode, setPricingMode] = useState<'instant_fixed' | 'bidding' | 'shipper_budget'>('bidding');
   const [targetBudgetInr, setTargetBudgetInr] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [referralProgramActive, setReferralProgramActive] = useState<boolean>(false);
+  const [referralCode, setReferralCode] = useState<string>('');
+  const [referralValidation, setReferralValidation] = useState<{
+    checking?: boolean;
+    valid?: boolean;
+    creatorName?: string;
+    message?: string;
+  }>({});
 
   // Default map center fallback (Guwahati, Assam) only when user hasn't picked a pin yet
   const defaultPickupCoord = { lat: 26.1445, lng: 91.7362 };
   const defaultDropCoord = { lat: 26.7509, lng: 94.2037 };
 
-  // Fetch saved business locations & GST profile for optional 1-click auto-fill
+  // Fetch saved business locations, GST profile & zuggi_app_settings (referral program switch)
   useEffect(() => {
-    if (!isOpen || !currentUser) return;
+    if (!isOpen) return;
     let active = true;
+    zuggiOpsClient.getAppSettings().then((settings) => {
+      if (active) {
+        setReferralProgramActive(Boolean(settings?.referral_program?.active));
+      }
+    });
+    if (!currentUser) return () => { active = false; };
     businessClient.listSavedAddresses(currentUser.id).then((res) => {
       if (active && res.success) setSavedAddresses(res.addresses);
     });
@@ -260,6 +275,13 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
 
   // Callback from FreightLocationPicker final confirm button
   const handleMapLocationPayload = (payload: FreightLocationPayload) => {
+    const cleanRecName = (payload.drop.contactName || deliveryContactName).trim();
+    const cleanRecPhone = (payload.drop.contactPhone || deliveryContactPhone).replace(/\D/g, '').slice(-10);
+    if (!cleanRecName || cleanRecPhone.length !== 10) {
+      syncMapLocationPayload(payload, false);
+      showToast('Please enter mandatory Receiver Name and valid 10-digit Receiver Phone below before continuing.', 'error');
+      return;
+    }
     syncMapLocationPayload(payload, true);
   };
 
@@ -359,12 +381,49 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
     });
   };
 
+  const handleValidateReferralCode = async (rawCode: string) => {
+    const clean = rawCode.trim().toUpperCase();
+    setReferralCode(clean);
+    if (!clean) {
+      setReferralValidation({});
+      return;
+    }
+    if (clean.length < 3) {
+      setReferralValidation({ valid: false, message: 'Code must be at least 3 characters.' });
+      return;
+    }
+    setReferralValidation({ checking: true });
+    try {
+      const res = await zuggiOpsClient.validateReferralCode(clean);
+      setReferralValidation({
+        checking: false,
+        valid: res.valid,
+        creatorName: res.creatorName,
+        message: res.valid ? `Valid creator code (${res.creatorName})` : res.message || 'Invalid referral code'
+      });
+    } catch {
+      setReferralValidation({ checking: false, valid: false, message: 'Could not verify code.' });
+    }
+  };
+
   const handleNextStep = () => {
     const resolvedPickupCity = (pickupCity || pickupSearchText || pickupCustomAddress).trim();
     const resolvedDropCity = (deliveryCity || deliverySearchText || deliveryCustomAddress).trim();
-    if (step === 1 && (!resolvedPickupCity || !resolvedDropCity)) {
-      showToast('Please enter both Pickup and Delivery locations.', 'error');
-      return;
+    if (step === 1) {
+      if (!resolvedPickupCity || !resolvedDropCity) {
+        showToast('Please enter both Pickup and Delivery locations.', 'error');
+        return;
+      }
+      const cleanReceiverName = deliveryContactName.trim();
+      const cleanReceiverPhone = deliveryContactPhone.replace(/\D/g, '').slice(-10);
+      if (!cleanReceiverName) {
+        showToast('Receiver Name is mandatory for delivery PIN verification.', 'error');
+        return;
+      }
+      if (cleanReceiverPhone.length !== 10) {
+        showToast('Enter a valid 10-digit Receiver Mobile Number.', 'error');
+        return;
+      }
     }
     if (step === 2) {
       if (!goodsDescription.trim()) {
@@ -383,6 +442,14 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
     e.preventDefault();
     if (isSubmitting) return;
 
+    const cleanReceiverName = deliveryContactName.trim();
+    const cleanReceiverPhone = deliveryContactPhone.replace(/\D/g, '').slice(-10);
+    if (!cleanReceiverName || cleanReceiverPhone.length !== 10) {
+      showToast('Receiver Name and valid 10-digit Receiver Phone are required in Step 1.', 'error');
+      setStep(1);
+      return;
+    }
+
     const resolvedDescription = goodsDescription.trim();
     if (!resolvedDescription) {
       showToast('Please add cargo goods description in Step 2 before publishing.', 'error');
@@ -394,6 +461,12 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
     if (!Number.isFinite(actualWeightKg) || actualWeightKg <= 0) {
       showToast('Cargo weight must be greater than zero.', 'error');
       setStep(2);
+      return;
+    }
+
+    const cleanedReferral = referralProgramActive ? referralCode.trim().toUpperCase() : '';
+    if (cleanedReferral && referralValidation.valid === false) {
+      showToast('Please enter an active Referral / Promo Code or leave it blank.', 'error');
       return;
     }
 
@@ -423,8 +496,8 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
         pincode: deliveryPincode || deliveryPointState?.pincode || '',
         lat: deliveryPointState?.lat ?? defaultDropCoord.lat,
         lng: deliveryPointState?.lng ?? defaultDropCoord.lng,
-        contactName: deliveryContactName,
-        contactPhone: deliveryContactPhone
+        contactName: cleanReceiverName,
+        contactPhone: cleanReceiverPhone
       };
 
       const finalDistanceKm = routeDistanceKm && routeDistanceKm > 0 ? routeDistanceKm : estimate.distanceKm;
@@ -441,6 +514,9 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
         customerGstin: currentUser?.gstin || '',
         pickup: pickupPoint,
         delivery: deliveryPoint,
+        receiverName: cleanReceiverName,
+        receiverPhone: cleanReceiverPhone,
+        referralCode: cleanedReferral || undefined,
         pickupDateTime,
         expectedDeliveryDateTime: new Date(Date.now() + 1000 * 60 * 60 * (finalDurationHours + 6)).toISOString().slice(0, 16),
         goodsCategory,
@@ -875,6 +951,41 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* Mandatory Receiver Details (Required for 4-digit Delivery POD PIN) */}
+              <div className="p-4 rounded-xl bg-slate-950 border border-slate-700/80 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-white">
+                    Mandatory Receiver Details (for Delivery POD PIN) *
+                  </span>
+                  <span className="text-[11px] text-amber-400 font-mono">Required</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs text-slate-400 block mb-1">Receiver Full Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={deliveryContactName}
+                      onChange={(e) => setDeliveryContactName(e.target.value)}
+                      placeholder="e.g. Rajesh Sharma (Godown Incharge)"
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-400 block mb-1">Receiver 10-Digit Mobile *</label>
+                    <input
+                      type="tel"
+                      required
+                      maxLength={10}
+                      value={deliveryContactPhone.replace(/\D/g, '').slice(-10)}
+                      onChange={(e) => setDeliveryContactPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                      placeholder="10-digit mobile number"
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 font-mono focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
@@ -1231,11 +1342,61 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
                 </div>
               </div>
 
-              <div className="p-3 bg-emerald-950/40 border border-emerald-800/60 rounded-xl text-xs text-emerald-300 flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>
-                  All bookings are backed by Zuggi SafeTransit: Verified commercial RC, transit insurance support, and delivery OTP authentication.
-                </span>
+              {/* Conditional Creator Referral / Promo Code (shown ONLY when zuggi_app_settings.referral_program.active is true) */}
+              {referralProgramActive && (
+                <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-200">
+                      Referral / Promo Code <span className="text-slate-500 font-normal">(Optional)</span>
+                    </label>
+                    {referralValidation.checking && (
+                      <span className="text-[11px] text-amber-400">Verifying code...</span>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={referralCode}
+                      onChange={(e) => {
+                        const next = e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+                        setReferralCode(next);
+                        if (!next) setReferralValidation({});
+                      }}
+                      onBlur={() => {
+                        if (referralCode.trim()) void handleValidateReferralCode(referralCode);
+                      }}
+                      placeholder="Enter creator referral code (e.g. ASSAM10)"
+                      className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 font-mono uppercase focus:outline-none focus:border-amber-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleValidateReferralCode(referralCode)}
+                      disabled={!referralCode.trim() || referralValidation.checking}
+                      className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
+                    >
+                      Apply
+                    </button>
+                  </div>
+                  {referralValidation.message && (
+                    <p
+                      className={`text-[11px] font-medium ${
+                        referralValidation.valid ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {referralValidation.message}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="p-3.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-300 flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <div className="font-bold text-white">Direct Freight Payment · No Online Gateway</div>
+                  <p className="text-slate-400">
+                    Pay freight directly to Driver/Transporter via Cash, UPI, or Bank Transfer upon delivery.
+                  </p>
+                </div>
               </div>
             </div>
           )}

@@ -315,7 +315,7 @@ async function mirrorEscrowSnapshotToBooking(
         updatedAt: new Date().toISOString()
       }
     };
-    await upsertSupabaseRecords('vs_bookings', [updatedBooking]);
+    await upsertSupabaseRecords('zuggi_bookings', [updatedBooking]);
   } catch {
     // Non-fatal mirror failure; ledger remains authoritative in native table / server memory
   }
@@ -409,7 +409,7 @@ async function resolveOrProvisionVerifiedVendor(
   const existing = await findFleetVendorByUserId(driverUserId);
   if (existing) return existing;
 
-  // Inspect existing platform user profile (vs_users) to honor KYC verification status
+  // Inspect existing platform user profile (zuggi_users) to honor KYC verification status
   const userDoc = await findSupabaseUserById(driverUserId);
   const now = new Date().toISOString();
 
@@ -1609,7 +1609,7 @@ escrowRouter.post('/escrow/raise-dispute', async (req, res) => {
 
     // Alert operations team via support tickets table
     try {
-      await upsertSupabaseRecords('vs_support_tickets', [
+      await upsertSupabaseRecords('zuggi_support_tickets', [
         {
           id: `escrow_dispute_${tripId}_${Date.now()}`,
           userId: auth.session?.userId || found.ledger.external_shipper_id,

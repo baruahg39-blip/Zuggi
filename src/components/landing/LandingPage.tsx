@@ -879,20 +879,32 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </ul>
             </div>
 
-            {/* Company & SEO Directory Links */}
+            {/* Free Logistics Tools & Company Links */}
             <div className="space-y-3">
-              <h3 className="text-xs font-bold text-white uppercase tracking-wider">Explore Zuggi</h3>
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider">Free Logistics Tools</h3>
               <ul className="space-y-2 text-xs text-gray-400">
                 <li>
                   <a
-                    href="/freight"
+                    href="/tools/free-bilty-maker"
                     onClick={(e) => {
                       e.preventDefault();
-                      navigateSpa('/freight');
+                      navigateSpa('/tools/free-bilty-maker');
                     }}
-                    className="hover:text-white transition-colors"
+                    className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
                   >
-                    Live Freight Listings
+                    Free Online Bilty / LR Maker (PDF)
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="/tools/freight-calculator"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateSpa('/tools/freight-calculator');
+                    }}
+                    className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
+                  >
+                    Truck Load &amp; Freight Calculator
                   </a>
                 </li>
                 <li>
@@ -904,7 +916,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     }}
                     className="hover:text-white transition-colors"
                   >
-                    Freight Corridors
+                    All {SEO_CORRIDORS.length} Freight Corridors
                   </a>
                 </li>
                 <li>
@@ -1015,11 +1027,31 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
           </div>
 
-          {/* Popular Truck Routes & Fleet — Direct crawlable links to all 12 /corridors/* & 10 /fleet/* pages */}
+          {/* Popular Truck Routes & Fleet — Direct crawlable links to all 32 /corridors/* & 10 /fleet/* pages */}
           <div className="pt-8 border-t border-gray-800 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-bold text-white uppercase tracking-wider">Popular Truck Routes &amp; Fleet</h3>
-              <div className="flex items-center gap-4 text-xs">
+              <div className="flex flex-wrap items-center gap-4 text-xs">
+                <a
+                  href="/tools/free-bilty-maker"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateSpa('/tools/free-bilty-maker');
+                  }}
+                  className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
+                >
+                  Free Bilty Maker →
+                </a>
+                <a
+                  href="/tools/freight-calculator"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateSpa('/tools/freight-calculator');
+                  }}
+                  className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
+                >
+                  Freight Rate Calculator →
+                </a>
                 <a
                   href="/corridors"
                   onClick={(e) => {
@@ -1028,7 +1060,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   }}
                   className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
                 >
-                  All Corridors →
+                  All {SEO_CORRIDORS.length} Corridors →
                 </a>
                 <a
                   href="/fleet"
@@ -1043,12 +1075,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="space-y-6">
               <div className="space-y-2.5">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                  Popular Freight Corridors
+                  Popular Freight Corridors ({SEO_CORRIDORS.length} Routes Across Assam &amp; Northeast India)
                 </p>
-                <ul className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-xs text-gray-400">
+                <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-2 text-xs text-gray-400">
                   {SEO_CORRIDORS.map((corridor) => (
                     <li key={corridor.slug}>
                       <a
@@ -1068,9 +1100,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
               <div className="space-y-2.5">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                  Commercial Truck Fleet
+                  Commercial Truck Fleet ({SEO_VEHICLE_CATEGORIES.length} Vehicle Categories)
                 </p>
-                <ul className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs text-gray-400">
+                <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-4 gap-y-2 text-xs text-gray-400">
                   {SEO_VEHICLE_CATEGORIES.map((vehicle) => (
                     <li key={vehicle.id}>
                       <a

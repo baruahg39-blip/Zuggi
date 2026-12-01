@@ -11,6 +11,7 @@ Allow: /corridors
 Allow: /corridors/
 Allow: /fleet
 Allow: /fleet/
+Allow: /tools/
 Allow: /about
 Allow: /contact
 Allow: /partner

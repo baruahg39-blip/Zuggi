@@ -17,6 +17,8 @@ import {
 import {
   SEO_VEHICLE_CATEGORIES,
   SEO_CORRIDORS,
+  BILTY_MAKER_FAQS,
+  FREIGHT_CALCULATOR_FAQS,
   buildCorridorVehicleFares,
   buildCorridorFaqs,
   type SeoVehicleCategory,
@@ -398,7 +400,7 @@ export function buildSitemapEntries(
   // 1. Homepage
   push({ loc: `${cleanBase}/`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'daily', priority: '1.0' });
 
-  // 2. Freight Corridors Index + all 12 /corridors/* pages
+  // 2. Freight Corridors Index + all 32 /corridors/* pages
   push({ loc: `${cleanBase}/corridors`, lastmod: EVERGREEN_LASTMOD.corridors, changefreq: 'weekly', priority: '0.9' });
   for (const corridor of SEO_CORRIDORS) {
     push({
@@ -420,7 +422,11 @@ export function buildSitemapEntries(
     });
   }
 
-  // 4. Core Commercial & Regional SEO Landing Pages
+  // 4. Free Logistics Tools (2 high-intent utility pages)
+  push({ loc: `${cleanBase}/tools/free-bilty-maker`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
+  push({ loc: `${cleanBase}/tools/freight-calculator`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
+
+  // 5. Core Commercial & Regional SEO Landing Pages
   push({ loc: `${cleanBase}/online-freight-booking`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
   push({ loc: `${cleanBase}/partner`, lastmod: EVERGREEN_LASTMOD.partner, changefreq: 'weekly', priority: '0.85' });
   push({ loc: `${cleanBase}/truck-booking-guwahati`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
@@ -429,7 +435,7 @@ export function buildSitemapEntries(
   push({ loc: `${cleanBase}/logistics-companies-assam`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
   push({ loc: `${cleanBase}/northeast-india-transport`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
 
-  // 5. Company Pages
+  // 6. Company Pages
   push({ loc: `${cleanBase}/about`, lastmod: EVERGREEN_LASTMOD.company, changefreq: 'monthly', priority: '0.75' });
   push({ loc: `${cleanBase}/contact`, lastmod: EVERGREEN_LASTMOD.company, changefreq: 'monthly', priority: '0.7' });
 
@@ -966,10 +972,11 @@ function renderPrerenderShell(title: string, subtitle: string, bodyHtml: string,
       <div style="max-width:1120px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">
         <a href="${cleanBase}/" style="font-size:20px;font-weight:800;color:#ffffff;text-decoration:none;">Zuggi</a>
         <nav aria-label="Primary Navigation" style="display:flex;gap:18px;font-size:14px;font-weight:600;flex-wrap:wrap;">
-          <a href="${cleanBase}/freight" style="color:#f4a7c5;text-decoration:none;">Live Freight</a>
           <a href="${cleanBase}/corridors" style="color:#d6cfd8;text-decoration:none;">Corridors</a>
           <a href="${cleanBase}/fleet" style="color:#d6cfd8;text-decoration:none;">Fleet Network</a>
           <a href="${cleanBase}/truck-loads" style="color:#d6cfd8;text-decoration:none;">Truck Loads</a>
+          <a href="${cleanBase}/tools/free-bilty-maker" style="color:#f4a7c5;text-decoration:none;">Free Bilty Maker</a>
+          <a href="${cleanBase}/tools/freight-calculator" style="color:#f4a7c5;text-decoration:none;">Freight Calculator</a>
           <a href="${cleanBase}/contact" style="color:#d6cfd8;text-decoration:none;">Contact</a>
         </nav>
       </div>
@@ -982,6 +989,7 @@ function renderPrerenderShell(title: string, subtitle: string, bodyHtml: string,
     <footer style="background:#171318;color:#c5bcc9;padding:28px 24px;font-size:13px;">
       <div style="max-width:1120px;margin:0 auto;line-height:1.8;">
         <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Zuggi Commercial Goods Transportation</strong> — Guwahati, Assam, India</p>
+        <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Free Logistics Tools:</strong> <a href="${cleanBase}/tools/free-bilty-maker" style="color:#f4a7c5;text-decoration:none;">Online Bilty / LR Maker (PDF)</a> · <a href="${cleanBase}/tools/freight-calculator" style="color:#f4a7c5;text-decoration:none;">Truck Freight Rate Calculator</a></p>
         <p style="margin:0 0 8px;">${footerGuideLinks}</p>
         <p style="margin:0;"><a href="${cleanBase}/privacy" style="color:#d6cfd8;text-decoration:none;">Privacy Policy</a> · <a href="${cleanBase}/terms" style="color:#d6cfd8;text-decoration:none;">Terms &amp; Conditions</a> · <a href="${cleanBase}/refund-policy" style="color:#d6cfd8;text-decoration:none;">Refund Policy</a></p>
       </div>
@@ -997,6 +1005,161 @@ export function resolveRouteSeo(
   const cleanBase = baseUrl.replace(/\/$/, '');
   const pathname = (rawPathname || '/').split('?')[0].replace(/\/+$/, '') || '/';
   const defaultImage = `${cleanBase}/og-zuggi.jpg`;
+
+  // 0a. Free Logistics Tools (/tools/free-bilty-maker & /tools/freight-calculator)
+  if (pathname === '/tools/free-bilty-maker') {
+    const canonicalUrl = `${cleanBase}/tools/free-bilty-maker`;
+    const title = 'Free Online Bilty / LR Maker PDF – Instant Lorry Receipt Generator | Zuggi';
+    const description =
+      'Create, preview, and download clean PDF Bilty / Lorry Receipts (LR) online for free with no login. Built for Indian transporters, truck owners & shippers with GSTIN fields.';
+
+    const faqsHtml = BILTY_MAKER_FAQS.map(
+      (faq) => `<div style="border-bottom:1px solid #f1f5f9;padding:12px 0;">
+        <dt style="font-weight:700;color:#171318;margin-bottom:6px;">${escapeHtml(faq.question)}</dt>
+        <dd style="margin:0;font-size:14px;line-height:1.65;color:#4b5563;">${escapeHtml(faq.answer)}</dd>
+      </div>`
+    ).join('\n');
+
+    const bodyHtml = `<section style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:24px;">
+      <h2 style="font-size:20px;font-weight:800;margin:0 0 10px;color:#171318;">Generate &amp; Print Commercial Lorry Receipts (LR / Bilty) Free</h2>
+      <p style="margin:0 0 12px;color:#4b5563;line-height:1.65;">Enter Transporter Name, LR Number, Dispatch Date, Commercial Vehicle Number, Origin &amp; Destination City, Consignor &amp; Consignee Name/GSTIN, Material Description, Weight, and Freight Amount to preview and print or save a clean A4 PDF Bilty with zero login required.</p>
+      <p style="margin:0;"><strong style="color:#171318;">Need a verified truck for this load?</strong> Book on Zuggi with 0% hidden charges &amp; direct driver payment on POD — <a href="${cleanBase}/online-freight-booking" style="color:#E83E83;font-weight:700;">Book a Verified Truck →</a></p>
+    </section>
+    <section style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:24px;">
+      <h2 style="font-size:20px;font-weight:800;margin:0 0 12px;color:#171318;">Frequently Asked Questions — Online Bilty / LR Maker</h2>
+      <dl style="margin:0;">${faqsHtml}</dl>
+    </section>`;
+
+    return {
+      title,
+      description,
+      canonicalUrl,
+      ogType: 'website',
+      ogImage: defaultImage,
+      robots: 'index, follow, max-image-preview:large, max-snippet:-1',
+      httpStatus: 200,
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'SoftwareApplication',
+            '@id': `${canonicalUrl}#software`,
+            name: 'Zuggi Free Online Bilty / Lorry Receipt (LR) Generator',
+            applicationCategory: 'BusinessApplication',
+            operatingSystem: 'All',
+            url: canonicalUrl,
+            description,
+            offers: {
+              '@type': 'Offer',
+              price: '0',
+              priceCurrency: 'INR'
+            },
+            provider: { '@id': `${cleanBase}/#organization` }
+          },
+          {
+            '@type': 'BreadcrumbList',
+            '@id': `${canonicalUrl}#breadcrumb`,
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Home', item: `${cleanBase}/` },
+              { '@type': 'ListItem', position: 2, name: 'Free Bilty / LR Maker', item: canonicalUrl }
+            ]
+          },
+          {
+            '@type': 'FAQPage',
+            '@id': `${canonicalUrl}#faq`,
+            mainEntity: BILTY_MAKER_FAQS.map((faq) => ({
+              '@type': 'Question',
+              name: faq.question,
+              acceptedAnswer: { '@type': 'Answer', text: faq.answer }
+            }))
+          }
+        ]
+      },
+      prerenderHtml: renderPrerenderShell(
+        'Free Online Bilty / LR Maker PDF — Instant Lorry Receipt Generator',
+        description,
+        bodyHtml,
+        cleanBase
+      )
+    };
+  }
+
+  if (pathname === '/tools/freight-calculator') {
+    const canonicalUrl = `${cleanBase}/tools/freight-calculator`;
+    const title = 'Truck Freight Rate & Load Calculator Northeast India – Instant Fare | Zuggi';
+    const description =
+      'Calculate instant truck freight rates, highway distance, transit time, and ideal vehicle size across Assam & Northeast India. Compare Tata Ace, Bolero, Eicher 14ft/17ft, 20ft & 32ft container fares.';
+
+    const faqsHtml = FREIGHT_CALCULATOR_FAQS.map(
+      (faq) => `<div style="border-bottom:1px solid #f1f5f9;padding:12px 0;">
+        <dt style="font-weight:700;color:#171318;margin-bottom:6px;">${escapeHtml(faq.question)}</dt>
+        <dd style="margin:0;font-size:14px;line-height:1.65;color:#4b5563;">${escapeHtml(faq.answer)}</dd>
+      </div>`
+    ).join('\n');
+
+    const bodyHtml = `<section style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:24px;">
+      <h2 style="font-size:20px;font-weight:800;margin:0 0 10px;color:#171318;">Instant Truck Selector &amp; Freight Fare Estimator for Northeast India</h2>
+      <p style="margin:0 0 12px;color:#4b5563;line-height:1.65;">Select Origin City, Destination City, and Cargo Weight (in kg or metric tons) to receive instant truck recommendations across Tata Ace (850 kg), Bolero Pickup (1.3T), Eicher 14ft (4T), Eicher 17ft (6.5T), 20ft Heavy Truck (10T), and 32ft Container (15T), along with estimated distance, transit time, and indicative fare ranges.</p>
+      <p style="margin:0;"><a href="${cleanBase}/online-freight-booking" style="color:#E83E83;font-weight:700;">Book This Truck on Zuggi (0% Hidden Charges) →</a></p>
+    </section>
+    <section style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:24px;">
+      <h2 style="font-size:20px;font-weight:800;margin:0 0 12px;color:#171318;">Frequently Asked Questions — Northeast India Freight Calculator</h2>
+      <dl style="margin:0;">${faqsHtml}</dl>
+    </section>`;
+
+    return {
+      title,
+      description,
+      canonicalUrl,
+      ogType: 'website',
+      ogImage: defaultImage,
+      robots: 'index, follow, max-image-preview:large, max-snippet:-1',
+      httpStatus: 200,
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'WebApplication',
+            '@id': `${canonicalUrl}#calculator`,
+            name: 'Zuggi Truck Load & Freight Cost Calculator — Northeast India',
+            applicationCategory: 'BusinessApplication',
+            operatingSystem: 'All',
+            url: canonicalUrl,
+            description,
+            offers: {
+              '@type': 'Offer',
+              price: '0',
+              priceCurrency: 'INR'
+            },
+            provider: { '@id': `${cleanBase}/#organization` }
+          },
+          {
+            '@type': 'BreadcrumbList',
+            '@id': `${canonicalUrl}#breadcrumb`,
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Home', item: `${cleanBase}/` },
+              { '@type': 'ListItem', position: 2, name: 'Truck Freight Calculator', item: canonicalUrl }
+            ]
+          },
+          {
+            '@type': 'FAQPage',
+            '@id': `${canonicalUrl}#faq`,
+            mainEntity: FREIGHT_CALCULATOR_FAQS.map((faq) => ({
+              '@type': 'Question',
+              name: faq.question,
+              acceptedAnswer: { '@type': 'Answer', text: faq.answer }
+            }))
+          }
+        ]
+      },
+      prerenderHtml: renderPrerenderShell(
+        'Truck Freight Rate & Load Calculator — Assam & Northeast India',
+        description,
+        bodyHtml,
+        cleanBase
+      )
+    };
+  }
 
   // 0. Dedicated Regional & Commercial Freight SEO Landing Pages (7 primary organic routes)
   const seoLandingPage = findSeoLandingPage(pathname);
@@ -1179,7 +1342,7 @@ export function resolveRouteSeo(
         <h2 style="font-size:17px;font-weight:800;margin:0 0 10px;color:#171318;">Other Popular Freight Corridors</h2>
         <p style="margin:0;line-height:1.8;font-size:14px;">${relatedHtml}</p>
       </section>
-      <p><a href="${cleanBase}/corridors" style="color:#E83E83;font-weight:700;">← View All 12 Assam &amp; Northeast Freight Corridors</a></p>`;
+      <p><a href="${cleanBase}/corridors" style="color:#E83E83;font-weight:700;">← View All ${SEO_CORRIDORS.length} Assam &amp; Northeast Freight Corridors</a></p>`;
 
       return {
         title,

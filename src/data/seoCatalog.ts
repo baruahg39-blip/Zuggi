@@ -1,5 +1,5 @@
 /**
- * Zuggi Commercial Freight — Shared SEO Catalog for Corridors & Vehicle Categories
+ * Zuggi Commercial Freight — Shared SEO Catalog for Corridors, Vehicle Categories & Free Logistics Tools
  * Single source of truth imported by both Express SSR (`server/seo.ts`) and React SPA components.
  */
 
@@ -44,6 +44,14 @@ export interface CorridorFaqItem {
   answer: string;
 }
 
+export interface CalculatorCityOption {
+  city: string;
+  state: string;
+  lat: number;
+  lng: number;
+  isHillOrBorder?: boolean;
+}
+
 export const SEO_VEHICLE_CATEGORIES: SeoVehicleCategory[] = [
   {
     id: 'three_wheeler',
@@ -75,7 +83,7 @@ export const SEO_VEHICLE_CATEGORIES: SeoVehicleCategory[] = [
     dimensions: '8.2ft × 5.2ft × 5.5ft',
     basePricePerKm: 29,
     minBasePrice: 950,
-    idealFor: 'Rural and hilly corridors (Shillong, Dimapur), construction sand, cement, and farm produce',
+    idealFor: 'Rural and hilly corridors (Shillong, Dimapur, Aizawl), construction sand, cement, and farm produce',
     bodyTypes: ['Open', 'Tarpaulin']
   },
   {
@@ -158,6 +166,7 @@ export const SEO_VEHICLE_CATEGORIES: SeoVehicleCategory[] = [
 ];
 
 export const SEO_CORRIDORS: SeoCorridor[] = [
+  // Original 12 Primary Freight Corridors
   {
     slug: 'guwahati-to-dibrugarh',
     originCity: 'Guwahati',
@@ -313,8 +322,313 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     startingFareInr: 36500,
     popularCargo: 'Export tea auctions, bamboo & timber goods, industrial return loads & containers',
     recommendedVehicles: ['BharatBenz 20ft', '32ft Container', 'Refrigerated Reefer']
+  },
+
+  // 20 High-Demand Northeast & Assam Programmatic Corridors
+  {
+    slug: 'guwahati-to-imphal',
+    originCity: 'Guwahati',
+    originState: 'Assam',
+    destinationCity: 'Imphal',
+    destinationState: 'Manipur',
+    distanceKm: 488,
+    transitHours: '13–16 hrs',
+    highway: 'NH-27, NH-29 & NH-2 (Imphal Valley Highway)',
+    startingFareInr: 21500,
+    popularCargo: 'FMCG cartons, wholesale rice & pulses, pharmaceuticals, hardware & retail stock',
+    recommendedVehicles: ['Eicher Pro 14ft', 'Eicher Pro 17ft', 'BharatBenz 20ft']
+  },
+  {
+    slug: 'guwahati-to-itanagar',
+    originCity: 'Guwahati',
+    originState: 'Assam',
+    destinationCity: 'Itanagar',
+    destinationState: 'Arunachal Pradesh',
+    distanceKm: 328,
+    transitHours: '7.5–9.5 hrs',
+    highway: 'NH-27, NH-15 & NH-415 via Banderdewa',
+    startingFareInr: 12800,
+    popularCargo: 'Construction materials, cement, packaged groceries, electrical goods & hardware',
+    recommendedVehicles: ['Bolero Maxi Truck', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
+  },
+  {
+    slug: 'guwahati-to-aizawl',
+    originCity: 'Guwahati',
+    originState: 'Assam',
+    destinationCity: 'Aizawl',
+    destinationState: 'Mizoram',
+    distanceKm: 462,
+    transitHours: '13–16 hrs',
+    highway: 'NH-6 & NH-306 (Mizoram Hill Freight Corridor)',
+    startingFareInr: 21800,
+    popularCargo: 'Packaged foods, hardware, pharmaceuticals, ceramic tiles & consumer durables',
+    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 14ft']
+  },
+  {
+    slug: 'guwahati-to-kohima',
+    originCity: 'Guwahati',
+    originState: 'Assam',
+    destinationCity: 'Kohima',
+    destinationState: 'Nagaland',
+    distanceKm: 352,
+    transitHours: '8.5–10.5 hrs',
+    highway: 'NH-27 & NH-29 (Dimapur–Kohima Hill Route)',
+    startingFareInr: 14800,
+    popularCargo: 'Building hardware, packaged groceries, beverages, roofing sheets & retail stock',
+    recommendedVehicles: ['Bolero Maxi Truck', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
+  },
+  {
+    slug: 'guwahati-to-nagaon',
+    originCity: 'Guwahati',
+    originState: 'Assam',
+    destinationCity: 'Nagaon',
+    destinationState: 'Assam',
+    distanceKm: 124,
+    transitHours: '2.5–3.5 hrs',
+    highway: 'NH-27 (Central Assam Four-Lane Corridor)',
+    startingFareInr: 4500,
+    popularCargo: 'Agricultural produce, paddy & jute bales, wholesale FMCG, hardware & fertilizers',
+    recommendedVehicles: ['Tata Ace', 'Bolero Maxi Truck', 'Eicher Pro 14ft']
+  },
+  {
+    slug: 'guwahati-to-bongaigaon',
+    originCity: 'Guwahati',
+    originState: 'Assam',
+    destinationCity: 'Bongaigaon',
+    destinationState: 'Assam',
+    distanceKm: 178,
+    transitHours: '3.5–4.5 hrs',
+    highway: 'NH-17 & NH-27 (Lower Assam Refinery Corridor)',
+    startingFareInr: 6200,
+    popularCargo: 'Petrochemical spares, steel fabrication, FMCG cartons & agricultural inputs',
+    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 14ft']
+  },
+  {
+    slug: 'guwahati-to-barpeta',
+    originCity: 'Guwahati',
+    originState: 'Assam',
+    destinationCity: 'Barpeta',
+    destinationState: 'Assam',
+    distanceKm: 94,
+    transitHours: '2–3 hrs',
+    highway: 'NH-27 & SH-2 (Lower Assam Agro Belt)',
+    startingFareInr: 3600,
+    popularCargo: 'Fresh vegetables, wholesale grains, packaged groceries & building hardware',
+    recommendedVehicles: ['Tata Ace', 'Bolero Maxi Truck', 'Tata 407 LCV']
+  },
+  {
+    slug: 'guwahati-to-north-lakhimpur',
+    originCity: 'Guwahati',
+    originState: 'Assam',
+    destinationCity: 'North Lakhimpur',
+    destinationState: 'Assam',
+    distanceKm: 368,
+    transitHours: '8–9.5 hrs',
+    highway: 'NH-27 & NH-15 (North Bank Assam Highway)',
+    startingFareInr: 13400,
+    popularCargo: 'Tea garden supplies, packaged foods, cement, electrical goods & agro produce',
+    recommendedVehicles: ['Tata 407 LCV', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
+  },
+  {
+    slug: 'guwahati-to-sivasagar',
+    originCity: 'Guwahati',
+    originState: 'Assam',
+    destinationCity: 'Sivasagar',
+    destinationState: 'Assam',
+    distanceKm: 362,
+    transitHours: '7.5–9 hrs',
+    highway: 'NH-27 & NH-37 (Upper Assam Oil & Tea Belt)',
+    startingFareInr: 12600,
+    popularCargo: 'Oilfield equipment, tea factory machinery, TMT steel rods, hardware & FMCG',
+    recommendedVehicles: ['Eicher Pro 14ft', 'Eicher Pro 17ft', 'BharatBenz 20ft']
+  },
+  {
+    slug: 'guwahati-to-golaghat',
+    originCity: 'Guwahati',
+    originState: 'Assam',
+    destinationCity: 'Golaghat',
+    destinationState: 'Assam',
+    distanceKm: 292,
+    transitHours: '6–7.5 hrs',
+    highway: 'NH-27 & NH-715 (Kaziranga–Numaligarh Corridor)',
+    startingFareInr: 10200,
+    popularCargo: 'Refinery hardware, tea estate inputs, retail cartons & construction materials',
+    recommendedVehicles: ['Tata 407 LCV', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
+  },
+  {
+    slug: 'guwahati-to-diphu',
+    originCity: 'Guwahati',
+    originState: 'Assam',
+    destinationCity: 'Diphu',
+    destinationState: 'Assam',
+    distanceKm: 265,
+    transitHours: '6–7.5 hrs',
+    highway: 'NH-27 & NH-329 (Karbi Anglong Corridor)',
+    startingFareInr: 9800,
+    popularCargo: 'Ginger & turmeric agro loads, bamboo goods, cement & wholesale groceries',
+    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 14ft']
+  },
+  {
+    slug: 'guwahati-to-goalpara',
+    originCity: 'Guwahati',
+    originState: 'Assam',
+    destinationCity: 'Goalpara',
+    destinationState: 'Assam',
+    distanceKm: 136,
+    transitHours: '3–4 hrs',
+    highway: 'NH-17 (South Bank Lower Assam Highway)',
+    startingFareInr: 4900,
+    popularCargo: 'Banana & agro produce, timber, retail FMCG, cement & roofing iron sheets',
+    recommendedVehicles: ['Tata Ace', 'Bolero Maxi Truck', 'Eicher Pro 14ft']
+  },
+  {
+    slug: 'guwahati-to-dhubri',
+    originCity: 'Guwahati',
+    originState: 'Assam',
+    destinationCity: 'Dhubri',
+    destinationState: 'Assam',
+    distanceKm: 245,
+    transitHours: '5.5–7 hrs',
+    highway: 'NH-17 (Western Assam River Port Route)',
+    startingFareInr: 8900,
+    popularCargo: 'Jute bales, grains, wholesale trade cargo, construction steel & textiles',
+    recommendedVehicles: ['Tata 407 LCV', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
+  },
+  {
+    slug: 'guwahati-to-karimganj',
+    originCity: 'Guwahati',
+    originState: 'Assam',
+    destinationCity: 'Karimganj',
+    destinationState: 'Assam',
+    distanceKm: 332,
+    transitHours: '8.5–10.5 hrs',
+    highway: 'NH-6 & NH-37 (Barak Valley Border Corridor)',
+    startingFareInr: 13600,
+    popularCargo: 'Border trade goods, FMCG stock, wholesale grains, cement & hardware supplies',
+    recommendedVehicles: ['Bolero Maxi Truck', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
+  },
+  {
+    slug: 'guwahati-to-hailakandi',
+    originCity: 'Guwahati',
+    originState: 'Assam',
+    destinationCity: 'Hailakandi',
+    destinationState: 'Assam',
+    distanceKm: 344,
+    transitHours: '9–11 hrs',
+    highway: 'NH-6 & NH-154 (Barak Valley Southern Route)',
+    startingFareInr: 14200,
+    popularCargo: 'Wholesale groceries, tea estate goods, bamboo & plywood, hardware & cement',
+    recommendedVehicles: ['Bolero Maxi Truck', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
+  },
+  {
+    slug: 'silchar-to-agartala',
+    originCity: 'Silchar',
+    originState: 'Assam',
+    destinationCity: 'Agartala',
+    destinationState: 'Tripura',
+    distanceKm: 268,
+    transitHours: '7–9 hrs',
+    highway: 'NH-37 & NH-8 (Barak–Tripura Trunk Route)',
+    startingFareInr: 11400,
+    popularCargo: 'Rubber sheets, packaged foods, medicines, hardware & consumer goods',
+    recommendedVehicles: ['Tata 407 LCV', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
+  },
+  {
+    slug: 'silchar-to-aizawl',
+    originCity: 'Silchar',
+    originState: 'Assam',
+    destinationCity: 'Aizawl',
+    destinationState: 'Mizoram',
+    distanceKm: 172,
+    transitHours: '5.5–7 hrs',
+    highway: 'NH-306 (Silchar–Vairengte–Aizawl Highway)',
+    startingFareInr: 8600,
+    popularCargo: 'Essential groceries, construction materials, hardware & retail distributor stock',
+    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 14ft']
+  },
+  {
+    slug: 'silchar-to-imphal',
+    originCity: 'Silchar',
+    originState: 'Assam',
+    destinationCity: 'Imphal',
+    destinationState: 'Manipur',
+    distanceKm: 258,
+    transitHours: '8–10 hrs',
+    highway: 'NH-37 (Jiribam–Imphal Lifeline Highway)',
+    startingFareInr: 12900,
+    popularCargo: 'Bulk grains, cement, TMT steel, industrial spares & wholesale FMCG',
+    recommendedVehicles: ['Eicher Pro 14ft', 'Eicher Pro 17ft', 'BharatBenz 20ft']
+  },
+  {
+    slug: 'jorhat-to-dibrugarh',
+    originCity: 'Jorhat',
+    originState: 'Assam',
+    destinationCity: 'Dibrugarh',
+    destinationState: 'Assam',
+    distanceKm: 138,
+    transitHours: '3–4 hrs',
+    highway: 'NH-37 (Upper Assam Tea Corridor)',
+    startingFareInr: 5200,
+    popularCargo: 'Tea chests, oil & gas supplies, plywood, hardware & inter-district FMCG',
+    recommendedVehicles: ['Tata Ace', 'Bolero Maxi Truck', 'Eicher Pro 14ft']
+  },
+  {
+    slug: 'dimapur-to-imphal',
+    originCity: 'Dimapur',
+    originState: 'Nagaland',
+    destinationCity: 'Imphal',
+    destinationState: 'Manipur',
+    distanceKm: 208,
+    transitHours: '6.5–8.5 hrs',
+    highway: 'NH-29 & NH-2 (Kohima–Mao–Imphal Corridor)',
+    startingFareInr: 10800,
+    popularCargo: 'Railhead transshipment cargo, rice & pulses, steel, medicines & FMCG stock',
+    recommendedVehicles: ['Eicher Pro 14ft', 'Eicher Pro 17ft', 'BharatBenz 20ft']
   }
 ];
+
+export const FREIGHT_CALCULATOR_CITIES: CalculatorCityOption[] = [
+  { city: 'Guwahati', state: 'Assam', lat: 26.1445, lng: 91.7362 },
+  { city: 'Dibrugarh', state: 'Assam', lat: 27.4728, lng: 94.912 },
+  { city: 'Jorhat', state: 'Assam', lat: 26.7509, lng: 94.2037 },
+  { city: 'Silchar', state: 'Assam', lat: 24.8333, lng: 92.7789, isHillOrBorder: true },
+  { city: 'Shillong', state: 'Meghalaya', lat: 25.5788, lng: 91.8933, isHillOrBorder: true },
+  { city: 'Dimapur', state: 'Nagaland', lat: 25.9063, lng: 93.7276, isHillOrBorder: true },
+  { city: 'Tezpur', state: 'Assam', lat: 26.6528, lng: 92.7926 },
+  { city: 'Tinsukia', state: 'Assam', lat: 27.4922, lng: 95.3537 },
+  { city: 'Agartala', state: 'Tripura', lat: 23.8315, lng: 91.2868, isHillOrBorder: true },
+  { city: 'Imphal', state: 'Manipur', lat: 24.817, lng: 93.9368, isHillOrBorder: true },
+  { city: 'Itanagar', state: 'Arunachal Pradesh', lat: 27.0844, lng: 93.6053, isHillOrBorder: true },
+  { city: 'Aizawl', state: 'Mizoram', lat: 23.7271, lng: 92.7176, isHillOrBorder: true },
+  { city: 'Kohima', state: 'Nagaland', lat: 25.6751, lng: 94.1086, isHillOrBorder: true },
+  { city: 'Nagaon', state: 'Assam', lat: 26.348, lng: 92.6838 },
+  { city: 'Bongaigaon', state: 'Assam', lat: 26.4767, lng: 90.5581 },
+  { city: 'Barpeta', state: 'Assam', lat: 26.3216, lng: 91.0041 },
+  { city: 'North Lakhimpur', state: 'Assam', lat: 27.236, lng: 94.1038 },
+  { city: 'Sivasagar', state: 'Assam', lat: 26.9826, lng: 94.6425 },
+  { city: 'Golaghat', state: 'Assam', lat: 26.5239, lng: 93.9623 },
+  { city: 'Diphu', state: 'Assam', lat: 25.845, lng: 93.4316, isHillOrBorder: true },
+  { city: 'Goalpara', state: 'Assam', lat: 26.1641, lng: 90.6252 },
+  { city: 'Dhubri', state: 'Assam', lat: 26.0187, lng: 89.9856 },
+  { city: 'Karimganj', state: 'Assam', lat: 24.8691, lng: 92.3554, isHillOrBorder: true },
+  { city: 'Hailakandi', state: 'Assam', lat: 24.6828, lng: 92.5646, isHillOrBorder: true },
+  { city: 'Siliguri', state: 'West Bengal', lat: 26.7271, lng: 88.3953 },
+  { city: 'Kolkata', state: 'West Bengal', lat: 22.5726, lng: 88.3639 }
+];
+
+const HILL_OR_BORDER_CITIES = new Set([
+  'Shillong',
+  'Silchar',
+  'Agartala',
+  'Dimapur',
+  'Imphal',
+  'Aizawl',
+  'Kohima',
+  'Itanagar',
+  'Diphu',
+  'Karimganj',
+  'Hailakandi'
+]);
 
 function roundToNearestHundred(value: number): number {
   return Math.max(500, Math.round(value / 100) * 100);
@@ -326,10 +640,7 @@ function roundToNearestHundred(value: number): number {
  */
 export function buildCorridorVehicleFares(corridor: SeoCorridor): CorridorVehicleFareRow[] {
   const isHillOrBorderRoute =
-    corridor.destinationCity === 'Shillong' ||
-    corridor.destinationCity === 'Silchar' ||
-    corridor.destinationCity === 'Agartala' ||
-    corridor.destinationCity === 'Dimapur';
+    HILL_OR_BORDER_CITIES.has(corridor.destinationCity) || HILL_OR_BORDER_CITIES.has(corridor.originCity);
   const isShortRoute = corridor.distanceKm <= 200;
   const isLongTrunkRoute = corridor.distanceKm >= 450;
 
@@ -400,3 +711,223 @@ export function buildCorridorFaqs(corridor: SeoCorridor): CorridorFaqItem[] {
     }
   ];
 }
+
+export interface FreightCalculationResult {
+  originCity: string;
+  originState: string;
+  destinationCity: string;
+  destinationState: string;
+  distanceKm: number;
+  transitHours: string;
+  highwayLabel: string;
+  matchedCorridorSlug: string | null;
+  weightKg: number;
+  recommendedVehicle: SeoVehicleCategory;
+  utilizationPct: number;
+  minFareInr: number;
+  maxFareInr: number;
+  isMultiTruckNeeded: boolean;
+  trucksRequiredCount: number;
+  comparisonRows: CorridorVehicleFareRow[];
+}
+
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+const CALCULATOR_LINEUP_IDS = [
+  'tata_ace',
+  'bolero_pickup',
+  'eicher_14ft',
+  'eicher_17ft',
+  'truck_20ft',
+  'container_32ft'
+];
+
+export function calculateFreightEstimate(
+  originCityName: string,
+  destinationCityName: string,
+  rawWeightKg: number,
+  bodyType: 'open' | 'closed' | 'reefer' = 'open'
+): FreightCalculationResult {
+  const originOpt =
+    FREIGHT_CALCULATOR_CITIES.find((c) => c.city.toLowerCase() === originCityName.toLowerCase()) ||
+    FREIGHT_CALCULATOR_CITIES[0];
+  const destOpt =
+    FREIGHT_CALCULATOR_CITIES.find((c) => c.city.toLowerCase() === destinationCityName.toLowerCase()) ||
+    FREIGHT_CALCULATOR_CITIES[1];
+
+  const weightKg = Math.max(50, Math.round(Number.isFinite(rawWeightKg) ? rawWeightKg : 1000));
+
+  // Look for exact or reverse corridor match in SEO_CORRIDORS
+  const exactCorridor = SEO_CORRIDORS.find(
+    (c) =>
+      c.originCity.toLowerCase() === originOpt.city.toLowerCase() &&
+      c.destinationCity.toLowerCase() === destOpt.city.toLowerCase()
+  );
+  const reverseCorridor = !exactCorridor
+    ? SEO_CORRIDORS.find(
+        (c) =>
+          c.originCity.toLowerCase() === destOpt.city.toLowerCase() &&
+          c.destinationCity.toLowerCase() === originOpt.city.toLowerCase()
+      )
+    : undefined;
+
+  const isSameCity = originOpt.city.toLowerCase() === destOpt.city.toLowerCase();
+  const isHillOrBorder = Boolean(originOpt.isHillOrBorder || destOpt.isHillOrBorder);
+
+  let distanceKm: number;
+  let transitHours: string;
+  let highwayLabel: string;
+
+  if (exactCorridor) {
+    distanceKm = exactCorridor.distanceKm;
+    transitHours = exactCorridor.transitHours;
+    highwayLabel = exactCorridor.highway;
+  } else if (reverseCorridor) {
+    distanceKm = reverseCorridor.distanceKm;
+    transitHours = reverseCorridor.transitHours;
+    highwayLabel = reverseCorridor.highway;
+  } else if (isSameCity) {
+    distanceKm = 25;
+    transitHours = '1–2 hrs';
+    highwayLabel = `${originOpt.city} Intra-City Commercial Ring`;
+  } else {
+    const straightKm = haversineKm(originOpt.lat, originOpt.lng, destOpt.lat, destOpt.lng);
+    const roadWinding = isHillOrBorder ? 1.48 : 1.32;
+    distanceKm = Math.max(40, Math.round(straightKm * roadWinding));
+    const avgSpeed = isHillOrBorder ? 32 : 42;
+    const minHrs = Math.max(1.5, Math.round((distanceKm / (avgSpeed + 5)) * 2) / 2);
+    const maxHrs = Math.max(minHrs + 1, Math.round((distanceKm / Math.max(22, avgSpeed - 5)) * 2) / 2);
+    transitHours = `${minHrs}–${maxHrs} hrs`;
+    highwayLabel =
+      originOpt.state === destOpt.state
+        ? `${originOpt.state} Commercial State & National Highway`
+        : `${originOpt.state}–${destOpt.state} Interstate National Highway`;
+  }
+
+  // Pick recommended truck from exact lineup (or reefer if cold chain selected)
+  const lineupVehicles = CALCULATOR_LINEUP_IDS.map((id) =>
+    SEO_VEHICLE_CATEGORIES.find((v) => v.id === id)
+  ).filter((v): v is SeoVehicleCategory => Boolean(v));
+
+  let recommendedVehicle: SeoVehicleCategory;
+  if (bodyType === 'reefer') {
+    recommendedVehicle =
+      SEO_VEHICLE_CATEGORIES.find((v) => v.id === 'reefer_cold_chain') || lineupVehicles[3];
+  } else {
+    recommendedVehicle =
+      lineupVehicles.find((v) => v.capacityKg >= weightKg) || lineupVehicles[lineupVehicles.length - 1];
+  }
+
+  const trucksRequiredCount = Math.max(1, Math.ceil(weightKg / recommendedVehicle.capacityKg));
+  const isMultiTruckNeeded = trucksRequiredCount > 1;
+  const utilizationPct = Math.min(
+    100,
+    Math.round((weightKg / (recommendedVehicle.capacityKg * trucksRequiredCount)) * 100)
+  );
+
+  const terrainFactor = isHillOrBorder ? 1.08 : 0.94;
+  const longHaulEfficiency = distanceKm >= 800 ? 0.84 : distanceKm >= 400 ? 0.9 : 1.0;
+  const closedContainerMultiplier = bodyType === 'closed' ? 1.06 : 1.0;
+
+  const computeFare = (vehicle: SeoVehicleCategory) => {
+    const rawEstimate = Math.max(
+      vehicle.minBasePrice,
+      distanceKm * vehicle.basePricePerKm * terrainFactor * longHaulEfficiency * closedContainerMultiplier
+    );
+    return {
+      minFareInr: roundToNearestHundred(rawEstimate * 0.93),
+      maxFareInr: roundToNearestHundred(rawEstimate * 1.12)
+    };
+  };
+
+  const primaryFare = computeFare(recommendedVehicle);
+  const comparisonSource =
+    bodyType === 'reefer' ? [...lineupVehicles, recommendedVehicle] : lineupVehicles;
+
+  const comparisonRows: CorridorVehicleFareRow[] = comparisonSource.map((v) => {
+    const fare = computeFare(v);
+    return {
+      vehicleId: v.id,
+      vehicleName: v.name,
+      capacityLabel: `${v.capacityTonnes} MT (${v.capacityKg.toLocaleString('en-IN')} kg)`,
+      dimensions: v.dimensions,
+      minFareInr: fare.minFareInr,
+      maxFareInr: fare.maxFareInr,
+      isRecommended: v.id === recommendedVehicle.id
+    };
+  });
+
+  return {
+    originCity: originOpt.city,
+    originState: originOpt.state,
+    destinationCity: destOpt.city,
+    destinationState: destOpt.state,
+    distanceKm,
+    transitHours,
+    highwayLabel,
+    matchedCorridorSlug: exactCorridor?.slug || reverseCorridor?.slug || null,
+    weightKg,
+    recommendedVehicle,
+    utilizationPct,
+    minFareInr: primaryFare.minFareInr * trucksRequiredCount,
+    maxFareInr: primaryFare.maxFareInr * trucksRequiredCount,
+    isMultiTruckNeeded,
+    trucksRequiredCount,
+    comparisonRows
+  };
+}
+
+export const BILTY_MAKER_FAQS: CorridorFaqItem[] = [
+  {
+    question: 'Is the Zuggi Online Bilty / LR Maker completely free to use without login?',
+    answer:
+      'Yes. Any transporter, fleet owner, broker, or shipper can generate unlimited Lorry Receipts (LR / Bilty) and print or save them as clean PDF documents immediately without creating an account or paying any subscription fee.'
+  },
+  {
+    question: 'What mandatory fields are included in an Indian GST-compliant Lorry Receipt (Bilty)?',
+    answer:
+      'The Zuggi Bilty Maker includes Transporter Name, LR Number, Dispatch Date, Commercial Vehicle Number, Origin & Destination Cities, Consignor & Consignee Name and GSTIN, Material Description, Weight, Freight Amount, Payment Basis (To Pay / Paid / TBB), and signature blocks.'
+  },
+  {
+    question: 'How do I save the generated Bilty as a PDF on mobile or desktop?',
+    answer:
+      'Fill in your consignment fields, review the live document preview, and click "Print / Save PDF Bilty". In the print dialog, choose "Save as PDF" (or select your office printer) to export a clean, single-page A4 Lorry Receipt with no website buttons or clutter.'
+  },
+  {
+    question: 'Can I also book a verified truck for this consignment directly on Zuggi?',
+    answer:
+      'Yes. Click the booking banner below the Bilty Maker to post your load on Zuggi with 0% hidden charges, live GPS tracking, OTP Proof of Delivery (POD), and direct driver payment on POD.'
+  }
+];
+
+export const FREIGHT_CALCULATOR_FAQS: CorridorFaqItem[] = [
+  {
+    question: 'How accurate are the truck freight rates in the Zuggi Freight Calculator?',
+    answer:
+      'Rates are calculated using real Assam and Northeast India highway distances, terrain factors for hill and border corridors (such as Shillong, Silchar, Imphal, Aizawl, Agartala, and Kohima), and current per-km commercial vehicle benchmarks across Tata Ace, Bolero Pickup, Eicher 14ft/17ft, 20ft trucks, and 32ft containers.'
+  },
+  {
+    question: 'How do I choose the right commercial truck size for my cargo weight?',
+    answer:
+      'Enter your load weight in kilograms or metric tons. Loads up to 850 kg fit a Tata Ace, up to 1.3 tons fit a Bolero Pickup, up to 4 tons fit an Eicher 14ft, up to 6.5 tons fit an Eicher 17ft, up to 10 tons fit a 20ft Heavy Truck, and up to 15 tons fit a 32ft Container.'
+  },
+  {
+    question: 'Why do hill routes in Northeast India cost slightly more per km than Assam plain highways?',
+    answer:
+      'Hill and interstate corridors like Guwahati–Shillong, Silchar–Aizawl, Silchar–Imphal, and Dimapur–Imphal involve steep gradients, slower average speeds, higher diesel consumption, and interstate permits, which are factored into the calculator’s indicative range.'
+  },
+  {
+    question: 'Are there any brokerage or hidden charges when I book the recommended truck on Zuggi?',
+    answer:
+      'No. Zuggi connects shippers directly with verified truck owners and fleet partners with 0% hidden charges, live GPS tracking, digital LR/GST invoices, and direct driver payment upon OTP-verified POD.'
+  }
+];

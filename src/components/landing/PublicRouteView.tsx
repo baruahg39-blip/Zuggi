@@ -633,7 +633,7 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
               onClick={() => navigateSpa('/corridors')}
               className="inline-flex items-center gap-1.5 text-xs font-bold text-[#77717A] hover:text-[#171318] cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> All 12 Freight Corridors
+              <ArrowLeft className="w-3.5 h-3.5" /> All {corridors.length} Freight Corridors
             </button>
           </div>
 
@@ -780,7 +780,7 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
                   }}
                   className="text-xs font-extrabold text-[#E83E83] hover:underline"
                 >
-                  View All 12 Routes →
+                  View All {corridors.length} Routes →
                 </a>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -823,7 +823,7 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
           </button>
           <h1 className="text-2xl sm:text-4xl font-black text-[#171318]">Assam, Northeast &amp; Pan-India Freight Corridors</h1>
           <p className="text-sm text-[#77717A] max-w-2xl">
-            Daily Parivahan-verified trucks with GPS tracking and transparent rates across 12+ primary commercial routes.
+            Daily Parivahan-verified trucks with GPS tracking and transparent rates across {corridors.length} primary Assam, Northeast India &amp; East India routes.
           </p>
         </div>
 
@@ -930,7 +930,7 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
               }}
               className="text-xs font-extrabold text-[#E83E83] hover:underline"
             >
-              All 12 Corridors →
+              All {corridors.length} Corridors →
             </a>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

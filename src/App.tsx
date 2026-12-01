@@ -35,6 +35,8 @@ import { PublicRouteView } from './components/landing/PublicRouteView';
 import { LegalPagesView } from './components/landing/LegalPagesView';
 import { SeoLandingPageView } from './components/landing/SeoLandingPageView';
 import { NotFoundView } from './components/landing/NotFoundView';
+import { FreeBiltyMakerPage } from './components/tools/FreeBiltyMakerPage';
+import { FreightCalculatorPage } from './components/tools/FreightCalculatorPage';
 import { isSeoLandingRoute } from './data/seoLandingPages';
 import { MobileAppInstallModal } from './components/mobile/MobileAppInstallModal';
 import { MobileBottomNav } from './components/mobile/MobileBottomNav';
@@ -82,6 +84,11 @@ function isLegalRoute(pathname: string): boolean {
   return clean === '/privacy' || clean === '/terms' || clean === '/refund-policy' || clean === '/delete-account';
 }
 
+function isFreeToolRoute(pathname: string): boolean {
+  const clean = (pathname || '/').replace(/\/+$/, '').toLowerCase();
+  return clean === '/tools/free-bilty-maker' || clean === '/tools/freight-calculator';
+}
+
 function isKnownSignedOutRoute(pathname: string): boolean {
   const clean = (pathname || '/').replace(/\/+$/, '') || '/';
   return (
@@ -93,6 +100,7 @@ function isKnownSignedOutRoute(pathname: string): boolean {
     isCreatorRoute(clean) ||
     isAdminRoute(clean) ||
     isLegalRoute(clean) ||
+    isFreeToolRoute(clean) ||
     isPublicCatalogRoute(clean) ||
     isSeoLandingRoute(clean)
   );
@@ -250,9 +258,10 @@ export default function App() {
       manifestLink.setAttribute('href', portalMode === 'partner' ? '/manifest-partner.json' : '/manifest.json');
     }
 
-    // Dynamic catalog, SEO landing, 404, and legal routes manage their own route-specific title, meta & JSON-LD
+    // Dynamic catalog, SEO landing, free tools, 404, and legal routes manage their own route-specific title, meta & JSON-LD
     if (
       isLegalRoute(currentPath) ||
+      isFreeToolRoute(currentPath) ||
       (!currentUser &&
         (isPublicCatalogRoute(currentPath) ||
           isSeoLandingRoute(currentPath) ||
@@ -394,9 +403,13 @@ export default function App() {
             : 'flex-1 p-2.5 sm:p-5 lg:p-8 pb-24 md:pb-8 max-w-7xl mx-auto w-full'
         }
       >
-        {/* Legal Policy Pages (/privacy, /terms, /refund-policy) accessible whether signed out or signed in */}
+        {/* Legal Policy Pages & No-Login Free Logistics Tools accessible whether signed out or signed in */}
         {isLegalRoute(currentPath) ? (
           <LegalPagesView pathname={currentPath} isSignedIn={Boolean(currentUser)} />
+        ) : (currentPath || '/').replace(/\/+$/, '').toLowerCase() === '/tools/free-bilty-maker' ? (
+          <FreeBiltyMakerPage onOpenAuth={handleOpenAuthModal} />
+        ) : (currentPath || '/').replace(/\/+$/, '').toLowerCase() === '/tools/freight-calculator' ? (
+          <FreightCalculatorPage onOpenAuth={handleOpenAuthModal} />
         ) : !currentUser ? (
           isAdminRoute(currentPath) ? (
             <div className="min-h-[60vh] flex flex-col items-center justify-center text-center p-6 sm:p-10 space-y-4 bg-white rounded-3xl border border-slate-200 shadow-sm max-w-lg mx-auto my-10">

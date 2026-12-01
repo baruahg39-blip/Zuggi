@@ -11,7 +11,8 @@ import {
   LogOut, 
   User as UserIcon,
   X,
-  Download
+  Download,
+  ChevronDown
 } from 'lucide-react';
 import { User, UserRole, AppNotification } from '../../types';
 import { logisticsStore } from '../../services/store';
@@ -45,6 +46,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [activeTicketsCount, setActiveTicketsCount] = useState(0);
   const [showNotifModal, setShowNotifModal] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
 
   useEffect(() => {
     if (!currentUser) {
@@ -75,7 +77,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-[#171318] text-white border-b border-gray-800 shadow-lg">
+      <header className="no-print print:hidden sticky top-0 z-40 bg-[#171318] text-white border-b border-gray-800 shadow-lg">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
           {/* Zone 1: Brand Logo & Name */}
           {!currentUser && portalMode === 'web' ? (
@@ -130,16 +132,6 @@ export const Header: React.FC<HeaderProps> = ({
               className="hidden md:flex items-center gap-6 text-sm font-medium text-gray-300"
             >
               <a
-                href="/freight"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigateSpa('/freight');
-                }}
-                className="hover:text-white transition-colors whitespace-nowrap shrink-0 py-1 hover:underline underline-offset-4 decoration-[#E83E83]"
-              >
-                Live Freight
-              </a>
-              <a
                 href="/corridors"
                 onClick={(e) => {
                   e.preventDefault();
@@ -169,6 +161,56 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 Truck Loads
               </a>
+
+              {/* Free Logistics Tools Dropdown */}
+              <div
+                className="relative"
+                onMouseEnter={() => setToolsMenuOpen(true)}
+                onMouseLeave={() => setToolsMenuOpen(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => setToolsMenuOpen((v) => !v)}
+                  aria-expanded={toolsMenuOpen}
+                  className="inline-flex items-center gap-1 hover:text-white transition-colors whitespace-nowrap shrink-0 py-1 cursor-pointer"
+                >
+                  <span>Free Tools</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${toolsMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+                <div
+                  className={`absolute left-0 top-full pt-2 w-64 z-50 transition-opacity ${
+                    toolsMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+                  }`}
+                >
+                  <div className="bg-[#1f1a21] border border-gray-700 rounded-xl shadow-xl p-2 space-y-1">
+                    <a
+                      href="/tools/free-bilty-maker"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setToolsMenuOpen(false);
+                        navigateSpa('/tools/free-bilty-maker');
+                      }}
+                      className="block px-3 py-2.5 rounded-lg hover:bg-white/10 transition-colors"
+                    >
+                      <span className="block text-xs font-bold text-white">Online Bilty / LR Maker (PDF)</span>
+                      <span className="block text-[11px] text-gray-400 mt-0.5">Instant GST Lorry Receipt generator</span>
+                    </a>
+                    <a
+                      href="/tools/freight-calculator"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setToolsMenuOpen(false);
+                        navigateSpa('/tools/freight-calculator');
+                      }}
+                      className="block px-3 py-2.5 rounded-lg hover:bg-white/10 transition-colors"
+                    >
+                      <span className="block text-xs font-bold text-white">Truck Freight Rate Calculator</span>
+                      <span className="block text-[11px] text-gray-400 mt-0.5">Best truck size &amp; instant route fare</span>
+                    </a>
+                  </div>
+                </div>
+              </div>
+
               <a
                 href="/contact"
                 onClick={(e) => {

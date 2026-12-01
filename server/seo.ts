@@ -9,6 +9,9 @@
 
 import {
   SEO_LANDING_PAGES,
+  REGIONAL_SEO_LANDING_PAGES,
+  INDUSTRY_SEO_LANDING_PAGES,
+  SUPPLY_SEO_LANDING_PAGES,
   SEO_LANDING_PAGE_BY_SLUG,
   findSeoLandingPage,
   getFactualVehiclesByIds,
@@ -19,6 +22,7 @@ import {
   SEO_CORRIDORS,
   BILTY_MAKER_FAQS,
   FREIGHT_CALCULATOR_FAQS,
+  GST_INVOICE_FAQS,
   buildCorridorVehicleFares,
   buildCorridorFaqs,
   type SeoVehicleCategory,
@@ -422,11 +426,23 @@ export function buildSitemapEntries(
     });
   }
 
-  // 4. Free Logistics Tools (2 high-intent utility pages)
+  // 4. Free Logistics Tools (3 high-intent utility pages)
   push({ loc: `${cleanBase}/tools/free-bilty-maker`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
   push({ loc: `${cleanBase}/tools/freight-calculator`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
+  push({ loc: `${cleanBase}/tools/gst-freight-invoice`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
 
-  // 5. Core Commercial & Regional SEO Landing Pages
+  // 5. B2B Industry Logistics Landing Pages (5 vertical pages)
+  for (const industryPage of INDUSTRY_SEO_LANDING_PAGES) {
+    push({
+      loc: `${cleanBase}${industryPage.slug}`,
+      lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding,
+      changefreq: 'weekly',
+      priority: '0.9'
+    });
+  }
+
+  // 6. Core Commercial, Regional & Supply-Side SEO Landing Pages
+  push({ loc: `${cleanBase}/attach-truck-guwahati`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
   push({ loc: `${cleanBase}/online-freight-booking`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
   push({ loc: `${cleanBase}/partner`, lastmod: EVERGREEN_LASTMOD.partner, changefreq: 'weekly', priority: '0.85' });
   push({ loc: `${cleanBase}/truck-booking-guwahati`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
@@ -435,7 +451,7 @@ export function buildSitemapEntries(
   push({ loc: `${cleanBase}/logistics-companies-assam`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
   push({ loc: `${cleanBase}/northeast-india-transport`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
 
-  // 6. Company Pages
+  // 7. Company Pages
   push({ loc: `${cleanBase}/about`, lastmod: EVERGREEN_LASTMOD.company, changefreq: 'monthly', priority: '0.75' });
   push({ loc: `${cleanBase}/contact`, lastmod: EVERGREEN_LASTMOD.company, changefreq: 'monthly', priority: '0.7' });
 
@@ -924,8 +940,15 @@ function renderSeoLandingPrerenderHtml(baseUrl: string, page: SeoLandingPageConf
     </section>`
     : '';
 
+  const primaryHref =
+    page.audience === 'transporter'
+      ? '/partner'
+      : page.category === 'industry'
+        ? '/online-freight-booking'
+        : '/freight';
+
   const ctaHtml = `<p style="margin:0 0 24px;display:flex;flex-wrap:wrap;gap:14px;">
-    <a href="${cleanBase}${page.audience === 'transporter' ? '/partner' : '/freight'}" style="background:#E83E83;color:#ffffff;padding:10px 18px;border-radius:10px;font-weight:700;text-decoration:none;">${escapeHtml(page.primaryCtaLabel)}</a>
+    <a href="${cleanBase}${primaryHref}" style="background:#E83E83;color:#ffffff;padding:10px 18px;border-radius:10px;font-weight:700;text-decoration:none;">${escapeHtml(page.primaryCtaLabel)}</a>
     <a href="${cleanBase}${page.secondaryCtaPath}" style="background:#171318;color:#ffffff;padding:10px 18px;border-radius:10px;font-weight:700;text-decoration:none;">${escapeHtml(page.secondaryCtaLabel)}</a>
   </p>`;
 
@@ -963,7 +986,12 @@ function renderNotFoundPrerenderHtml(baseUrl: string, pathname: string): string 
 
 function renderPrerenderShell(title: string, subtitle: string, bodyHtml: string, baseUrl: string): string {
   const cleanBase = baseUrl.replace(/\/$/, '');
-  const footerGuideLinks = SEO_LANDING_PAGES.map(
+  const footerGuideLinks = [...REGIONAL_SEO_LANDING_PAGES, ...SUPPLY_SEO_LANDING_PAGES]
+    .map(
+      (p) => `<a href="${cleanBase}${p.slug}" style="color:#f4a7c5;text-decoration:none;">${escapeHtml(p.shortLabel)}</a>`
+    )
+    .join(' · ');
+  const footerIndustryLinks = INDUSTRY_SEO_LANDING_PAGES.map(
     (p) => `<a href="${cleanBase}${p.slug}" style="color:#f4a7c5;text-decoration:none;">${escapeHtml(p.shortLabel)}</a>`
   ).join(' · ');
 
@@ -977,6 +1005,7 @@ function renderPrerenderShell(title: string, subtitle: string, bodyHtml: string,
           <a href="${cleanBase}/truck-loads" style="color:#d6cfd8;text-decoration:none;">Truck Loads</a>
           <a href="${cleanBase}/tools/free-bilty-maker" style="color:#f4a7c5;text-decoration:none;">Free Bilty Maker</a>
           <a href="${cleanBase}/tools/freight-calculator" style="color:#f4a7c5;text-decoration:none;">Freight Calculator</a>
+          <a href="${cleanBase}/tools/gst-freight-invoice" style="color:#f4a7c5;text-decoration:none;">GST Invoice Maker</a>
           <a href="${cleanBase}/contact" style="color:#d6cfd8;text-decoration:none;">Contact</a>
         </nav>
       </div>
@@ -989,8 +1018,9 @@ function renderPrerenderShell(title: string, subtitle: string, bodyHtml: string,
     <footer style="background:#171318;color:#c5bcc9;padding:28px 24px;font-size:13px;">
       <div style="max-width:1120px;margin:0 auto;line-height:1.8;">
         <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Zuggi Commercial Goods Transportation</strong> — Guwahati, Assam, India</p>
-        <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Free Logistics Tools:</strong> <a href="${cleanBase}/tools/free-bilty-maker" style="color:#f4a7c5;text-decoration:none;">Online Bilty / LR Maker (PDF)</a> · <a href="${cleanBase}/tools/freight-calculator" style="color:#f4a7c5;text-decoration:none;">Truck Freight Rate Calculator</a></p>
-        <p style="margin:0 0 8px;">${footerGuideLinks}</p>
+        <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Free Logistics Tools:</strong> <a href="${cleanBase}/tools/free-bilty-maker" style="color:#f4a7c5;text-decoration:none;">Online Bilty / LR Maker (PDF)</a> · <a href="${cleanBase}/tools/freight-calculator" style="color:#f4a7c5;text-decoration:none;">Truck Freight Rate Calculator</a> · <a href="${cleanBase}/tools/gst-freight-invoice" style="color:#f4a7c5;text-decoration:none;">GST Freight Invoice Generator</a></p>
+        <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Industries We Serve:</strong> ${footerIndustryLinks}</p>
+        <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Freight &amp; Fleet Guides:</strong> ${footerGuideLinks}</p>
         <p style="margin:0;"><a href="${cleanBase}/privacy" style="color:#d6cfd8;text-decoration:none;">Privacy Policy</a> · <a href="${cleanBase}/terms" style="color:#d6cfd8;text-decoration:none;">Terms &amp; Conditions</a> · <a href="${cleanBase}/refund-policy" style="color:#d6cfd8;text-decoration:none;">Refund Policy</a></p>
       </div>
     </footer>
@@ -1161,7 +1191,84 @@ export function resolveRouteSeo(
     };
   }
 
-  // 0. Dedicated Regional & Commercial Freight SEO Landing Pages (7 primary organic routes)
+  if (pathname === '/tools/gst-freight-invoice') {
+    const canonicalUrl = `${cleanBase}/tools/gst-freight-invoice`;
+    const title = 'Free GST Freight Invoice Generator for Transporters – RCM & FCM PDF | Zuggi';
+    const description =
+      'Generate & download clean PDF GST Freight Invoices / Transport Bills online for free with no login. Supports GTA RCM (5%), FCM (5% & 12% CGST/SGST/IGST), SAC 996511, LR & Vehicle No.';
+
+    const faqsHtml = GST_INVOICE_FAQS.map(
+      (faq) => `<div style="border-bottom:1px solid #f1f5f9;padding:12px 0;">
+        <dt style="font-weight:700;color:#171318;margin-bottom:6px;">${escapeHtml(faq.question)}</dt>
+        <dd style="margin:0;font-size:14px;line-height:1.65;color:#4b5563;">${escapeHtml(faq.answer)}</dd>
+      </div>`
+    ).join('\n');
+
+    const bodyHtml = `<section style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:24px;">
+      <h2 style="font-size:20px;font-weight:800;margin:0 0 10px;color:#171318;">Instant GST Freight Invoice &amp; GTA Transport Bill Generator (RCM &amp; FCM)</h2>
+      <p style="margin:0 0 12px;color:#4b5563;line-height:1.65;">Create GST-compliant Goods Transport Agency (GTA) freight invoices online in seconds without login. Toggle between Reverse Charge Mechanism (RCM 5%) and Forward Charge Mechanism (FCM 5% or 12% with CGST+SGST / IGST), auto-fill SAC Code 996511, Consignor/Consignee GSTIN, LR Number, Vehicle Number, and print or save a clean A4 PDF Tax Invoice.</p>
+      <p style="margin:0;"><strong style="color:#171318;">Need a verified truck or daily commercial loads?</strong> Book on Zuggi with 0% hidden charges &amp; direct driver payment on POD — <a href="${cleanBase}/online-freight-booking" style="color:#E83E83;font-weight:700;">Book a Verified Truck →</a></p>
+    </section>
+    <section style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:24px;">
+      <h2 style="font-size:20px;font-weight:800;margin:0 0 12px;color:#171318;">Frequently Asked Questions — GST Freight Invoice Generator (RCM &amp; FCM)</h2>
+      <dl style="margin:0;">${faqsHtml}</dl>
+    </section>`;
+
+    return {
+      title,
+      description,
+      canonicalUrl,
+      ogType: 'website',
+      ogImage: defaultImage,
+      robots: 'index, follow, max-image-preview:large, max-snippet:-1',
+      httpStatus: 200,
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'SoftwareApplication',
+            '@id': `${canonicalUrl}#software`,
+            name: 'Zuggi Free GST Freight Invoice Generator for Transporters (RCM & FCM)',
+            applicationCategory: 'BusinessApplication',
+            operatingSystem: 'All',
+            url: canonicalUrl,
+            description,
+            offers: {
+              '@type': 'Offer',
+              price: '0',
+              priceCurrency: 'INR'
+            },
+            provider: { '@id': `${cleanBase}/#organization` }
+          },
+          {
+            '@type': 'BreadcrumbList',
+            '@id': `${canonicalUrl}#breadcrumb`,
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Home', item: `${cleanBase}/` },
+              { '@type': 'ListItem', position: 2, name: 'GST Freight Invoice Generator', item: canonicalUrl }
+            ]
+          },
+          {
+            '@type': 'FAQPage',
+            '@id': `${canonicalUrl}#faq`,
+            mainEntity: GST_INVOICE_FAQS.map((faq) => ({
+              '@type': 'Question',
+              name: faq.question,
+              acceptedAnswer: { '@type': 'Answer', text: faq.answer }
+            }))
+          }
+        ]
+      },
+      prerenderHtml: renderPrerenderShell(
+        'Free GST Freight Invoice Generator for Transporters — RCM & FCM PDF',
+        description,
+        bodyHtml,
+        cleanBase
+      )
+    };
+  }
+
+  // 0. Dedicated Regional, Industry & Supply SEO Landing Pages
   const seoLandingPage = findSeoLandingPage(pathname);
   if (seoLandingPage) {
     return {

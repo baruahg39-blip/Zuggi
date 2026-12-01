@@ -19,7 +19,11 @@ import {
 import { AppPortalMode } from '../../utils/portalMode';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { navigateSpa } from '../../utils/seo';
-import { SEO_LANDING_PAGES } from '../../data/seoLandingPages';
+import {
+  INDUSTRY_SEO_LANDING_PAGES,
+  REGIONAL_SEO_LANDING_PAGES,
+  SUPPLY_SEO_LANDING_PAGES
+} from '../../data/seoLandingPages';
 import { SEO_CORRIDORS, SEO_VEHICLE_CATEGORIES } from '../../data/seoCatalog';
 import highwayFleetImg from '../../assets/images/zuggi_highway_fleet_1795160250051.jpg';
 import operationsHubImg from '../../assets/images/zuggi_operations_hub_1795160248893.jpg';
@@ -840,7 +844,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* 6. QUIET PROFESSIONAL WEBSITE FOOTER */}
       <footer className="mt-12 bg-[#171318] text-gray-300 border-t border-gray-800">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 space-y-10">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-8">
             {/* Brand Column */}
             <div className="space-y-3">
               <div className="flex items-center gap-2.5">
@@ -858,11 +862,32 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </p>
             </div>
 
-            {/* Regional & Freight SEO Guides (All 7 Landing Pages) */}
+            {/* Regional & Supply Freight SEO Guides */}
             <div className="space-y-3">
               <h3 className="text-xs font-bold text-white uppercase tracking-wider">Freight &amp; Routes</h3>
               <ul className="space-y-2 text-xs text-gray-400">
-                {SEO_LANDING_PAGES.map((page) => (
+                {[...REGIONAL_SEO_LANDING_PAGES, ...SUPPLY_SEO_LANDING_PAGES].map((page) => (
+                  <li key={page.slug}>
+                    <a
+                      href={page.slug}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigateSpa(page.slug);
+                      }}
+                      className="hover:text-white transition-colors"
+                    >
+                      {page.shortLabel}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* B2B Industries We Serve (5 Dedicated Industry Landing Pages) */}
+            <div className="space-y-3">
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider">Industries We Serve</h3>
+              <ul className="space-y-2 text-xs text-gray-400">
+                {INDUSTRY_SEO_LANDING_PAGES.map((page) => (
                   <li key={page.slug}>
                     <a
                       href={page.slug}
@@ -905,6 +930,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
                   >
                     Truck Load &amp; Freight Calculator
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="/tools/gst-freight-invoice"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateSpa('/tools/gst-freight-invoice');
+                    }}
+                    className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
+                  >
+                    GST Freight Invoice Generator (PDF)
                   </a>
                 </li>
                 <li>
@@ -1051,6 +1088,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
                 >
                   Freight Rate Calculator →
+                </a>
+                <a
+                  href="/tools/gst-freight-invoice"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateSpa('/tools/gst-freight-invoice');
+                  }}
+                  className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
+                >
+                  GST Freight Invoice →
                 </a>
                 <a
                   href="/corridors"

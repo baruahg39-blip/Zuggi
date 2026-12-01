@@ -37,6 +37,7 @@ import { SeoLandingPageView } from './components/landing/SeoLandingPageView';
 import { NotFoundView } from './components/landing/NotFoundView';
 import { FreeBiltyMakerPage } from './components/tools/FreeBiltyMakerPage';
 import { FreightCalculatorPage } from './components/tools/FreightCalculatorPage';
+import { GstFreightInvoicePage } from './components/tools/GstFreightInvoicePage';
 import { isSeoLandingRoute } from './data/seoLandingPages';
 import { MobileAppInstallModal } from './components/mobile/MobileAppInstallModal';
 import { MobileBottomNav } from './components/mobile/MobileBottomNav';
@@ -86,7 +87,11 @@ function isLegalRoute(pathname: string): boolean {
 
 function isFreeToolRoute(pathname: string): boolean {
   const clean = (pathname || '/').replace(/\/+$/, '').toLowerCase();
-  return clean === '/tools/free-bilty-maker' || clean === '/tools/freight-calculator';
+  return (
+    clean === '/tools/free-bilty-maker' ||
+    clean === '/tools/freight-calculator' ||
+    clean === '/tools/gst-freight-invoice'
+  );
 }
 
 function isKnownSignedOutRoute(pathname: string): boolean {
@@ -410,6 +415,8 @@ export default function App() {
           <FreeBiltyMakerPage onOpenAuth={handleOpenAuthModal} />
         ) : (currentPath || '/').replace(/\/+$/, '').toLowerCase() === '/tools/freight-calculator' ? (
           <FreightCalculatorPage onOpenAuth={handleOpenAuthModal} />
+        ) : (currentPath || '/').replace(/\/+$/, '').toLowerCase() === '/tools/gst-freight-invoice' ? (
+          <GstFreightInvoicePage onOpenAuth={handleOpenAuthModal} />
         ) : !currentUser ? (
           isAdminRoute(currentPath) ? (
             <div className="min-h-[60vh] flex flex-col items-center justify-center text-center p-6 sm:p-10 space-y-4 bg-white rounded-3xl border border-slate-200 shadow-sm max-w-lg mx-auto my-10">

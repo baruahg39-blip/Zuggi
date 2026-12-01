@@ -10,8 +10,10 @@ import {
 import {
   findSeoLandingPage,
   getFactualVehiclesByIds,
+  INDUSTRY_SEO_LANDING_PAGES,
+  REGIONAL_SEO_LANDING_PAGES,
   SEO_LANDING_PAGE_BY_SLUG,
-  SEO_LANDING_PAGES,
+  SUPPLY_SEO_LANDING_PAGES,
   type SeoLandingPageConfig
 } from '../../data/seoLandingPages';
 import { applyClientSeo, buildSeoLandingJsonLd, navigateSpa } from '../../utils/seo';
@@ -115,7 +117,11 @@ export const SeoLandingPageView: React.FC<SeoLandingPageViewProps> = ({
                     href={page.secondaryCtaPath}
                     onClick={(e) => {
                       e.preventDefault();
-                      navigateSpa(page.secondaryCtaPath);
+                      if (page.secondaryCtaPath === '/partner') {
+                        onSwitchToPartner();
+                      } else {
+                        navigateSpa(page.secondaryCtaPath);
+                      }
                     }}
                     className="px-5 py-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-sm font-semibold inline-flex items-center gap-2 transition whitespace-nowrap"
                   >
@@ -194,7 +200,12 @@ export const SeoLandingPageView: React.FC<SeoLandingPageViewProps> = ({
             >
               <div className="lg:col-span-5 space-y-3">
                 <p className="text-xs font-mono font-semibold text-[#E83E83]">
-                  0{secIdx + 1}. Platform Operations
+                  0{secIdx + 1}.{' '}
+                  {page.category === 'industry'
+                    ? 'Industry Freight Solutions'
+                    : page.category === 'supply'
+                      ? 'Fleet Owner Advantage'
+                      : 'Platform Operations'}
                 </p>
                 <h2 className="text-2xl sm:text-3xl font-black text-[#171318] tracking-tight text-balance">
                   {sec.heading}
@@ -515,7 +526,7 @@ export const SeoLandingPageView: React.FC<SeoLandingPageViewProps> = ({
       {/* Consistent Site Footer With Complete Internal Linking */}
       <footer className="bg-[#171318] text-gray-300 border-t border-gray-800">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-8">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-8 text-xs">
             <div className="space-y-2.5">
               <p className="text-base font-extrabold text-white">Zuggi</p>
               <p className="text-gray-400 leading-relaxed">
@@ -530,7 +541,7 @@ export const SeoLandingPageView: React.FC<SeoLandingPageViewProps> = ({
             <div className="space-y-2.5">
               <p className="font-bold text-white">Freight Guides</p>
               <ul className="space-y-2 text-gray-400">
-                {SEO_LANDING_PAGES.slice(0, 4).map((p) => (
+                {[...REGIONAL_SEO_LANDING_PAGES, ...SUPPLY_SEO_LANDING_PAGES].map((p) => (
                   <li key={p.slug}>
                     <a
                       href={p.slug}
@@ -548,9 +559,9 @@ export const SeoLandingPageView: React.FC<SeoLandingPageViewProps> = ({
             </div>
 
             <div className="space-y-2.5">
-              <p className="font-bold text-white">Marketplace &amp; Routes</p>
+              <p className="font-bold text-white">Industries We Serve</p>
               <ul className="space-y-2 text-gray-400">
-                {SEO_LANDING_PAGES.slice(4).map((p) => (
+                {INDUSTRY_SEO_LANDING_PAGES.map((p) => (
                   <li key={p.slug}>
                     <a
                       href={p.slug}
@@ -564,16 +575,58 @@ export const SeoLandingPageView: React.FC<SeoLandingPageViewProps> = ({
                     </a>
                   </li>
                 ))}
+              </ul>
+            </div>
+
+            <div className="space-y-2.5">
+              <p className="font-bold text-white">Free Logistics Tools</p>
+              <ul className="space-y-2 text-gray-400">
                 <li>
                   <a
-                    href="/freight"
+                    href="/tools/free-bilty-maker"
                     onClick={(e) => {
                       e.preventDefault();
-                      navigateSpa('/freight');
+                      navigateSpa('/tools/free-bilty-maker');
+                    }}
+                    className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
+                  >
+                    Online Bilty / LR Maker (PDF)
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="/tools/freight-calculator"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateSpa('/tools/freight-calculator');
+                    }}
+                    className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
+                  >
+                    Truck Freight Rate Calculator
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="/tools/gst-freight-invoice"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateSpa('/tools/gst-freight-invoice');
+                    }}
+                    className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
+                  >
+                    GST Freight Invoice Generator
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="/corridors"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateSpa('/corridors');
                     }}
                     className="hover:text-white transition-colors"
                   >
-                    Live Freight Listings
+                    Freight Corridors
                   </a>
                 </li>
                 <li>

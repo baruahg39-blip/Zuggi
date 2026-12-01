@@ -140,7 +140,7 @@ export const FreightCalculatorPage: React.FC<FreightCalculatorPageProps> = ({ on
             <span className="text-[#171318] font-semibold">Truck Load &amp; Freight Cost Calculator</span>
           </nav>
 
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
             <a
               href="/tools/free-bilty-maker"
               onClick={(e) => {
@@ -150,6 +150,16 @@ export const FreightCalculatorPage: React.FC<FreightCalculatorPageProps> = ({ on
               className="font-semibold text-[#E83E83] hover:underline whitespace-nowrap"
             >
               Free Bilty / LR Maker →
+            </a>
+            <a
+              href="/tools/gst-freight-invoice"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateSpa('/tools/gst-freight-invoice');
+              }}
+              className="font-semibold text-[#E83E83] hover:underline whitespace-nowrap"
+            >
+              GST Freight Invoice →
             </a>
             <button
               type="button"

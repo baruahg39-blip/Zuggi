@@ -931,3 +931,55 @@ export const FREIGHT_CALCULATOR_FAQS: CorridorFaqItem[] = [
       'No. Zuggi connects shippers directly with verified truck owners and fleet partners with 0% hidden charges, live GPS tracking, digital LR/GST invoices, and direct driver payment upon OTP-verified POD.'
   }
 ];
+
+export interface IndianStateGstOption {
+  code: string;
+  name: string;
+}
+
+export const INDIAN_STATE_GST_CODES: IndianStateGstOption[] = [
+  { code: '18', name: 'Assam' },
+  { code: '17', name: 'Meghalaya' },
+  { code: '13', name: 'Nagaland' },
+  { code: '14', name: 'Manipur' },
+  { code: '15', name: 'Mizoram' },
+  { code: '16', name: 'Tripura' },
+  { code: '12', name: 'Arunachal Pradesh' },
+  { code: '11', name: 'Sikkim' },
+  { code: '19', name: 'West Bengal' },
+  { code: '10', name: 'Bihar' },
+  { code: '20', name: 'Jharkhand' },
+  { code: '21', name: 'Odisha' },
+  { code: '09', name: 'Uttar Pradesh' },
+  { code: '07', name: 'Delhi' },
+  { code: '06', name: 'Haryana' },
+  { code: '27', name: 'Maharashtra' },
+  { code: '24', name: 'Gujarat' },
+  { code: '29', name: 'Karnataka' },
+  { code: '33', name: 'Tamil Nadu' },
+  { code: '36', name: 'Telangana' }
+];
+
+export const GST_INVOICE_FAQS: CorridorFaqItem[] = [
+  {
+    question: 'What is the difference between RCM and FCM on a Goods Transport Agency (GTA) GST freight invoice?',
+    answer:
+      'Under RCM (Reverse Charge Mechanism), the transporter issues a freight bill without adding GST to the payable total and the GST-registered consignor or consignee pays 5% GST directly to the government. Under FCM (Forward Charge Mechanism), the GTA charges GST directly on the invoice—either at 5% (without Input Tax Credit) or 12% (with ITC)—as CGST+SGST for intra-state trips or IGST for interstate trips.'
+  },
+  {
+    question: 'Which HSN/SAC code is used for commercial road freight and truck transport in India?',
+    answer:
+      'SAC code 996511 is the standard GST Services Accounting Code for road transport services of goods including Goods Transport Agency (GTA) freight bills, full truckloads (FTL), and intercity commercial carriage across India.'
+  },
+  {
+    question: 'Can I generate and print a PDF GST freight bill on Zuggi without logging in?',
+    answer:
+      'Yes. Zuggi’s GST Freight Invoice Generator is 100% free and requires no signup. Fill in your transporter details, Consignor/Consignee GSTIN, LR number, vehicle number, SAC 996511 charges, and select RCM or FCM to instantly preview and download a clean A4 PDF via Print / Save PDF.'
+  },
+  {
+    question: 'Does Zuggi automatically generate GST invoices when I book a truck on the platform?',
+    answer:
+      'Yes. Every completed commercial booking on Zuggi automatically generates digital LRs, OTP-verified Proof of Delivery (e-POD), and GST-compliant consignment invoices inside your Shipper Business Dashboard with 0% hidden charges.'
+  }
+];
+

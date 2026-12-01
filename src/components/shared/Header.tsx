@@ -207,6 +207,18 @@ export const Header: React.FC<HeaderProps> = ({
                       <span className="block text-xs font-bold text-white">Truck Freight Rate Calculator</span>
                       <span className="block text-[11px] text-gray-400 mt-0.5">Best truck size &amp; instant route fare</span>
                     </a>
+                    <a
+                      href="/tools/gst-freight-invoice"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setToolsMenuOpen(false);
+                        navigateSpa('/tools/gst-freight-invoice');
+                      }}
+                      className="block px-3 py-2.5 rounded-lg hover:bg-white/10 transition-colors"
+                    >
+                      <span className="block text-xs font-bold text-white">GST Freight Invoice Generator (PDF)</span>
+                      <span className="block text-[11px] text-gray-400 mt-0.5">RCM 5% &amp; FCM 5%/12% GTA transport bill</span>
+                    </a>
                   </div>
                 </div>
               </div>

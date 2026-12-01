@@ -199,7 +199,17 @@ export const FreeBiltyMakerPage: React.FC<FreeBiltyMakerPageProps> = ({ onOpenAu
             <span className="text-[#171318] font-semibold">Free Online Bilty / LR Maker</span>
           </nav>
 
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <a
+              href="/tools/gst-freight-invoice"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateSpa('/tools/gst-freight-invoice');
+              }}
+              className="font-semibold text-[#E83E83] hover:underline whitespace-nowrap"
+            >
+              GST Freight Invoice →
+            </a>
             <a
               href="/tools/freight-calculator"
               onClick={(e) => {

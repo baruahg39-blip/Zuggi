@@ -2166,6 +2166,8 @@ app.get('/robots.txt', (_req, res) => {
       'Allow: /fleet',
       'Allow: /fleet/',
       'Allow: /tools/',
+      'Allow: /industries/',
+      'Allow: /attach-truck-guwahati',
       'Allow: /about',
       'Allow: /contact',
       'Allow: /partner',

@@ -1363,9 +1363,9 @@ class LogisticsStore {
       matchedVehicleCount: Math.max(matched, 0),
       deliveryOtp,
       deliveryPodPin: newLoadData.deliveryPodPin || deliveryOtp,
-      receiverName: newLoadData.receiverName || newLoadData.delivery?.contactName,
-      receiverPhone: newLoadData.receiverPhone || newLoadData.delivery?.contactPhone,
-      referralCode: newLoadData.referralCode ? newLoadData.referralCode.trim().toUpperCase() : undefined,
+      receiverName: newLoadData.receiverName || newLoadData.delivery?.contactName || '',
+      receiverPhone: newLoadData.receiverPhone || newLoadData.delivery?.contactPhone || '',
+      referralCode: newLoadData.referralCode?.trim().toUpperCase() || null,
       isTestLoad
     };
 

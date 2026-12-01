@@ -516,7 +516,7 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
         delivery: deliveryPoint,
         receiverName: cleanReceiverName,
         receiverPhone: cleanReceiverPhone,
-        referralCode: cleanedReferral || undefined,
+        referralCode: cleanedReferral || null,
         pickupDateTime,
         expectedDeliveryDateTime: new Date(Date.now() + 1000 * 60 * 60 * (finalDurationHours + 6)).toISOString().slice(0, 16),
         goodsCategory,

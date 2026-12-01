@@ -230,7 +230,7 @@ export interface LoadItem {
   deliveryPodPin?: string; // Canonical alias for delivery_pod_pin in zuggi_loads
   receiverName?: string;
   receiverPhone?: string;
-  referralCode?: string;
+  referralCode?: string | null;
   isTestLoad?: boolean;
   cancellationReason?: string;
   cancelledAt?: string;
@@ -358,7 +358,7 @@ export interface Booking {
   geofenceOverrideReason?: string;
   latestLat?: number;
   latestLng?: number;
-  referralCode?: string;
+  referralCode?: string | null;
   eWayBillNumber?: string;
   trackingToken?: string;
   liveEta?: BookingLiveEta;

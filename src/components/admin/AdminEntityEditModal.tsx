@@ -82,7 +82,7 @@ export const AdminEntityEditModal: React.FC<AdminEntityEditModalProps> = ({
         updates.receiverName = form.receiverName || '';
         updates.receiverPhone = form.receiverPhone || '';
         updates.deliveryPodPin = form.deliveryPodPin || '';
-        updates.referralCode = form.referralCode || undefined;
+        updates.referralCode = form.referralCode?.trim().toUpperCase() || null;
         if (form.pickup) updates.pickup = form.pickup;
         if (form.delivery) updates.delivery = form.delivery;
       } else if (table === 'zuggi_bookings') {
@@ -96,7 +96,7 @@ export const AdminEntityEditModal: React.FC<AdminEntityEditModalProps> = ({
         updates.deliveryOtp = updates.deliveryPodPin;
         updates.geofenceOverridden = Boolean(form.geofenceOverridden);
         updates.geofenceOverrideReason = form.geofenceOverrideReason || '';
-        updates.referralCode = form.referralCode || undefined;
+        updates.referralCode = form.referralCode?.trim().toUpperCase() || null;
       }
 
       const res = await zuggiOpsClient.patchAdminEntity(table, record.id, updates);

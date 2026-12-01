@@ -11,20 +11,27 @@ import {
   getFirestore, 
   doc, 
   getDoc, 
-  setDoc, 
-  updateDoc, 
+  setDoc as rawSetDoc, 
+  updateDoc as rawUpdateDoc, 
   collection, 
   query, 
   where, 
   getDocs, 
-  addDoc, 
+  addDoc as rawAddDoc, 
   onSnapshot, 
   orderBy,
   serverTimestamp,
   getDocFromServer,
   deleteDoc,
   runTransaction,
-  writeBatch
+  writeBatch,
+  type DocumentReference,
+  type CollectionReference,
+  type SetOptions,
+  type UpdateData,
+  type WithFieldValue,
+  type PartialWithFieldValue,
+  type DocumentData
 } from 'firebase/firestore';
 import firebaseConfigJson from '../../firebase-applet-config.json';
 
@@ -50,6 +57,67 @@ export const auth = getAuth(app);
 export const db = firebaseConfigJson.firestoreDatabaseId && firebaseConfigJson.firestoreDatabaseId !== '(default)'
   ? getFirestore(app, firebaseConfigJson.firestoreDatabaseId)
   : getFirestore(app);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object') return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+/**
+ * Recursively strips any plain-object keys whose value is `undefined`
+ * (and converts `undefined` array entries to `null`) while preserving
+ * Firestore sentinels (serverTimestamp, Timestamp, GeoPoint, DocumentReference, Date).
+ */
+export function sanitizeFirestoreData<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => (item === undefined ? null : sanitizeFirestoreData(item))) as unknown as T;
+  }
+  if (isPlainObject(value)) {
+    const cleaned: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value)) {
+      if (val === undefined) continue;
+      cleaned[key] = sanitizeFirestoreData(val);
+    }
+    return cleaned as T;
+  }
+  return value;
+}
+
+export function setDoc<AppModelType, DbModelType extends DocumentData>(
+  reference: DocumentReference<AppModelType, DbModelType>,
+  data: WithFieldValue<AppModelType>
+): Promise<void>;
+export function setDoc<AppModelType, DbModelType extends DocumentData>(
+  reference: DocumentReference<AppModelType, DbModelType>,
+  data: PartialWithFieldValue<AppModelType>,
+  options: SetOptions
+): Promise<void>;
+export function setDoc<AppModelType, DbModelType extends DocumentData>(
+  reference: DocumentReference<AppModelType, DbModelType>,
+  data: WithFieldValue<AppModelType> | PartialWithFieldValue<AppModelType>,
+  options?: SetOptions
+): Promise<void> {
+  const sanitized = sanitizeFirestoreData(data);
+  if (options !== undefined) {
+    return rawSetDoc(reference, sanitized as PartialWithFieldValue<AppModelType>, options);
+  }
+  return rawSetDoc(reference, sanitized as WithFieldValue<AppModelType>);
+}
+
+export function updateDoc<AppModelType, DbModelType extends DocumentData>(
+  reference: DocumentReference<AppModelType, DbModelType>,
+  data: UpdateData<DbModelType>
+): Promise<void> {
+  return rawUpdateDoc(reference, sanitizeFirestoreData(data));
+}
+
+export function addDoc<AppModelType, DbModelType extends DocumentData>(
+  reference: CollectionReference<AppModelType, DbModelType>,
+  data: WithFieldValue<AppModelType>
+): Promise<DocumentReference<AppModelType, DbModelType>> {
+  return rawAddDoc(reference, sanitizeFirestoreData(data));
+}
 
 // Validate Connection to Firestore per skill constraint
 export async function testFirestoreConnection(): Promise<boolean> {
@@ -152,14 +220,11 @@ export {
   onAuthStateChanged,
   doc,
   getDoc,
-  setDoc,
-  updateDoc,
   deleteDoc,
   collection,
   query,
   where,
   getDocs,
-  addDoc,
   onSnapshot,
   orderBy,
   serverTimestamp,

@@ -1,6 +1,7 @@
 import { LoadItem } from '../types';
 import { VEHICLE_CATEGORIES } from '../data/mockData';
 import type { SeoLandingPageConfig } from '../data/seoLandingPages';
+import { buildCorridorFaqs, type SeoCorridor, type SeoVehicleCategory } from '../data/seoCatalog';
 
 export const CANONICAL_SITE_ORIGIN = 'https://zuggi.in';
 
@@ -423,4 +424,99 @@ export function buildSeoLandingJsonLd(page: SeoLandingPageConfig): Record<string
     ]
   };
 }
+
+export function buildClientCorridorJsonLd(corridor: SeoCorridor): Record<string, any> {
+  const origin = CANONICAL_SITE_ORIGIN;
+  const canonicalUrl = `${origin}/corridors/${encodeURIComponent(corridor.slug)}`;
+  const faqs = buildCorridorFaqs(corridor);
+
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'Service',
+        '@id': `${canonicalUrl}#corridor-service`,
+        name: `${corridor.originCity} to ${corridor.destinationCity} Truck Booking & Freight Transport`,
+        description: `Book Parivahan-verified trucks from ${corridor.originCity}, ${corridor.originState} to ${corridor.destinationCity}, ${corridor.destinationState} (${corridor.distanceKm} km via ${corridor.highway}). Estimated transit ${corridor.transitHours} with live GPS tracking, direct driver POD payment, and GST invoicing.`,
+        serviceType: 'Interstate Commercial Freight Transport',
+        url: canonicalUrl,
+        provider: { '@id': `${origin}/#organization` },
+        areaServed: [
+          { '@type': 'City', name: corridor.originCity },
+          { '@type': 'City', name: corridor.destinationCity }
+        ],
+        offers: {
+          '@type': 'Offer',
+          url: canonicalUrl,
+          priceCurrency: 'INR',
+          price: String(corridor.startingFareInr),
+          availability: 'https://schema.org/InStock'
+        }
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': `${canonicalUrl}#breadcrumb`,
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/` },
+          { '@type': 'ListItem', position: 2, name: 'Freight Corridors', item: `${origin}/corridors` },
+          {
+            '@type': 'ListItem',
+            position: 3,
+            name: `${corridor.originCity} to ${corridor.destinationCity}`,
+            item: canonicalUrl
+          }
+        ]
+      },
+      {
+        '@type': 'FAQPage',
+        '@id': `${canonicalUrl}#faq`,
+        mainEntity: faqs.map((faq) => ({
+          '@type': 'Question',
+          name: faq.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: faq.answer
+          }
+        }))
+      }
+    ]
+  };
+}
+
+export function buildClientVehicleCategoryJsonLd(vehicle: SeoVehicleCategory): Record<string, any> {
+  const origin = CANONICAL_SITE_ORIGIN;
+  const canonicalUrl = `${origin}/fleet/${encodeURIComponent(vehicle.id)}`;
+
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'Service',
+        '@id': `${canonicalUrl}#vehicle-service`,
+        name: `Hire ${vehicle.name} (${vehicle.capacityTonnes} MT) — Zuggi Freight`,
+        description: `Book Parivahan-verified ${vehicle.name} with ${vehicle.capacityKg.toLocaleString('en-IN')} kg payload (${vehicle.dimensions}). Ideal for ${vehicle.idealFor}. Direct transporter rates starting at ₹${vehicle.basePricePerKm}/km.`,
+        serviceType: 'Commercial Truck Rental & Freight Booking',
+        url: canonicalUrl,
+        provider: { '@id': `${origin}/#organization` },
+        offers: {
+          '@type': 'Offer',
+          url: canonicalUrl,
+          priceCurrency: 'INR',
+          price: String(vehicle.minBasePrice),
+          availability: 'https://schema.org/InStock'
+        }
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': `${canonicalUrl}#breadcrumb`,
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/` },
+          { '@type': 'ListItem', position: 2, name: 'Commercial Fleet Network', item: `${origin}/fleet` },
+          { '@type': 'ListItem', position: 3, name: vehicle.name, item: canonicalUrl }
+        ]
+      }
+    ]
+  };
+}
+
 

@@ -363,9 +363,9 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
     slug: '/truck-transport-assam',
     shortLabel: 'Truck Transport Assam',
     targetKeyword: 'Commercial truck transport Assam',
-    seoTitle: 'Commercial Truck Transport in Assam | Freight | Zuggi',
+    seoTitle: 'Truck Transport in Assam – Online Truck Booking & Live Rates | Zuggi',
     metaDescription:
-      'Arrange commercial truck transport across Assam on Zuggi. Connect shippers with truck owners across Guwahati, Dibrugarh, Jorhat, Tezpur, Silchar & Tinsukia.',
+      'Book mini trucks, Eicher & heavy commercial vehicles across Assam with 0% hidden charges. Direct driver payment on POD. Get instant freight quotes on Zuggi.',
     eyebrow: 'Assam Commercial Freight Network',
     h1: 'Commercial Truck Transport Across Assam',
     heroLead:
@@ -906,9 +906,9 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
     slug: '/truck-loads',
     shortLabel: 'Truck Loads for Transporters',
     targetKeyword: 'Truck loads for transporters',
-    seoTitle: 'Commercial Truck Loads for Transporters & Fleet Owners | Zuggi',
+    seoTitle: 'Daily Truck Loads in Guwahati & Northeast – Direct Payment | Zuggi',
     metaDescription:
-      'Find commercial truck loads on Zuggi Partner. Onboard your trucks with KYC & RC, bid directly on posted shipper loads, track trips, and get structured payouts.',
+      'Find verified daily freight loads from Guwahati to Dibrugarh, Silchar, Agartala & Shillong. Attach your truck on Zuggi and get direct shipper bookings.',
     eyebrow: 'Zuggi Partner — Drivers, Truck Owners & Fleet Operators',
     h1: 'Find Commercial Truck Loads for Transporters & Fleet Owners',
     heroLead:

@@ -17,39 +17,23 @@ import {
 import { logisticsStore } from '../../services/store';
 import {
   applyClientSeo,
+  buildClientCorridorJsonLd,
   buildClientFreightDirectoryJsonLd,
   buildClientFreightListingJsonLd,
+  buildClientVehicleCategoryJsonLd,
   loadItemToPublicFreight,
   navigateSpa,
   PublicFreightItem
 } from '../../utils/seo';
+import {
+  SEO_CORRIDORS,
+  SEO_VEHICLE_CATEGORIES,
+  buildCorridorFaqs,
+  buildCorridorVehicleFares,
+  type SeoCorridor as PublicCorridorItem,
+  type SeoVehicleCategory as PublicVehicleItem
+} from '../../data/seoCatalog';
 import { showToast } from '../shared/Toast';
-
-interface PublicCorridorItem {
-  slug: string;
-  originCity: string;
-  originState: string;
-  destinationCity: string;
-  destinationState: string;
-  distanceKm: number;
-  transitHours: string;
-  highway: string;
-  startingFareInr: number;
-  popularCargo: string;
-  recommendedVehicles: string[];
-}
-
-interface PublicVehicleItem {
-  id: string;
-  name: string;
-  capacityKg: number;
-  capacityTonnes: number;
-  dimensions: string;
-  basePricePerKm: number;
-  minBasePrice: number;
-  idealFor: string;
-  bodyTypes: string[];
-}
 
 interface PublicRouteViewProps {
   pathname: string;
@@ -83,8 +67,8 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
   const [listings, setListings] = useState<PublicFreightItem[]>(() =>
     logisticsStore.getLoads().map(loadItemToPublicFreight)
   );
-  const [corridors, setCorridors] = useState<PublicCorridorItem[]>([]);
-  const [vehicles, setVehicles] = useState<PublicVehicleItem[]>([]);
+  const [corridors, setCorridors] = useState<PublicCorridorItem[]>(SEO_CORRIDORS);
+  const [vehicles, setVehicles] = useState<PublicVehicleItem[]>(SEO_VEHICLE_CATEGORIES);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -184,11 +168,12 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
 
     if (activeCorridorSlug && selectedCorridor) {
       applyClientSeo({
-        title: `${selectedCorridor.originCity} to ${selectedCorridor.destinationCity} Truck Booking | Zuggi`,
-        description: `Hire verified trucks from ${selectedCorridor.originCity} to ${selectedCorridor.destinationCity} (${selectedCorridor.distanceKm} km). Starting ₹${selectedCorridor.startingFareInr.toLocaleString('en-IN')} with live GPS & GST billing.`,
+        title: `${selectedCorridor.originCity} to ${selectedCorridor.destinationCity} Truck Booking & Rates | Zuggi`,
+        description: `Hire verified trucks from ${selectedCorridor.originCity} to ${selectedCorridor.destinationCity} (${selectedCorridor.distanceKm} km via ${selectedCorridor.highway}, ${selectedCorridor.transitHours}). Rates from ₹${selectedCorridor.startingFareInr.toLocaleString('en-IN')} with live GPS, direct POD payment & GST billing.`,
         canonicalPath: `/corridors/${encodeURIComponent(selectedCorridor.slug)}`,
         ogType: 'website',
-        robots: 'index, follow'
+        robots: 'index, follow, max-image-preview:large, max-snippet:-1',
+        jsonLd: buildClientCorridorJsonLd(selectedCorridor)
       });
       return;
     }
@@ -211,16 +196,17 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
         description: `Book Parivahan-verified ${selectedVehicle.name} (${selectedVehicle.capacityKg.toLocaleString('en-IN')} kg capacity, ${selectedVehicle.dimensions}). Base fare ₹${selectedVehicle.basePricePerKm}/km on Zuggi.`,
         canonicalPath: `/fleet/${encodeURIComponent(selectedVehicle.id)}`,
         ogType: 'website',
-        robots: 'index, follow'
+        robots: 'index, follow',
+        jsonLd: buildClientVehicleCategoryJsonLd(selectedVehicle)
       });
       return;
     }
 
     if (cleanPath === '/fleet') {
       applyClientSeo({
-        title: '5,000+ Verified Trucks & Commercial Fleet | Zuggi',
+        title: 'Commercial Truck Categories & Fleet Options | Zuggi',
         description:
-          'Explore 5,000+ Parivahan-verified pickups, Tata Ace, Bolero, Eicher 14ft/17ft, 20ft trucks, 32ft containers & reefer vehicles ready for dispatch on Zuggi.',
+          'Explore commercial vehicle categories on Zuggi—3-Wheeler Cargo, Tata Ace, Bolero Pickup, Dost+, Tata 407, Eicher 14ft/17ft, 20ft trucks, 32ft containers & reefers.',
         canonicalPath: '/fleet',
         ogType: 'website',
         robots: 'index, follow'
@@ -607,42 +593,76 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
           l.pickupCity.toLowerCase() === selectedCorridor.originCity.toLowerCase() ||
           l.deliveryCity.toLowerCase() === selectedCorridor.destinationCity.toLowerCase()
       );
+      const fareRows = buildCorridorVehicleFares(selectedCorridor);
+      const corridorFaqs = buildCorridorFaqs(selectedCorridor);
+      const otherCorridors = corridors.filter((c) => c.slug !== selectedCorridor.slug).slice(0, 6);
+
       return (
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8">
-          <button
-            type="button"
-            onClick={() => navigateSpa('/corridors')}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#77717A] hover:text-[#171318] cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> All Freight Corridors
-          </button>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs font-semibold text-[#77717A]">
+              <a
+                href="/"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateSpa('/');
+                }}
+                className="hover:text-[#171318]"
+              >
+                Home
+              </a>
+              <span>/</span>
+              <a
+                href="/corridors"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateSpa('/corridors');
+                }}
+                className="hover:text-[#171318]"
+              >
+                Freight Corridors
+              </a>
+              <span>/</span>
+              <span className="text-[#171318] font-bold">
+                {selectedCorridor.originCity} to {selectedCorridor.destinationCity}
+              </span>
+            </nav>
+
+            <button
+              type="button"
+              onClick={() => navigateSpa('/corridors')}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#77717A] hover:text-[#171318] cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> All 12 Freight Corridors
+            </button>
+          </div>
 
           <section className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-8 space-y-6 shadow-sm">
             <div className="space-y-2">
               <p className="text-xs font-bold uppercase tracking-wider text-[#E83E83]">Daily Commercial Route</p>
               <h1 className="text-2xl sm:text-4xl font-black text-[#171318]">
-                {selectedCorridor.originCity} to {selectedCorridor.destinationCity} Truck Booking
+                {selectedCorridor.originCity} to {selectedCorridor.destinationCity} Truck Booking &amp; Freight Rates
               </h1>
               <p className="text-sm text-[#77717A]">
                 {selectedCorridor.originCity}, {selectedCorridor.originState} → {selectedCorridor.destinationCity},{' '}
-                {selectedCorridor.destinationState} via {selectedCorridor.highway}
+                {selectedCorridor.destinationState} via <strong className="text-[#171318]">{selectedCorridor.highway}</strong>
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="p-4 rounded-2xl bg-[#F8F6F8]">
                 <p className="text-xs font-bold text-[#77717A]">Highway Distance</p>
-                <p className="text-2xl font-black text-[#171318] mt-1">{selectedCorridor.distanceKm} km</p>
+                <p className="text-2xl font-black text-[#171318] mt-1 tabular-nums">{selectedCorridor.distanceKm} km</p>
               </div>
               <div className="p-4 rounded-2xl bg-[#F8F6F8]">
-                <p className="text-xs font-bold text-[#77717A]">Typical Transit</p>
-                <p className="text-2xl font-black text-[#171318] mt-1 flex items-center gap-1.5">
+                <p className="text-xs font-bold text-[#77717A]">Estimated Transit Time</p>
+                <p className="text-2xl font-black text-[#171318] mt-1 flex items-center gap-1.5 tabular-nums">
                   <Clock className="w-5 h-5 text-[#E83E83]" /> {selectedCorridor.transitHours}
                 </p>
               </div>
               <div className="p-4 rounded-2xl bg-[#FFF0F6]">
                 <p className="text-xs font-bold text-[#E83E83]">Indicative Starting Fare</p>
-                <p className="text-2xl font-black text-[#171318] mt-1">
+                <p className="text-2xl font-black text-[#171318] mt-1 tabular-nums">
                   ₹{selectedCorridor.startingFareInr.toLocaleString('en-IN')}
                 </p>
               </div>
@@ -650,10 +670,13 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
 
             <div className="space-y-2 text-sm text-[#4b454e]">
               <p>
+                <strong className="text-[#171318]">Highway Route:</strong> {selectedCorridor.highway}
+              </p>
+              <p>
                 <strong className="text-[#171318]">Popular Cargo:</strong> {selectedCorridor.popularCargo}
               </p>
               <p>
-                <strong className="text-[#171318]">Recommended Trucks:</strong>{' '}
+                <strong className="text-[#171318]">Recommended Commercial Trucks:</strong>{' '}
                 {selectedCorridor.recommendedVehicles.join(' · ')}
               </p>
             </div>
@@ -668,13 +691,122 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => navigateSpa('/freight')}
+                onClick={() => navigateSpa('/truck-loads')}
                 className="px-6 py-3 rounded-xl bg-[#171318] text-white text-sm font-extrabold hover:bg-black transition cursor-pointer"
               >
-                Explore Active Loads ({corridorLoads.length || listings.length})
+                Find Return Loads ({corridorLoads.length || listings.length})
               </button>
             </div>
           </section>
+
+          {/* Vehicle-Wise Indicative Fare Table */}
+          <section className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-8 space-y-4 shadow-sm">
+            <div className="space-y-1">
+              <h2 className="text-xl font-black text-[#171318]">
+                {selectedCorridor.originCity} to {selectedCorridor.destinationCity} Vehicle-Wise Indicative Fare Table
+              </h2>
+              <p className="text-xs sm:text-sm text-[#77717A]">
+                Estimated full-truckload (FTL) commercial rates for {selectedCorridor.distanceKm} km via {selectedCorridor.highway}. Compare vehicle specs and get direct transporter quotes with 0% hidden charges.
+              </p>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-gray-200 text-[11px] uppercase tracking-wider text-[#77717A]">
+                    <th className="py-3 pr-4 font-bold">Vehicle Category</th>
+                    <th className="py-3 pr-4 font-bold">Payload Capacity</th>
+                    <th className="py-3 pr-4 font-bold">Deck Dimensions</th>
+                    <th className="py-3 font-bold text-right">Indicative Fare</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {fareRows.map((row) => (
+                    <tr key={row.vehicleId} className="hover:bg-[#F8F6F8]/70 transition-colors">
+                      <td className="py-3.5 pr-4 font-bold text-[#171318]">
+                        <a
+                          href={`/fleet/${encodeURIComponent(row.vehicleId)}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            navigateSpa(`/fleet/${encodeURIComponent(row.vehicleId)}`);
+                          }}
+                          className="hover:text-[#E83E83] transition-colors inline-flex items-center gap-1.5"
+                        >
+                          <span>{row.vehicleName}</span>
+                          {row.isRecommended && (
+                            <span className="text-[10px] font-extrabold uppercase tracking-wide text-[#E83E83]">
+                              · Popular
+                            </span>
+                          )}
+                        </a>
+                      </td>
+                      <td className="py-3.5 pr-4 text-xs sm:text-sm text-[#4b454e] tabular-nums">{row.capacityLabel}</td>
+                      <td className="py-3.5 pr-4 text-xs sm:text-sm text-[#4b454e] tabular-nums">{row.dimensions}</td>
+                      <td className="py-3.5 font-extrabold text-[#E83E83] text-right whitespace-nowrap tabular-nums">
+                        ₹{row.minFareInr.toLocaleString('en-IN')} – ₹{row.maxFareInr.toLocaleString('en-IN')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Route-Specific FAQs (matching FAQPage JSON-LD) */}
+          <section className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-8 space-y-5 shadow-sm">
+            <h2 className="text-xl font-black text-[#171318]">
+              Frequently Asked Questions — {selectedCorridor.originCity} to {selectedCorridor.destinationCity} Freight
+            </h2>
+            <dl className="divide-y divide-gray-100">
+              {corridorFaqs.map((faq, index) => (
+                <div key={index} className="py-4 first:pt-0 last:pb-0 space-y-1.5">
+                  <dt className="text-sm sm:text-base font-extrabold text-[#171318]">{faq.question}</dt>
+                  <dd className="text-xs sm:text-sm text-[#4b454e] leading-relaxed">{faq.answer}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+
+          {/* Related Corridors for Internal Linking */}
+          {otherCorridors.length > 0 && (
+            <section className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-black text-[#171318]">Explore Other Commercial Freight Corridors</h2>
+                <a
+                  href="/corridors"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateSpa('/corridors');
+                  }}
+                  className="text-xs font-extrabold text-[#E83E83] hover:underline"
+                >
+                  View All 12 Routes →
+                </a>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {otherCorridors.map((c) => (
+                  <a
+                    key={c.slug}
+                    href={`/corridors/${c.slug}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateSpa(`/corridors/${c.slug}`);
+                    }}
+                    className="block bg-white rounded-2xl border border-gray-200 p-4 hover:border-[#E83E83] transition shadow-sm space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between text-xs font-bold text-[#E83E83] tabular-nums">
+                      <span>{c.distanceKm} km</span>
+                      <span>{c.transitHours}</span>
+                    </div>
+                    <h3 className="text-sm font-black text-[#171318]">
+                      {c.originCity} → {c.destinationCity}
+                    </h3>
+                    <p className="text-xs text-[#77717A] truncate">{c.highway}</p>
+                  </a>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       );
     }
@@ -726,6 +858,7 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
 
   // --- VIEW 4: FLEET CATEGORY DETAIL OR INDEX (/fleet & /fleet/:categoryId) ---
   if (activeVehicleId && selectedVehicle) {
+    const popularRoutesForVehicle = corridors.slice(0, 6);
     return (
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8">
         <button
@@ -748,21 +881,25 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="p-4 rounded-2xl bg-[#F8F6F8]">
               <p className="text-xs font-bold text-[#77717A]">Payload Capacity</p>
-              <p className="text-xl font-black text-[#171318] mt-1">{selectedVehicle.capacityKg.toLocaleString('en-IN')} kg</p>
+              <p className="text-xl font-black text-[#171318] mt-1 tabular-nums">{selectedVehicle.capacityKg.toLocaleString('en-IN')} kg</p>
             </div>
             <div className="p-4 rounded-2xl bg-[#F8F6F8]">
               <p className="text-xs font-bold text-[#77717A]">Deck Dimensions</p>
-              <p className="text-base font-black text-[#171318] mt-1">{selectedVehicle.dimensions}</p>
+              <p className="text-base font-black text-[#171318] mt-1 tabular-nums">{selectedVehicle.dimensions}</p>
             </div>
             <div className="p-4 rounded-2xl bg-[#F8F6F8]">
               <p className="text-xs font-bold text-[#77717A]">Base Rate</p>
-              <p className="text-xl font-black text-[#E83E83] mt-1">₹{selectedVehicle.basePricePerKm}/km</p>
+              <p className="text-xl font-black text-[#E83E83] mt-1 tabular-nums">₹{selectedVehicle.basePricePerKm}/km</p>
             </div>
             <div className="p-4 rounded-2xl bg-[#F8F6F8]">
               <p className="text-xs font-bold text-[#77717A]">Min. Trip Fare</p>
-              <p className="text-xl font-black text-[#171318] mt-1">₹{selectedVehicle.minBasePrice.toLocaleString('en-IN')}</p>
+              <p className="text-xl font-black text-[#171318] mt-1 tabular-nums">₹{selectedVehicle.minBasePrice.toLocaleString('en-IN')}</p>
             </div>
           </div>
+
+          <p className="text-sm text-[#4b454e]">
+            <strong className="text-[#171318]">Available Body Types:</strong> {selectedVehicle.bodyTypes.join(' · ')}
+          </p>
 
           <div className="flex flex-wrap gap-3">
             <button
@@ -779,6 +916,44 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
             >
               Attach Your {selectedVehicle.name}
             </button>
+          </div>
+        </section>
+
+        <section className="space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-lg font-black text-[#171318]">Popular Freight Routes for {selectedVehicle.name}</h2>
+            <a
+              href="/corridors"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateSpa('/corridors');
+              }}
+              className="text-xs font-extrabold text-[#E83E83] hover:underline"
+            >
+              All 12 Corridors →
+            </a>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {popularRoutesForVehicle.map((c) => (
+              <a
+                key={c.slug}
+                href={`/corridors/${c.slug}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateSpa(`/corridors/${c.slug}`);
+                }}
+                className="block bg-white rounded-2xl border border-gray-200 p-4 hover:border-[#E83E83] transition shadow-sm space-y-1.5"
+              >
+                <div className="flex items-center justify-between text-xs font-bold text-[#E83E83] tabular-nums">
+                  <span>{c.distanceKm} km</span>
+                  <span>{c.transitHours}</span>
+                </div>
+                <h3 className="text-sm font-black text-[#171318]">
+                  {c.originCity} → {c.destinationCity}
+                </h3>
+                <p className="text-xs text-[#77717A] truncate">{c.highway}</p>
+              </a>
+            ))}
           </div>
         </section>
       </div>

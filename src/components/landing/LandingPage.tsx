@@ -20,6 +20,7 @@ import { AppPortalMode } from '../../utils/portalMode';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { navigateSpa } from '../../utils/seo';
 import { SEO_LANDING_PAGES } from '../../data/seoLandingPages';
+import { SEO_CORRIDORS, SEO_VEHICLE_CATEGORIES } from '../../data/seoCatalog';
 import highwayFleetImg from '../../assets/images/zuggi_highway_fleet_1795160250051.jpg';
 import operationsHubImg from '../../assets/images/zuggi_operations_hub_1795160248893.jpg';
 
@@ -1011,6 +1012,81 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </li>
                 <li>Guwahati, Assam — 781005</li>
               </ul>
+            </div>
+          </div>
+
+          {/* Popular Truck Routes & Fleet — Direct crawlable links to all 12 /corridors/* & 10 /fleet/* pages */}
+          <div className="pt-8 border-t border-gray-800 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider">Popular Truck Routes &amp; Fleet</h3>
+              <div className="flex items-center gap-4 text-xs">
+                <a
+                  href="/corridors"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateSpa('/corridors');
+                  }}
+                  className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
+                >
+                  All Corridors →
+                </a>
+                <a
+                  href="/fleet"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateSpa('/fleet');
+                  }}
+                  className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
+                >
+                  All Fleet Categories →
+                </a>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="space-y-2.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                  Popular Freight Corridors
+                </p>
+                <ul className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-xs text-gray-400">
+                  {SEO_CORRIDORS.map((corridor) => (
+                    <li key={corridor.slug}>
+                      <a
+                        href={`/corridors/${corridor.slug}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigateSpa(`/corridors/${corridor.slug}`);
+                        }}
+                        className="hover:text-white transition-colors"
+                      >
+                        {corridor.originCity} to {corridor.destinationCity}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="space-y-2.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                  Commercial Truck Fleet
+                </p>
+                <ul className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs text-gray-400">
+                  {SEO_VEHICLE_CATEGORIES.map((vehicle) => (
+                    <li key={vehicle.id}>
+                      <a
+                        href={`/fleet/${vehicle.id}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigateSpa(`/fleet/${vehicle.id}`);
+                        }}
+                        className="hover:text-white transition-colors"
+                      >
+                        {vehicle.name} ({vehicle.capacityTonnes}T)
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
           </div>
 

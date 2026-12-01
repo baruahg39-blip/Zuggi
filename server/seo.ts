@@ -14,7 +14,17 @@ import {
   getFactualVehiclesByIds,
   type SeoLandingPageConfig
 } from '../src/data/seoLandingPages.js';
+import {
+  SEO_VEHICLE_CATEGORIES,
+  SEO_CORRIDORS,
+  buildCorridorVehicleFares,
+  buildCorridorFaqs,
+  type SeoVehicleCategory,
+  type SeoCorridor
+} from '../src/data/seoCatalog.js';
 import { isLegacyBotRecord } from './supabase.js';
+
+export { SEO_VEHICLE_CATEGORIES, SEO_CORRIDORS, type SeoVehicleCategory, type SeoCorridor };
 
 export interface PublicFreightListing {
   id: string;
@@ -50,32 +60,6 @@ export interface PublicFreightListing {
   fragile: boolean;
 }
 
-export interface SeoVehicleCategory {
-  id: string;
-  name: string;
-  capacityKg: number;
-  capacityTonnes: number;
-  dimensions: string;
-  basePricePerKm: number;
-  minBasePrice: number;
-  idealFor: string;
-  bodyTypes: string[];
-}
-
-export interface SeoCorridor {
-  slug: string;
-  originCity: string;
-  originState: string;
-  destinationCity: string;
-  destinationState: string;
-  distanceKm: number;
-  transitHours: string;
-  highway: string;
-  startingFareInr: number;
-  popularCargo: string;
-  recommendedVehicles: string[];
-}
-
 export interface ResolvedRouteSeo {
   title: string;
   description: string;
@@ -87,278 +71,6 @@ export interface ResolvedRouteSeo {
   prerenderHtml: string | null;
   httpStatus?: number;
 }
-
-export const SEO_VEHICLE_CATEGORIES: SeoVehicleCategory[] = [
-  {
-    id: 'three_wheeler',
-    name: '3-Wheeler Cargo',
-    capacityKg: 500,
-    capacityTonnes: 0.5,
-    dimensions: '5.5ft × 4.0ft × 4.0ft',
-    basePricePerKm: 18,
-    minBasePrice: 350,
-    idealFor: 'Local city delivery, fruits, vegetables, small retail cartons, and FMCG dispatches',
-    bodyTypes: ['Open', 'Tarpaulin']
-  },
-  {
-    id: 'tata_ace',
-    name: 'Tata Ace (Chota Hathi)',
-    capacityKg: 850,
-    capacityTonnes: 0.85,
-    dimensions: '7.0ft × 4.8ft × 5.0ft',
-    basePricePerKm: 24,
-    minBasePrice: 650,
-    idealFor: 'Intra-city and inter-town loads, furniture, building hardware, and grocery boxes',
-    bodyTypes: ['Open', 'Closed Container', 'Tarpaulin']
-  },
-  {
-    id: 'bolero_pickup',
-    name: 'Mahindra Bolero Maxi Truck',
-    capacityKg: 1300,
-    capacityTonnes: 1.3,
-    dimensions: '8.2ft × 5.2ft × 5.5ft',
-    basePricePerKm: 29,
-    minBasePrice: 950,
-    idealFor: 'Rural and hilly corridors (Shillong, Dimapur), construction sand, cement, and farm produce',
-    bodyTypes: ['Open', 'Tarpaulin']
-  },
-  {
-    id: 'ashok_leyland_dost',
-    name: 'Ashok Leyland Dost+',
-    capacityKg: 1500,
-    capacityTonnes: 1.5,
-    dimensions: '9.8ft × 5.3ft × 6.0ft',
-    basePricePerKm: 32,
-    minBasePrice: 1100,
-    idealFor: 'Electronic goods, tea bags, wholesale distributors, and packaged textiles',
-    bodyTypes: ['Open', 'Closed Container', 'Tarpaulin']
-  },
-  {
-    id: 'tata_407',
-    name: 'Tata 407 LCV',
-    capacityKg: 2500,
-    capacityTonnes: 2.5,
-    dimensions: '10.0ft × 6.5ft × 6.5ft',
-    basePricePerKm: 38,
-    minBasePrice: 1600,
-    idealFor: 'Heavy retail cargo, mid-distance state highways, and corrugated wholesale cartons',
-    bodyTypes: ['Open', 'Closed Container', 'Tarpaulin']
-  },
-  {
-    id: 'eicher_14ft',
-    name: 'Eicher Pro 14ft Truck',
-    capacityKg: 4000,
-    capacityTonnes: 4.0,
-    dimensions: '14.0ft × 6.8ft × 7.0ft',
-    basePricePerKm: 46,
-    minBasePrice: 2400,
-    idealFor: 'Inter-district bulk transport, plywood, packaged fertilizers, and FMCG stockists',
-    bodyTypes: ['Open', 'Closed Container', 'Tarpaulin']
-  },
-  {
-    id: 'eicher_17ft',
-    name: 'Eicher Pro 17ft Medium Truck',
-    capacityKg: 6500,
-    capacityTonnes: 6.5,
-    dimensions: '17.0ft × 7.2ft × 7.5ft',
-    basePricePerKm: 54,
-    minBasePrice: 3200,
-    idealFor: 'Assam orthodox & CTC tea crates, TMT iron rods, PVC pipes, and industrial machinery',
-    bodyTypes: ['Open', 'Closed Container', 'Tarpaulin']
-  },
-  {
-    id: 'truck_20ft',
-    name: 'BharatBenz 20ft / 24ft Heavy Truck',
-    capacityKg: 10000,
-    capacityTonnes: 10.0,
-    dimensions: '22.0ft × 7.8ft × 8.0ft',
-    basePricePerKm: 68,
-    minBasePrice: 5500,
-    idealFor: 'Cement bags, structural steel, and long-haul inter-state corridor freight',
-    bodyTypes: ['Open', 'Closed Container', 'Flatbed']
-  },
-  {
-    id: 'container_32ft',
-    name: '32ft Multi-Axle Container (SXL/MXL)',
-    capacityKg: 15000,
-    capacityTonnes: 15.0,
-    dimensions: '32.0ft × 8.0ft × 8.5ft',
-    basePricePerKm: 85,
-    minBasePrice: 9000,
-    idealFor: 'E-commerce white goods, high-value FMCG, and pharmaceutical national supply chains',
-    bodyTypes: ['Closed Container']
-  },
-  {
-    id: 'reefer_cold_chain',
-    name: 'Refrigerated Reefer Truck',
-    capacityKg: 7000,
-    capacityTonnes: 7.0,
-    dimensions: '18.0ft × 7.5ft × 7.5ft',
-    basePricePerKm: 75,
-    minBasePrice: 6000,
-    idealFor: 'Vaccines, fresh dairy, perishables, and temperature-controlled cold chain freight',
-    bodyTypes: ['Refrigerated']
-  }
-];
-
-export const SEO_CORRIDORS: SeoCorridor[] = [
-  {
-    slug: 'guwahati-to-dibrugarh',
-    originCity: 'Guwahati',
-    originState: 'Assam',
-    destinationCity: 'Dibrugarh',
-    destinationState: 'Assam',
-    distanceKm: 442,
-    transitHours: '9–11 hrs',
-    highway: 'NH-27 & NH-37 (Upper Assam Corridor)',
-    startingFareInr: 14500,
-    popularCargo: 'FMCG, tea garden equipment, construction steel, pharmaceuticals & industrial machinery',
-    recommendedVehicles: ['Eicher Pro 17ft', 'BharatBenz 20ft', '32ft Container']
-  },
-  {
-    slug: 'dibrugarh-to-guwahati',
-    originCity: 'Dibrugarh',
-    originState: 'Assam',
-    destinationCity: 'Guwahati',
-    destinationState: 'Assam',
-    distanceKm: 442,
-    transitHours: '9–11 hrs',
-    highway: 'NH-37 & NH-27',
-    startingFareInr: 13800,
-    popularCargo: 'Assam CTC & Orthodox tea chests, plywood, bamboo products & agricultural bulk',
-    recommendedVehicles: ['Eicher Pro 17ft', 'Eicher Pro 14ft', '32ft Container']
-  },
-  {
-    slug: 'guwahati-to-jorhat',
-    originCity: 'Guwahati',
-    originState: 'Assam',
-    destinationCity: 'Jorhat',
-    destinationState: 'Assam',
-    distanceKm: 308,
-    transitHours: '6.5–8 hrs',
-    highway: 'NH-27 & NH-715',
-    startingFareInr: 10500,
-    popularCargo: 'Packaged groceries, tea estate supplies, hardware, tiles & retail stock',
-    recommendedVehicles: ['Tata 407 LCV', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
-  },
-  {
-    slug: 'guwahati-to-silchar',
-    originCity: 'Guwahati',
-    originState: 'Assam',
-    destinationCity: 'Silchar',
-    destinationState: 'Assam',
-    distanceKm: 325,
-    transitHours: '8.5–10 hrs',
-    highway: 'NH-6 (Barak Valley Corridor)',
-    startingFareInr: 13200,
-    popularCargo: 'Cement, consumer goods, wholesale grains, beverages & hardware supplies',
-    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 17ft']
-  },
-  {
-    slug: 'guwahati-to-shillong',
-    originCity: 'Guwahati',
-    originState: 'Assam',
-    destinationCity: 'Shillong',
-    destinationState: 'Meghalaya',
-    distanceKm: 98,
-    transitHours: '3–4 hrs',
-    highway: 'NH-6 (GS Road Hill Corridor)',
-    startingFareInr: 4200,
-    popularCargo: 'FMCG, packaged spices, edible oil, retail electronics & construction hardware',
-    recommendedVehicles: ['Tata Ace', 'Bolero Maxi Truck', 'Tata 407 LCV']
-  },
-  {
-    slug: 'guwahati-to-dimapur',
-    originCity: 'Guwahati',
-    originState: 'Assam',
-    destinationCity: 'Dimapur',
-    destinationState: 'Nagaland',
-    distanceKm: 285,
-    transitHours: '6.5–8 hrs',
-    highway: 'NH-27 & NH-29',
-    startingFareInr: 11200,
-    popularCargo: 'TMT steel, roofing sheets, FMCG distributors, hardware & timber supplies',
-    recommendedVehicles: ['Eicher Pro 14ft', 'Eicher Pro 17ft', 'BharatBenz 20ft']
-  },
-  {
-    slug: 'tezpur-to-dimapur',
-    originCity: 'Tezpur',
-    originState: 'Assam',
-    destinationCity: 'Dimapur',
-    destinationState: 'Nagaland',
-    distanceKm: 215,
-    transitHours: '5.5–6.5 hrs',
-    highway: 'NH-15 & NH-29',
-    startingFareInr: 9200,
-    popularCargo: 'TMT steel rebars, galvanized roofing sheets, cement & hardware material',
-    recommendedVehicles: ['Eicher Pro 17ft', 'BharatBenz 20ft']
-  },
-  {
-    slug: 'guwahati-to-agartala',
-    originCity: 'Guwahati',
-    originState: 'Assam',
-    destinationCity: 'Agartala',
-    destinationState: 'Tripura',
-    distanceKm: 540,
-    transitHours: '14–17 hrs',
-    highway: 'NH-6 & NH-8 (Tripura Freight Corridor)',
-    startingFareInr: 22500,
-    popularCargo: 'Medical supplies, packaged foods, rubber industry inputs & retail shipments',
-    recommendedVehicles: ['Eicher Pro 17ft', 'BharatBenz 20ft', '32ft Container']
-  },
-  {
-    slug: 'guwahati-to-tezpur',
-    originCity: 'Guwahati',
-    originState: 'Assam',
-    destinationCity: 'Tezpur',
-    destinationState: 'Assam',
-    distanceKm: 182,
-    transitHours: '4–5 hrs',
-    highway: 'NH-27 & NH-15 (North Bank Corridor)',
-    startingFareInr: 6500,
-    popularCargo: 'Wholesale FMCG, agricultural inputs, iron & hardware, dairy & cold chain',
-    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 14ft']
-  },
-  {
-    slug: 'guwahati-to-tinsukia',
-    originCity: 'Guwahati',
-    originState: 'Assam',
-    destinationCity: 'Tinsukia',
-    destinationState: 'Assam',
-    distanceKm: 492,
-    transitHours: '10.5–12.5 hrs',
-    highway: 'NH-27 & NH-37 (Eastern Assam Commercial Hub)',
-    startingFareInr: 16200,
-    popularCargo: 'Oilfield spare parts, tea factory supplies, electrical equipment & bulk grains',
-    recommendedVehicles: ['Eicher Pro 17ft', 'BharatBenz 20ft', '32ft Container']
-  },
-  {
-    slug: 'guwahati-to-siliguri',
-    originCity: 'Guwahati',
-    originState: 'Assam',
-    destinationCity: 'Siliguri',
-    destinationState: 'West Bengal',
-    distanceKm: 438,
-    transitHours: '9.5–11.5 hrs',
-    highway: 'NH-27 (East-West National Corridor)',
-    startingFareInr: 14800,
-    popularCargo: 'Tea consignments, plywood, agro produce, industrial spares & e-commerce linehaul',
-    recommendedVehicles: ['Eicher Pro 17ft', 'BharatBenz 20ft', '32ft Container']
-  },
-  {
-    slug: 'guwahati-to-kolkata',
-    originCity: 'Guwahati',
-    originState: 'Assam',
-    destinationCity: 'Kolkata',
-    destinationState: 'West Bengal',
-    distanceKm: 1015,
-    transitHours: '24–30 hrs',
-    highway: 'NH-27 & NH-12 (Northeast–Kolkata Trunk Line)',
-    startingFareInr: 36500,
-    popularCargo: 'Export tea auctions, bamboo & timber goods, industrial return loads & containers',
-    recommendedVehicles: ['BharatBenz 20ft', '32ft Container', 'Refrigerated Reefer']
-  }
-];
 
 const GOODS_CATEGORY_LABELS: Record<string, string> = {
   agriculture_produce: 'Agricultural Produce',
@@ -607,12 +319,12 @@ function formatStatusLabel(status: string): string {
 }
 
 const EVERGREEN_LASTMOD = {
-  homeAndSeoLanding: '2026-11-23',
-  freightFallback: '2026-11-23',
-  corridors: '2026-11-20',
-  fleet: '2026-11-20',
-  partner: '2026-11-20',
-  company: '2026-11-20',
+  homeAndSeoLanding: '2026-12-01',
+  freightFallback: '2026-12-01',
+  corridors: '2026-12-01',
+  fleet: '2026-12-01',
+  partner: '2026-12-01',
+  company: '2026-12-01',
   legal: '2026-11-20',
   deleteAccount: '2026-11-21'
 } as const;
@@ -621,7 +333,7 @@ const SEED_LISTING_IDS = new Set(PUBLIC_SEED_FREIGHT_LISTINGS.map((s) => s.id));
 
 /**
  * Filters raw Supabase zuggi_loads rows down to genuine, non-test, non-demo, non-blocked,
- * non-cancelled records strictly for deriving authentic sitemap metadata (such as /freight lastmod).
+ * non-cancelled records strictly for deriving authentic sitemap metadata.
  * Never injects PUBLIC_SEED_FREIGHT_LISTINGS and never mutates database records.
  */
 export function filterGenuineFreightRowsForSitemap(
@@ -652,20 +364,6 @@ export function filterGenuineFreightRowsForSitemap(
   return results;
 }
 
-function getLatestGenuineFreightLastmod(genuineListings: PublicFreightListing[]): string {
-  let latestMs = 0;
-  for (const item of genuineListings) {
-    if (SEED_LISTING_IDS.has(item.id) || /^load_(e2e|test|demo|mock)_/i.test(item.id)) continue;
-    const candidate = item.updatedAt || item.createdAt;
-    if (!candidate) continue;
-    const ts = new Date(candidate).getTime();
-    if (!Number.isNaN(ts) && ts > latestMs) {
-      latestMs = ts;
-    }
-  }
-  return latestMs > 0 ? new Date(latestMs).toISOString().slice(0, 10) : EVERGREEN_LASTMOD.freightFallback;
-}
-
 export interface SitemapUrlEntry {
   loc: string;
   lastmod: string;
@@ -673,12 +371,21 @@ export interface SitemapUrlEntry {
   priority: string;
 }
 
+/**
+ * Clean high-intent evergreen sitemap allowlist:
+ * - Homepage (/)
+ * - /corridors + all 12 /corridors/* route pages
+ * - /fleet + all 10 /fleet/* commercial vehicle pages
+ * - Core commercial SEO landing pages (/online-freight-booking, /partner, /truck-booking-guwahati,
+ *   /truck-transport-assam, /truck-loads, /logistics-companies-assam, /northeast-india-transport)
+ * - /about, /contact
+ * Strictly excludes individual dynamic loads (/freight/load_*), /delete-account, /privacy, /terms, /refund-policy.
+ */
 export function buildSitemapEntries(
   baseUrl: string,
-  genuineListings: PublicFreightListing[] = []
+  _genuineListings: PublicFreightListing[] = []
 ): SitemapUrlEntry[] {
   const cleanBase = baseUrl.replace(/\/$/, '');
-  const freightLastmod = getLatestGenuineFreightLastmod(genuineListings);
   const seen = new Set<string>();
   const entries: SitemapUrlEntry[] = [];
 
@@ -688,31 +395,11 @@ export function buildSitemapEntries(
     entries.push(entry);
   };
 
-  // 1. Core evergreen canonical pages (zero #fragments, zero ephemeral /freight/:loadId URLs)
+  // 1. Homepage
   push({ loc: `${cleanBase}/`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'daily', priority: '1.0' });
-  push({ loc: `${cleanBase}/freight`, lastmod: freightLastmod, changefreq: 'hourly', priority: '0.95' });
 
-  // 1b. Dedicated Regional & Commercial Freight SEO Landing Pages (7 pages)
-  for (const page of SEO_LANDING_PAGES) {
-    push({
-      loc: `${cleanBase}${page.slug}`,
-      lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding,
-      changefreq: 'weekly',
-      priority: '0.9'
-    });
-  }
-
-  push({ loc: `${cleanBase}/corridors`, lastmod: EVERGREEN_LASTMOD.corridors, changefreq: 'weekly', priority: '0.85' });
-  push({ loc: `${cleanBase}/fleet`, lastmod: EVERGREEN_LASTMOD.fleet, changefreq: 'weekly', priority: '0.85' });
-  push({ loc: `${cleanBase}/partner`, lastmod: EVERGREEN_LASTMOD.partner, changefreq: 'weekly', priority: '0.85' });
-  push({ loc: `${cleanBase}/about`, lastmod: EVERGREEN_LASTMOD.company, changefreq: 'monthly', priority: '0.75' });
-  push({ loc: `${cleanBase}/contact`, lastmod: EVERGREEN_LASTMOD.company, changefreq: 'monthly', priority: '0.7' });
-  push({ loc: `${cleanBase}/privacy`, lastmod: EVERGREEN_LASTMOD.legal, changefreq: 'monthly', priority: '0.5' });
-  push({ loc: `${cleanBase}/terms`, lastmod: EVERGREEN_LASTMOD.legal, changefreq: 'monthly', priority: '0.5' });
-  push({ loc: `${cleanBase}/refund-policy`, lastmod: EVERGREEN_LASTMOD.legal, changefreq: 'monthly', priority: '0.5' });
-  push({ loc: `${cleanBase}/delete-account`, lastmod: EVERGREEN_LASTMOD.deleteAccount, changefreq: 'monthly', priority: '0.5' });
-
-  // 2. Major freight corridor landing pages (/corridors/:slug — 12 pages)
+  // 2. Freight Corridors Index + all 12 /corridors/* pages
+  push({ loc: `${cleanBase}/corridors`, lastmod: EVERGREEN_LASTMOD.corridors, changefreq: 'weekly', priority: '0.9' });
   for (const corridor of SEO_CORRIDORS) {
     push({
       loc: `${cleanBase}/corridors/${encodeURIComponent(corridor.slug)}`,
@@ -722,7 +409,8 @@ export function buildSitemapEntries(
     });
   }
 
-  // 3. Commercial vehicle category pages (/fleet/:categoryId — 10 pages)
+  // 3. Fleet Index + all 10 /fleet/* vehicle pages
+  push({ loc: `${cleanBase}/fleet`, lastmod: EVERGREEN_LASTMOD.fleet, changefreq: 'weekly', priority: '0.9' });
   for (const vehicle of SEO_VEHICLE_CATEGORIES) {
     push({
       loc: `${cleanBase}/fleet/${encodeURIComponent(vehicle.id)}`,
@@ -731,6 +419,19 @@ export function buildSitemapEntries(
       priority: '0.8'
     });
   }
+
+  // 4. Core Commercial & Regional SEO Landing Pages
+  push({ loc: `${cleanBase}/online-freight-booking`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
+  push({ loc: `${cleanBase}/partner`, lastmod: EVERGREEN_LASTMOD.partner, changefreq: 'weekly', priority: '0.85' });
+  push({ loc: `${cleanBase}/truck-booking-guwahati`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
+  push({ loc: `${cleanBase}/truck-transport-assam`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
+  push({ loc: `${cleanBase}/truck-loads`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
+  push({ loc: `${cleanBase}/logistics-companies-assam`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
+  push({ loc: `${cleanBase}/northeast-india-transport`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.9' });
+
+  // 5. Company Pages
+  push({ loc: `${cleanBase}/about`, lastmod: EVERGREEN_LASTMOD.company, changefreq: 'monthly', priority: '0.75' });
+  push({ loc: `${cleanBase}/contact`, lastmod: EVERGREEN_LASTMOD.company, changefreq: 'monthly', priority: '0.7' });
 
   return entries;
 }
@@ -967,6 +668,8 @@ export function buildFreightDirectoryJsonLd(baseUrl: string, listings: PublicFre
 export function buildCorridorJsonLd(baseUrl: string, corridor: SeoCorridor): Record<string, any> {
   const cleanBase = baseUrl.replace(/\/$/, '');
   const canonicalUrl = `${cleanBase}/corridors/${encodeURIComponent(corridor.slug)}`;
+  const faqs = buildCorridorFaqs(corridor);
+
   return {
     '@context': 'https://schema.org',
     '@graph': [
@@ -974,7 +677,7 @@ export function buildCorridorJsonLd(baseUrl: string, corridor: SeoCorridor): Rec
         '@type': 'Service',
         '@id': `${canonicalUrl}#corridor-service`,
         name: `${corridor.originCity} to ${corridor.destinationCity} Truck Booking & Freight Transport`,
-        description: `Book Parivahan-verified trucks from ${corridor.originCity}, ${corridor.originState} to ${corridor.destinationCity}, ${corridor.destinationState} (${corridor.distanceKm} km via ${corridor.highway}). Estimated transit ${corridor.transitHours} with live GPS tracking and GST invoicing.`,
+        description: `Book Parivahan-verified trucks from ${corridor.originCity}, ${corridor.originState} to ${corridor.destinationCity}, ${corridor.destinationState} (${corridor.distanceKm} km via ${corridor.highway}). Estimated transit ${corridor.transitHours} with live GPS tracking, direct driver POD payment, and GST invoicing.`,
         serviceType: 'Interstate Commercial Freight Transport',
         url: canonicalUrl,
         provider: { '@id': `${cleanBase}/#organization` },
@@ -992,6 +695,7 @@ export function buildCorridorJsonLd(baseUrl: string, corridor: SeoCorridor): Rec
       },
       {
         '@type': 'BreadcrumbList',
+        '@id': `${canonicalUrl}#breadcrumb`,
         itemListElement: [
           { '@type': 'ListItem', position: 1, name: 'Home', item: `${cleanBase}/` },
           { '@type': 'ListItem', position: 2, name: 'Freight Corridors', item: `${cleanBase}/corridors` },
@@ -1002,6 +706,18 @@ export function buildCorridorJsonLd(baseUrl: string, corridor: SeoCorridor): Rec
             item: canonicalUrl
           }
         ]
+      },
+      {
+        '@type': 'FAQPage',
+        '@id': `${canonicalUrl}#faq`,
+        mainEntity: faqs.map((faq) => ({
+          '@type': 'Question',
+          name: faq.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: faq.answer
+          }
+        }))
       }
     ]
   };
@@ -1400,15 +1116,70 @@ export function resolveRouteSeo(
     const canonicalUrl = `${cleanBase}/corridors/${encodeURIComponent(slug)}`;
 
     if (corridor) {
-      const title = `${corridor.originCity} to ${corridor.destinationCity} Truck Booking | Zuggi`.slice(0, 62);
-      const description = `Hire verified trucks from ${corridor.originCity} to ${corridor.destinationCity} (${corridor.distanceKm} km, ${corridor.transitHours}). Rates from ${formatInr(corridor.startingFareInr)} with live GPS & GST billing.`.slice(0, 160);
+      const title = `${corridor.originCity} to ${corridor.destinationCity} Truck Booking & Rates | Zuggi`;
+      const description = `Book verified trucks from ${corridor.originCity} to ${corridor.destinationCity} (${corridor.distanceKm} km, ${corridor.transitHours}). Rates from ${formatInr(corridor.startingFareInr)}, live GPS & direct POD payment.`;
+      const fareRows = buildCorridorVehicleFares(corridor);
+      const faqs = buildCorridorFaqs(corridor);
+      const relatedCorridors = SEO_CORRIDORS.filter((c) => c.slug !== corridor.slug).slice(0, 6);
+
+      const fareTableRowsHtml = fareRows
+        .map(
+          (row) => `<tr style="border-bottom:1px solid #f1f5f9;">
+            <td style="padding:12px 10px;font-weight:700;"><a href="${cleanBase}/fleet/${encodeURIComponent(row.vehicleId)}" style="color:#171318;text-decoration:none;">${escapeHtml(row.vehicleName)}</a></td>
+            <td style="padding:12px 10px;color:#4b5563;">${escapeHtml(row.capacityLabel)}</td>
+            <td style="padding:12px 10px;color:#4b5563;">${escapeHtml(row.dimensions)}</td>
+            <td style="padding:12px 10px;font-weight:800;color:#E83E83;white-space:nowrap;">${escapeHtml(formatInr(row.minFareInr))} – ${escapeHtml(formatInr(row.maxFareInr))}</td>
+          </tr>`
+        )
+        .join('\n');
+
+      const faqsHtml = faqs
+        .map(
+          (faq) => `<div style="border-bottom:1px solid #f1f5f9;padding:14px 0;">
+            <dt style="font-weight:700;color:#171318;margin-bottom:6px;">${escapeHtml(faq.question)}</dt>
+            <dd style="margin:0;font-size:14px;line-height:1.65;color:#4b5563;">${escapeHtml(faq.answer)}</dd>
+          </div>`
+        )
+        .join('\n');
+
+      const relatedHtml = relatedCorridors
+        .map(
+          (rel) => `<a href="${cleanBase}/corridors/${encodeURIComponent(rel.slug)}" style="color:#E83E83;font-weight:700;text-decoration:none;">${escapeHtml(rel.originCity)} to ${escapeHtml(rel.destinationCity)} (${rel.distanceKm} km)</a>`
+        )
+        .join(' · ');
 
       const bodyHtml = `<section style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:24px;">
-        <p style="margin:0 0 12px;font-weight:700;">Highway: ${escapeHtml(corridor.highway)} · Distance: ${corridor.distanceKm} km · Transit: ${escapeHtml(corridor.transitHours)}</p>
-        <p style="margin:0 0 12px;color:#4b5563;"><strong>Popular Cargo:</strong> ${escapeHtml(corridor.popularCargo)}</p>
-        <p style="margin:0;color:#4b5563;"><strong>Recommended Vehicles:</strong> ${escapeHtml(corridor.recommendedVehicles.join(', '))}</p>
+        <h2 style="font-size:20px;font-weight:800;margin:0 0 12px;color:#171318;">Route Overview: ${escapeHtml(corridor.originCity)} (${escapeHtml(corridor.originState)}) to ${escapeHtml(corridor.destinationCity)} (${escapeHtml(corridor.destinationState)})</h2>
+        <p style="margin:0 0 10px;font-weight:700;">Highway: ${escapeHtml(corridor.highway)} · Distance: ${corridor.distanceKm} km · Estimated Transit: ${escapeHtml(corridor.transitHours)} · Starting Fare: ${escapeHtml(formatInr(corridor.startingFareInr))}</p>
+        <p style="margin:0 0 10px;color:#4b5563;"><strong>Popular Cargo on This Corridor:</strong> ${escapeHtml(corridor.popularCargo)}</p>
+        <p style="margin:0;color:#4b5563;"><strong>Recommended Commercial Vehicles:</strong> ${escapeHtml(corridor.recommendedVehicles.join(', '))}</p>
       </section>
-      <p><a href="${cleanBase}/freight" style="color:#E83E83;font-weight:700;">View Active Freight Loads on This Route →</a></p>`;
+      <section style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:24px;">
+        <h2 style="font-size:20px;font-weight:800;margin:0 0 8px;color:#171318;">${escapeHtml(corridor.originCity)} to ${escapeHtml(corridor.destinationCity)} Vehicle-Wise Indicative Fare Table</h2>
+        <p style="margin:0 0 14px;font-size:13px;color:#4b5563;">Indicative full-truckload (FTL) commercial rates for ${corridor.distanceKm} km along ${escapeHtml(corridor.highway)}. Final freight quote is confirmed directly by verified transporters with 0% hidden charges.</p>
+        <div style="overflow-x:auto;">
+          <table style="width:100%;border-collapse:collapse;font-size:14px;text-align:left;">
+            <thead>
+              <tr style="border-bottom:2px solid #e5e7eb;color:#171318;">
+                <th style="padding:10px;">Vehicle Category</th>
+                <th style="padding:10px;">Payload Capacity</th>
+                <th style="padding:10px;">Deck Size</th>
+                <th style="padding:10px;">Indicative Fare</th>
+              </tr>
+            </thead>
+            <tbody>${fareTableRowsHtml}</tbody>
+          </table>
+        </div>
+      </section>
+      <section style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:24px;">
+        <h2 style="font-size:20px;font-weight:800;margin:0 0 12px;color:#171318;">Frequently Asked Questions — ${escapeHtml(corridor.originCity)} to ${escapeHtml(corridor.destinationCity)} Transport</h2>
+        <dl style="margin:0;">${faqsHtml}</dl>
+      </section>
+      <section style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:20px;margin-bottom:20px;">
+        <h2 style="font-size:17px;font-weight:800;margin:0 0 10px;color:#171318;">Other Popular Freight Corridors</h2>
+        <p style="margin:0;line-height:1.8;font-size:14px;">${relatedHtml}</p>
+      </section>
+      <p><a href="${cleanBase}/corridors" style="color:#E83E83;font-weight:700;">← View All 12 Assam &amp; Northeast Freight Corridors</a></p>`;
 
       return {
         title,
@@ -1416,11 +1187,11 @@ export function resolveRouteSeo(
         canonicalUrl,
         ogType: 'website',
         ogImage: defaultImage,
-        robots: 'index, follow',
+        robots: 'index, follow, max-image-preview:large, max-snippet:-1',
         jsonLd: buildCorridorJsonLd(cleanBase, corridor),
         httpStatus: 200,
         prerenderHtml: renderPrerenderShell(
-          `${corridor.originCity} to ${corridor.destinationCity} Commercial Freight Transport`,
+          `${corridor.originCity} to ${corridor.destinationCity} Truck Booking & Freight Transport`,
           description,
           bodyHtml,
           cleanBase

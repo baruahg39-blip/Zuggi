@@ -3,13 +3,10 @@ Allow: /
 Allow: /sitemap.xml
 Allow: /truck-booking-guwahati
 Allow: /truck-transport-assam
-Allow: /truck-hire-guwahati-dibrugarh
 Allow: /northeast-india-transport
 Allow: /online-freight-booking
 Allow: /truck-loads
 Allow: /logistics-companies-assam
-Allow: /freight
-Allow: /freight/
 Allow: /corridors
 Allow: /corridors/
 Allow: /fleet
@@ -17,6 +14,8 @@ Allow: /fleet/
 Allow: /about
 Allow: /contact
 Allow: /partner
+Disallow: /freight/load_
+Disallow: /delete-account
 Disallow: /api/
 Disallow: /trips/
 Disallow: /track/

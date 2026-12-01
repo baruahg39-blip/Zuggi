@@ -428,23 +428,39 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
               <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
               Live Vehicle GPS Telemetry &amp; Route
             </h3>
-            {(load.deliveryPodPin || load.deliveryOtp) && (
-              <div className="flex flex-wrap items-center gap-2 bg-slate-900 px-3 py-1.5 rounded-lg border border-amber-500/30">
-                <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                <span className="text-xs text-slate-300">Delivery POD PIN:</span>
-                <span className="text-sm font-mono tabular-nums font-black text-amber-400 tracking-widest">
-                  {load.deliveryPodPin || load.deliveryOtp}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void handleResendPinToReceiver()}
-                  disabled={resendingPin}
-                  className="ml-1 px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-[11px] font-bold transition cursor-pointer"
-                >
-                  {resendingPin ? 'Sending...' : 'Resend PIN to Receiver'}
-                </button>
-              </div>
-            )}
+            {(load.deliveryPodPin || load.deliveryOtp) && (() => {
+              const podPin = load.deliveryPodPin || load.deliveryOtp || '';
+              const rawReceiverPhone = (load.receiverPhone || load.delivery.contactPhone || '').replace(/\D/g, '').slice(-10);
+              const receiverName = load.receiverName || load.delivery.contactName || 'Receiver';
+              const waMessage = `Namaste ${receiverName}, your Zuggi freight delivery (Trip/Load ID: ${booking?.id || load.id}, ${load.pickup.city} to ${load.delivery.city}) is on its way. Please share this 4-digit Delivery POD PIN with the driver upon delivery: ${podPin}`;
+              const waHref = `https://wa.me/${rawReceiverPhone.length === 10 ? `91${rawReceiverPhone}` : ''}?text=${encodeURIComponent(waMessage)}`;
+              return (
+                <div className="flex flex-wrap items-center gap-2 bg-slate-900 px-3 py-1.5 rounded-lg border border-amber-500/30">
+                  <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="text-xs text-slate-300">Delivery POD PIN:</span>
+                  <span className="text-sm font-mono tabular-nums font-black text-amber-400 tracking-widest">
+                    {podPin}
+                  </span>
+                  <a
+                    href={waHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ml-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
+                  >
+                    <MessageSquare className="w-3 h-3" />
+                    <span>Share PIN on WhatsApp</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void handleResendPinToReceiver()}
+                    disabled={resendingPin}
+                    className="px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-[11px] font-bold transition cursor-pointer"
+                  >
+                    {resendingPin ? 'Sending...' : 'Resend PIN'}
+                  </button>
+                </div>
+              );
+            })()}
           </div>
 
           <ShipperLiveTrackingScreen
@@ -601,31 +617,49 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                   <span className="font-semibold text-slate-100">{assignedTransporterName}</span>
                 </div>
 
-                {/* Delivery POD PIN Box with Resend PIN to Receiver */}
-                {(load.deliveryPodPin || load.deliveryOtp) && (
-                  <div className="p-3 rounded-xl bg-slate-950 border border-amber-500/30 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <span className="text-[11px] text-slate-400 block">4-Digit Delivery POD PIN</span>
-                        <span className="text-lg font-mono tabular-nums font-black text-amber-400 tracking-widest">
-                          {load.deliveryPodPin || load.deliveryOtp}
-                        </span>
+                {/* Delivery POD PIN Box with Share PIN on WhatsApp + Resend PIN */}
+                {(load.deliveryPodPin || load.deliveryOtp) && (() => {
+                  const podPin = load.deliveryPodPin || load.deliveryOtp || '';
+                  const rawReceiverPhone = (load.receiverPhone || load.delivery.contactPhone || '').replace(/\D/g, '').slice(-10);
+                  const receiverName = load.receiverName || load.delivery.contactName || 'Receiver';
+                  const waMessage = `Namaste ${receiverName}, your Zuggi freight delivery (Trip/Load ID: ${booking.id} / ${load.id}, ${load.pickup.city} to ${load.delivery.city}) is assigned. Please share this 4-digit Delivery POD PIN with the driver upon unloading: ${podPin}`;
+                  const waHref = `https://wa.me/${rawReceiverPhone.length === 10 ? `91${rawReceiverPhone}` : ''}?text=${encodeURIComponent(waMessage)}`;
+                  return (
+                    <div className="p-3 rounded-xl bg-slate-950 border border-amber-500/30 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="text-[11px] text-slate-400 block">4-Digit Delivery POD PIN</span>
+                          <span className="text-lg font-mono tabular-nums font-black text-amber-400 tracking-widest">
+                            {podPin}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <a
+                            href={waHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            <span>Share PIN on WhatsApp</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => void handleResendPinToReceiver()}
+                            disabled={resendingPin}
+                            className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-[11px] font-bold transition cursor-pointer"
+                          >
+                            {resendingPin ? 'Sending...' : 'Resend PIN'}
+                          </button>
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleResendPinToReceiver()}
-                        disabled={resendingPin}
-                        className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-[11px] font-bold transition cursor-pointer"
-                      >
-                        {resendingPin ? 'Sending...' : 'Resend PIN to Receiver'}
-                      </button>
+                      <div className="text-[11px] text-slate-400">
+                        Receiver: <strong className="text-slate-200">{receiverName}</strong>{' '}
+                        {rawReceiverPhone ? `(+91 ${rawReceiverPhone})` : ''}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-400">
-                      Receiver: <strong className="text-slate-200">{load.receiverName || load.delivery.contactName}</strong>{' '}
-                      {load.receiverPhone || load.delivery.contactPhone ? `(${load.receiverPhone || load.delivery.contactPhone})` : ''}
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* 1-Tap Direct Call & WhatsApp Driver */}
                 <div className="flex flex-wrap items-center gap-2 pt-1">

@@ -6,6 +6,7 @@ import {
   verifyUserTokenFromReq,
   isCsrfSafeMutation,
   issueUserSessionToken,
+  setUserSessionCookie,
   findSupabaseUserById,
   findSupabaseUserByPhone,
   findSupabaseBookingById,
@@ -15,6 +16,7 @@ import {
   type SupabaseSyncTable
 } from './supabase.js';
 import { listActiveTripsInMemory, applyAdminTripOverride, type TripStatus } from './trips.js';
+import { sendDiotpSms, verifyDiotpSms } from './diotp.js';
 
 export interface ZuggiAppSettingsPayload {
   platform_commission: {
@@ -1177,69 +1179,85 @@ zuggiOpsRouter.post('/ops/admin/creator-earnings/:id/pay', async (req, res) => {
 zuggiOpsRouter.post('/creator/send-otp', async (req, res) => {
   const phone10 = normalizeTenDigitPhone(req.body?.phone);
   if (phone10.length !== 10) {
-    return res.status(400).json({ success: false, message: 'Enter a valid 10-digit registered Creator mobile number.' });
+    return res.status(400).json({ ok: false, success: false, message: 'Enter a valid 10-digit registered Creator mobile number.' });
   }
   const creators = await listCreators();
   const creator = creators.find((c) => normalizeTenDigitPhone(c.phone) === phone10);
   if (!creator) {
     return res.status(404).json({
+      ok: false,
       success: false,
       message: 'This mobile number is not registered as a Zuggi Creator. Contact Zuggi Admin to enroll.'
     });
   }
   if (creator.status === 'DISABLED') {
-    return res.status(403).json({ success: false, message: 'This creator account has been disabled by Admin.' });
+    return res.status(403).json({ ok: false, success: false, message: 'This creator account has been disabled by Admin.' });
   }
 
-  const otp = String(crypto.randomInt(100000, 999999));
-  creatorOtpStore.set(phone10, {
-    otpHash: hashOtp(phone10, otp),
-    expiresAt: Date.now() + 5 * 60 * 1000,
-    attempts: 0
+  const result = await sendDiotpSms({
+    phone: phone10,
+    correlationId: (req as any).correlationId
   });
 
-  const smsRes = await dispatchSmsViaGateway(
-    phone10,
-    `Your Zuggi Creator Portal login OTP is ${otp}. Valid for 5 minutes.`
-  );
+  if (!result.ok) {
+    return res.status(result.status).json({
+      ok: false,
+      success: false,
+      code: result.code,
+      ...(result.retryAfterSeconds ? { retry_after: result.retryAfterSeconds } : {}),
+      message: result.message
+    });
+  }
 
-  // Return devOtp only when SMS gateway is not configured in preview/dev mode
-  const isRealSmsConfigured = Boolean((process.env.HTTPSMS_API_KEY || '').trim() && (process.env.MY_JIO_PHONE_NUMBER || '').trim());
   return res.json({
+    ok: true,
     success: true,
-    message: `6-digit OTP sent to +91 ${phone10}.`,
-    gateway: smsRes.gateway,
-    ...(isRealSmsConfigured ? {} : { previewOtp: otp })
+    request_id: result.request_id,
+    expires_at: result.expires_at,
+    deliveryMode: result.deliveryMode,
+    message: result.message,
+    ...(result.previewOtp ? { previewOtp: result.previewOtp } : {})
   });
 });
 
 zuggiOpsRouter.post('/creator/verify-otp', async (req, res) => {
   const phone10 = normalizeTenDigitPhone(req.body?.phone);
-  const otp = sanitizeText(req.body?.otp, 8);
-  if (phone10.length !== 10 || !/^\d{6}$/.test(otp)) {
-    return res.status(400).json({ success: false, message: 'Enter a valid 10-digit mobile number and 6-digit OTP.' });
+  const requestId = sanitizeText(req.body?.request_id || '', 160);
+  const submittedCode = sanitizeText(req.body?.code ?? req.body?.otp ?? '', 10);
+
+  if (phone10.length !== 10 || !requestId || !/^\d{4,8}$/.test(submittedCode)) {
+    return res.status(400).json({
+      ok: false,
+      success: false,
+      verified: false,
+      message: 'Enter your 10-digit mobile number and the OTP verification code.'
+    });
   }
 
-  const stored = creatorOtpStore.get(phone10);
-  if (!stored || Date.now() > stored.expiresAt) {
-    return res.status(400).json({ success: false, message: 'OTP expired. Please request a new OTP.' });
-  }
-  if (stored.attempts >= 5) {
-    creatorOtpStore.delete(phone10);
-    return res.status(429).json({ success: false, message: 'Too many invalid attempts. Request a new OTP.' });
+  const verified = await verifyDiotpSms({
+    phone: phone10,
+    requestId,
+    code: submittedCode,
+    correlationId: (req as any).correlationId
+  });
+
+  if (!verified.ok || !verified.verified) {
+    return res.status(verified.status).json({
+      ok: false,
+      success: false,
+      verified: false,
+      code: verified.code,
+      message: verified.message
+    });
   }
 
-  const providedHash = hashOtp(phone10, otp);
-  if (!crypto.timingSafeEqual(Buffer.from(providedHash), Buffer.from(stored.otpHash))) {
-    stored.attempts += 1;
-    return res.status(401).json({ success: false, message: 'Incorrect OTP. Please try again.' });
-  }
-
-  creatorOtpStore.delete(phone10);
   const creators = await listCreators();
   const creator = creators.find((c) => normalizeTenDigitPhone(c.phone) === phone10);
   if (!creator) {
-    return res.status(404).json({ success: false, message: 'Creator profile not found.' });
+    return res.status(404).json({ ok: false, success: false, message: 'Creator profile not found.' });
+  }
+  if (creator.status === 'DISABLED') {
+    return res.status(403).json({ ok: false, success: false, message: 'This creator account has been disabled by Admin.' });
   }
 
   const sessionToken = issueUserSessionToken({
@@ -1247,9 +1265,12 @@ zuggiOpsRouter.post('/creator/verify-otp', async (req, res) => {
     phone: creator.phone,
     role: 'creator'
   });
+  setUserSessionCookie(req, res, sessionToken);
 
   return res.json({
+    ok: true,
     success: true,
+    verified: true,
     sessionToken,
     creator
   });

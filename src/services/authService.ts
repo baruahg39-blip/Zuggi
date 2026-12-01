@@ -50,7 +50,7 @@ class AuthService {
   private attemptCount = 0;
   private maxAttempts = 3;
   private lastOtpSentTime = 0;
-  private cooldownMs = 60000;
+  private cooldownMs = 30000;
 
   constructor() {
     // Restore cooldown from sessionStorage if available

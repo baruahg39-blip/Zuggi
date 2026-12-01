@@ -17,6 +17,7 @@ import { commissionRouter } from './server/commission.js';
 import { kycRouter } from './server/kyc.js';
 import { zuggiOpsRouter } from './server/zuggiOps.js';
 import { tripsRouter, anonymizeDriverDataByPhone } from './server/trips.js';
+import { isDiotpConfigured, sendDiotpSms, verifyDiotpSms, clearDiotpRequestsForPhone } from './server/diotp.js';
 import {
   supabaseRouter,
   isSupabaseConfigured,
@@ -165,14 +166,12 @@ function normalizeIndianE164(raw: unknown): string {
 
 // Health check endpoint (boolean capability flags only — zero secrets or PII)
 app.get('/api/health', (_req, res) => {
-  const apiKey = (process.env.HTTPSMS_API_KEY || '').trim();
-  const fromPhone = normalizeIndianE164(process.env.MY_JIO_PHONE_NUMBER || '');
   res.json({
     status: 'ok',
     timestamp: new Date().toISOString(),
     service: 'Zuggi Freight Server',
-    gateway: 'SIM / httpSMS',
-    smsGatewayConfigured: Boolean(apiKey && fromPhone),
+    gateway: isDiotpConfigured() ? 'DiOTP' : 'Local Dev Fallback',
+    smsGatewayConfigured: isDiotpConfigured(),
     supabaseConfigured: isSupabaseConfigured()
   });
 });
@@ -241,237 +240,135 @@ app.use('/api/trips', tripsRouter);
 // --- SUPABASE DATABASE SYNC & BOOTSTRAP ROUTES ---
 app.use('/api/db', supabaseRouter);
 
-// --- HTTPSMS JIO GATEWAY OTP AUTHENTICATION ---
+// --- DIOTP LIVE SMS OTP AUTHENTICATION (with clean local-dev fallback) ---
 
-interface OtpRecord {
-  otp: string;
-  expiresAt: number;
-  lastSentAt: number;
-}
-
-// In-memory OTP store
-const otpStore = new Map<string, OtpRecord>();
-
-// 1. Endpoint: Request & Send OTP via httpSMS Android Jio Gateway (Rate limited: 5/min/IP or 3/hr/IP for resets)
+// 1. Endpoint: Send OTP via DiOTP (POST https://api-diotp.diorbit.com/v1/otp/send)
 app.post('/api/auth/send-otp', conditionalResetOtpRateLimiter, async (req, res) => {
   try {
-    let { phone } = req.body || {};
-
-    if (!phone) {
-      return res.status(400).json({ success: false, message: 'Phone number is required.' });
-    }
-
-    // Clean phone number (strip spaces, dashes, parentheses)
-    phone = String(phone).replace(/[\s\-()]/g, '');
-
-    // Format to E.164 standard with +91 if user entered 10 digits
-    if (/^[6-9]\d{9}$/.test(phone)) {
-      phone = `+91${phone}`;
-    } else if (/^91[6-9]\d{9}$/.test(phone)) {
-      phone = `+${phone}`;
-    }
-
-    if (!/^\+91[6-9]\d{9}$/.test(phone)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please enter a valid 10-digit Indian mobile number.'
-      });
-    }
-
-    const now = Date.now();
-    const existing = otpStore.get(phone);
-
-    // Rate-limit: 60 seconds cooldown per phone number to protect SMS quota
-    if (existing && now - existing.lastSentAt < 60 * 1000) {
-      const waitSeconds = Math.ceil((60 * 1000 - (now - existing.lastSentAt)) / 1000);
-      return res.status(429).json({
-        success: false,
-        message: `Please wait ${waitSeconds} seconds before requesting a new OTP.`
-      });
-    }
-
-    // Generate cryptographically secure 6-digit numeric OTP (zero hardcoded test codes)
-    const otp = String(crypto.randomInt(100000, 1000000));
-    const expiresAt = now + 10 * 60 * 1000; // 10-minute validity
-
-    const apiKey = (process.env.HTTPSMS_API_KEY || '').trim();
-    const rawFromPhone = (process.env.MY_JIO_PHONE_NUMBER || '').trim();
-    const fromPhone = normalizeIndianE164(rawFromPhone);
-
-    let smsDispatched = false;
-    let gatewayFailureReason = '';
-
-    if (apiKey && fromPhone) {
-      try {
-        const response = await fetch('https://api.httpsms.com/v1/messages/send', {
-          method: 'POST',
-          headers: {
-            'x-api-key': apiKey,
-            'Content-Type': 'application/json',
-            'Accept': 'application/json'
-          },
-          body: JSON.stringify({
-            content: `Your Zuggi login OTP is: ${otp}. Valid for 10 minutes. Please do not share it with anyone.`,
-            from: fromPhone,
-            to: phone
-          })
-        });
-
-        const result = await response.json().catch(() => ({}));
-        const isSuccessStatus =
-          response.ok &&
-          result?.status !== 'error' &&
-          (result?.status === 'success' || Boolean(result?.data?.id) || response.status === 200 || response.status === 201 || response.status === 202);
-
-        if (isSuccessStatus) {
-          smsDispatched = true;
-        } else {
-          gatewayFailureReason = String(result?.message || result?.status || `HTTP_${response.status}`).slice(0, 120);
-          console.warn(
-            `[httpSMS Gateway Notice] correlationId=${req.correlationId} status=${response.status} reason=${gatewayFailureReason}`
-          );
-        }
-      } catch {
-        gatewayFailureReason = 'network_unreachable';
-        console.warn(`[httpSMS Gateway Network Notice] correlationId=${req.correlationId} SMS gateway unreachable.`);
-      }
-    } else if (IS_PRODUCTION) {
-      gatewayFailureReason = !apiKey
-        ? 'missing_httpsms_api_key'
-        : !rawFromPhone
-          ? 'missing_sender_phone'
-          : 'invalid_sender_phone_format';
-      console.warn(`[httpSMS Config Notice] correlationId=${req.correlationId} reason=${gatewayFailureReason}`);
-    }
-
-    if (smsDispatched) {
-      otpStore.set(phone, {
-        otp,
-        expiresAt,
-        lastSentAt: now
-      });
-      return res.json({
-        success: true,
-        deliveryMode: 'sms',
-        message: 'OTP sent successfully to your mobile number.'
-      });
-    }
-
-    if (IS_PRODUCTION) {
-      // Do NOT record a 60s cooldown when SMS dispatch fails so users can retry right away
-      return res.status(503).json({
-        success: false,
-        code: gatewayFailureReason || 'SMS_GATEWAY_UNAVAILABLE',
-        message:
-          'SMS delivery service is temporarily unavailable. Please try again shortly, or sign in with your Passcode if you already have an account.'
-      });
-    }
-
-    // Non-production preview fallback when SMS gateway env vars are not configured or gateway returned an error
-    otpStore.set(phone, {
-      otp,
-      expiresAt,
-      lastSentAt: now
+    const result = await sendDiotpSms({
+      phone: req.body?.phone,
+      correlationId: req.correlationId
     });
+
+    if (!result.ok) {
+      return res.status(result.status).json({
+        ok: false,
+        success: false,
+        code: result.code,
+        ...(result.retryAfterSeconds ? { retry_after: result.retryAfterSeconds } : {}),
+        message: result.message
+      });
+    }
+
     return res.json({
+      ok: true,
       success: true,
-      deliveryMode: 'preview',
-      message: `Preview verification OTP generated: ${otp}`,
-      otp
+      request_id: result.request_id,
+      expires_at: result.expires_at,
+      deliveryMode: result.deliveryMode,
+      message: result.message,
+      ...(result.previewOtp ? { otp: result.previewOtp, previewOtp: result.previewOtp } : {})
     });
   } catch (error: any) {
     console.error(`[Send OTP Server Error] correlationId=${req.correlationId} code=${error?.code || 'unexpected_error'}`);
     return res.status(500).json({
+      ok: false,
       success: false,
       message: 'Internal server error sending OTP.'
     });
   }
 });
 
-// 2. Endpoint: Verify OTP (Rate limited: 5/min/IP)
+// 2. Endpoint: Verify OTP via DiOTP (POST https://api-diotp.diorbit.com/v1/otp/verify)
 app.post('/api/auth/verify-otp', loginRateLimiter, async (req, res) => {
   try {
-    let { phone, otp } = req.body || {};
+    const { phone, request_id, code, otp } = req.body || {};
+    const submittedCode = code !== undefined && code !== null ? code : otp;
 
-    if (!phone || !otp) {
+    if (!phone || !request_id || !submittedCode) {
       return res.status(400).json({
+        ok: false,
         success: false,
-        message: 'Phone number and OTP code are required.'
+        verified: false,
+        message: 'Phone number, OTP request ID, and verification code are required.'
       });
     }
 
-    phone = String(phone).replace(/[\s\-()]/g, '');
-    if (/^[6-9]\d{9}$/.test(phone)) {
-      phone = `+91${phone}`;
-    } else if (/^91[6-9]\d{9}$/.test(phone)) {
-      phone = `+${phone}`;
+    const result = await verifyDiotpSms({
+      phone,
+      requestId: request_id,
+      code: submittedCode,
+      correlationId: req.correlationId
+    });
+
+    if (!result.ok || !result.verified || !result.phone10) {
+      return res.status(result.status).json({
+        ok: false,
+        success: false,
+        verified: false,
+        code: result.code,
+        message: result.message
+      });
     }
 
-    const cleanOtp = String(otp).trim();
+    const clean10 = result.phone10;
+    const verifiedPhone = `+91${clean10}`;
 
-    const issueVerifiedSession = async (verifiedPhone: string) => {
-      const clean10 = normalizeTenDigitPhone(verifiedPhone);
-      let resetToken = '';
-      let existingUser: any = null;
-      if (clean10) {
-        otpVerifiedStore.set(clean10, Date.now() + OTP_VERIFIED_TTL_MS);
-        resetToken = crypto.randomBytes(24).toString('hex');
-        passcodeResetTokenStore.set(clean10, {
-          token: resetToken,
-          expiresAt: Date.now() + PASSCODE_RESET_TOKEN_TTL_MS
-        });
-        existingUser = passcodeUserStore.get(clean10) || (await findSupabaseUserByPhone(clean10)) || null;
-        if (existingUser) {
-          passcodeUserStore.set(clean10, existingUser);
-        }
-      }
-      const sessionToken = existingUser ? issueUserSessionToken(existingUser) : undefined;
-      if (sessionToken) {
-        setUserSessionCookie(req, res, sessionToken);
-      }
-      return {
-        success: true,
-        verified: true,
-        phone: verifiedPhone,
-        resetToken,
-        sessionToken,
-        existingUser: sanitizeUserForClient(existingUser)
+    otpVerifiedStore.set(clean10, Date.now() + OTP_VERIFIED_TTL_MS);
+    const resetToken = crypto.randomBytes(24).toString('hex');
+    passcodeResetTokenStore.set(clean10, {
+      token: resetToken,
+      expiresAt: Date.now() + PASSCODE_RESET_TOKEN_TTL_MS
+    });
+
+    let userRecord: any = passcodeUserStore.get(clean10) || (await findSupabaseUserByPhone(clean10)) || null;
+    if (!userRecord) {
+      // Provision initial user shell in zuggi_users (name='' keeps new-user onboarding intact)
+      const nowIso = new Date().toISOString();
+      userRecord = {
+        id: `usr_${clean10}`,
+        name: '',
+        phone: `+91 ${clean10}`,
+        email: `${clean10}@zuggi.in`,
+        role: 'customer',
+        city: 'Guwahati',
+        state: 'Assam',
+        isVerified: true,
+        hasPasscode: false,
+        createdAt: nowIso
       };
-    };
+      await upsertSupabaseRecords('zuggi_users', [userRecord], { isAdmin: false });
+    }
+    passcodeUserStore.set(clean10, userRecord);
 
-    const record = otpStore.get(phone);
-
-    if (!record) {
-      return res.status(400).json({
+    if (userRecord.isBlocked) {
+      clearSessionCookies(req, res);
+      return res.status(403).json({
+        ok: false,
         success: false,
-        message: 'No OTP requested for this phone number or it has expired.'
+        verified: false,
+        message: `Account suspended: ${userRecord.blockedReason || 'Blocked by Super Admin'}.`
       });
     }
 
-    if (Date.now() > record.expiresAt) {
-      otpStore.delete(phone);
-      return res.status(400).json({
-        success: false,
-        message: 'This OTP has expired. Please request a new one.'
-      });
-    }
+    const sessionToken = issueUserSessionToken(userRecord);
+    setUserSessionCookie(req, res, sessionToken);
 
-    const expectedBuf = Buffer.from(record.otp);
-    const providedBuf = Buffer.from(cleanOtp);
-    if (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Incorrect OTP. Please check the digits and try again.'
-      });
-    }
-
-    // OTP matched: remove it to prevent replay attacks and grant 15-minute passcode-setup / reset window
-    otpStore.delete(phone);
-    return res.json(await issueVerifiedSession(phone));
+    return res.json({
+      ok: true,
+      success: true,
+      verified: true,
+      phone: verifiedPhone,
+      resetToken,
+      sessionToken,
+      existingUser: sanitizeUserForClient(userRecord)
+    });
   } catch (error: any) {
     console.error(`[Verify OTP Server Error] correlationId=${req.correlationId} code=${error?.code || 'verify_otp_error'}`);
     return res.status(500).json({
+      ok: false,
       success: false,
+      verified: false,
       message: 'Internal server error verifying OTP.'
     });
   }
@@ -925,7 +822,7 @@ app.post('/api/auth/request-account-deletion', authActionRateLimiter, async (req
     passcodeResetTokenStore.delete(clean10);
     passcodeAttemptStore.delete(clean10);
     otpVerifiedStore.delete(clean10);
-    otpStore.delete(`+91${clean10}`);
+    clearDiotpRequestsForPhone(clean10);
 
     // 2. Purge matching contact inquiries & trip/driver phone records
     for (let i = contactInquiries.length - 1; i >= 0; i--) {

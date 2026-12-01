@@ -34,6 +34,8 @@ export const CreatorPortal: React.FC<CreatorPortalProps> = ({ onBackHome }) => {
   const [phoneInput, setPhoneInput] = useState('');
   const [otpInput, setOtpInput] = useState('');
   const [otpSent, setOtpSent] = useState(false);
+  const [otpRequestId, setOtpRequestId] = useState('');
+  const [resendCountdown, setResendCountdown] = useState(0);
   const [previewOtp, setPreviewOtp] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
@@ -88,8 +90,16 @@ export const CreatorPortal: React.FC<CreatorPortalProps> = ({ onBackHome }) => {
     }
   }, []);
 
-  const handleSendOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    if (resendCountdown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCountdown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCountdown]);
+
+  const handleSendOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     setAuthError('');
     const digits = phoneInput.replace(/\D/g, '').slice(-10);
     if (digits.length !== 10) {
@@ -99,11 +109,16 @@ export const CreatorPortal: React.FC<CreatorPortalProps> = ({ onBackHome }) => {
     setAuthLoading(true);
     try {
       const res = await zuggiOpsClient.sendCreatorOtp(digits);
-      if (!res.success) {
+      if (!res.ok && !res.success) {
+        if (Number(res.retry_after) > 0) {
+          setResendCountdown(Math.min(120, Math.ceil(Number(res.retry_after))));
+        }
         setAuthError(res.message || 'Could not send OTP. Confirm your creator account is active.');
         return;
       }
+      setOtpRequestId(String(res.request_id || ''));
       setOtpSent(true);
+      setResendCountdown(30);
       setPreviewOtp(res.previewOtp || null);
       showToast('OTP sent to your registered mobile number.', 'success');
     } catch {
@@ -122,15 +137,20 @@ export const CreatorPortal: React.FC<CreatorPortalProps> = ({ onBackHome }) => {
       setAuthError('Enter the 6-digit OTP sent to your phone.');
       return;
     }
+    if (!otpRequestId) {
+      setAuthError('OTP session expired. Please resend OTP.');
+      return;
+    }
     setAuthLoading(true);
     try {
-      const res = await zuggiOpsClient.verifyCreatorOtp(digits, cleanOtp);
-      if (!res.success) {
+      const res = await zuggiOpsClient.verifyCreatorOtp(digits, otpRequestId, cleanOtp);
+      if (!res.ok && !res.success) {
         setAuthError(res.message || 'Invalid or expired OTP.');
         return;
       }
       showToast(`Welcome back, ${res.creator?.fullName || 'Creator'}!`, 'success');
       setOtpInput('');
+      setOtpRequestId('');
       setPreviewOtp(null);
       await loadDashboard(true);
     } catch {
@@ -144,6 +164,8 @@ export const CreatorPortal: React.FC<CreatorPortalProps> = ({ onBackHome }) => {
     zuggiOpsClient.setCreatorToken(null);
     setDashboard(null);
     setOtpSent(false);
+    setOtpRequestId('');
+    setResendCountdown(0);
     setOtpInput('');
     setPreviewOtp(null);
     showToast('Signed out of Creator Portal.', 'info');
@@ -291,6 +313,7 @@ export const CreatorPortal: React.FC<CreatorPortalProps> = ({ onBackHome }) => {
                     type="button"
                     onClick={() => {
                       setOtpSent(false);
+                      setOtpRequestId('');
                       setOtpInput('');
                       setPreviewOtp(null);
                     }}
@@ -302,7 +325,7 @@ export const CreatorPortal: React.FC<CreatorPortalProps> = ({ onBackHome }) => {
 
                 {previewOtp && (
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                    Verification code (SMS sandbox):{' '}
+                    Verification code (local dev):{' '}
                     <span className="font-mono font-black tracking-widest">{previewOtp}</span>
                   </div>
                 )}
@@ -335,6 +358,19 @@ export const CreatorPortal: React.FC<CreatorPortalProps> = ({ onBackHome }) => {
                   )}
                   <span>Verify & Open Dashboard</span>
                 </button>
+
+                <div className="flex items-center justify-center pt-1">
+                  <button
+                    type="button"
+                    disabled={authLoading || resendCountdown > 0}
+                    onClick={() => void handleSendOtp()}
+                    className="text-xs font-bold text-[#E83E83] hover:underline disabled:text-[#77717A] disabled:no-underline cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    {resendCountdown > 0
+                      ? `Resend OTP in ${resendCountdown}s`
+                      : 'Resend OTP'}
+                  </button>
+                </div>
               </form>
             )}
 

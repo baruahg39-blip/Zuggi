@@ -76,6 +76,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [showLoginPasscode, setShowLoginPasscode] = useState(false);
   const [isLoggingInPasscode, setIsLoggingInPasscode] = useState(false);
   const [isOtpSent, setIsOtpSent] = useState(false);
+  const [otpRequestId, setOtpRequestId] = useState('');
   const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
   const [isSending, setIsSending] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -140,6 +141,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setConfirmPasscode('');
       setOtpDigits(['', '', '', '', '', '']);
       setIsOtpSent(false);
+      setOtpRequestId('');
     }
   }, [isOpen, initialRole, portalMode]);
 
@@ -206,6 +208,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setResetAccountNotFound(false);
     setAccountStatus({ checkedPhone: '', exists: false, hasPasscode: false, isChecking: false });
     setIsOtpSent(false);
+    setOtpRequestId('');
     setOtpDigits(['', '', '', '', '', '']);
     setIsSending(false);
     setIsVerifying(false);
@@ -248,6 +251,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setOwnerError('');
     setInfoMessage('');
     setIsOtpSent(false);
+    setOtpRequestId('');
     setIsResettingPasscode(false);
     setOtpDigits(['', '', '', '', '', '']);
     if (portal === 'admin') {
@@ -333,15 +337,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       const data = await res.json().catch(() => ({}));
 
-      if (!res.ok || !data.success) {
+      if (!res.ok || (!data.ok && !data.success)) {
+        if (res.status === 429 && Number(data.retry_after) > 0) {
+          setCountdown(Number(data.retry_after));
+        }
         throw new Error(data.message || 'Unable to send OTP via SMS gateway.');
       }
 
+      setOtpRequestId(String(data.request_id || ''));
       setIsOtpSent(true);
       setInfoMessage(data.message || 'Verification code sent to your phone!');
-      setCountdown(60); // 60s cooldown to protect Jio SMS balance
-      if (data.otp) {
-        setOtpDigits(String(data.otp).split('').slice(0, 6));
+      setCountdown(30); // 30s countdown matching DiOTP resend_cooldown
+      if (data.otp || data.previewOtp) {
+        setOtpDigits(String(data.otp || data.previewOtp).split('').slice(0, 6));
       } else {
         setOtpDigits(['', '', '', '', '', '']);
       }
@@ -352,7 +360,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  // 2. Verify OTP with our Express backend
+  // 2. Verify OTP with our Express backend (DiOTP /v1/otp/verify)
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage('');
@@ -363,18 +371,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
+    if (!otpRequestId) {
+      setErrorMessage('OTP session missing or expired. Please tap Resend SMS OTP.');
+      return;
+    }
+
     setIsVerifying(true);
     try {
       const res = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-        body: JSON.stringify({ phone, otp: code })
+        body: JSON.stringify({ phone, request_id: otpRequestId, code, otp: code })
       });
 
       const data = await res.json().catch(() => ({}));
 
-      if (!res.ok || !data.success) {
+      if (!res.ok || (!data.ok && !data.success)) {
         throw new Error(data.message || 'Incorrect or expired OTP code.');
       }
 
@@ -536,14 +549,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         body: JSON.stringify({ phone: clean, purpose: 'reset_passcode' })
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
+      if (!res.ok || (!data.ok && !data.success)) {
+        if (res.status === 429 && Number(data.retry_after) > 0) {
+          setCountdown(Number(data.retry_after));
+        }
         throw new Error(data.message || 'Unable to send reset OTP right now.');
       }
 
+      setOtpRequestId(String(data.request_id || ''));
       setInfoMessage(data.message || '6-digit reset OTP sent to your mobile number.');
-      setCountdown(60);
-      if (data.otp) {
-        setOtpDigits(String(data.otp).split('').slice(0, 6));
+      setCountdown(30); // 30s countdown matching DiOTP resend_cooldown
+      if (data.otp || data.previewOtp) {
+        setOtpDigits(String(data.otp || data.previewOtp).split('').slice(0, 6));
       } else {
         setOtpDigits(['', '', '', '', '', '']);
       }
@@ -566,16 +583,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
+    if (!otpRequestId) {
+      setErrorMessage('OTP session missing or expired. Please request a new OTP.');
+      return;
+    }
+
     setIsVerifying(true);
     try {
       const res = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-        body: JSON.stringify({ phone, otp: code })
+        body: JSON.stringify({ phone, request_id: otpRequestId, code, otp: code })
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
+      if (!res.ok || (!data.ok && !data.success)) {
         throw new Error(data.message || 'Incorrect or expired OTP code.');
       }
       if (data.sessionToken) {

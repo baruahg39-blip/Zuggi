@@ -332,28 +332,40 @@ export const zuggiOpsClient = {
     }
   },
 
-  async sendCreatorOtp(phone: string): Promise<{ success: boolean; message?: string; previewOtp?: string }> {
+  async sendCreatorOtp(phone: string): Promise<{
+    ok?: boolean;
+    success: boolean;
+    request_id?: string;
+    expires_at?: string;
+    retry_after?: number;
+    message?: string;
+    previewOtp?: string;
+  }> {
     const res = await fetch('/api/creator/send-otp', {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
       body: JSON.stringify({ phone })
     });
     return res.json();
   },
 
-  async verifyCreatorOtp(phone: string, otp: string): Promise<{
+  async verifyCreatorOtp(phone: string, requestId: string, code: string): Promise<{
+    ok?: boolean;
     success: boolean;
+    verified?: boolean;
     sessionToken?: string;
     creator?: ZuggiCreator;
     message?: string;
   }> {
     const res = await fetch('/api/creator/verify-otp', {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-      body: JSON.stringify({ phone, otp })
+      body: JSON.stringify({ phone, request_id: requestId, code, otp: code })
     });
     const data = await res.json();
-    if (data?.success && data.sessionToken) {
+    if ((data?.ok || data?.success) && data.sessionToken) {
       this.setCreatorToken(data.sessionToken);
     }
     return data;

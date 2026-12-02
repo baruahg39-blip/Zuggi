@@ -35,6 +35,10 @@ import {
   VehicleCategoryType
 } from '../types';
 import {
+  triggerNewLoadPushNotification,
+  triggerLoadStatusPushNotification
+} from './fcmClient';
+import {
   DEFAULT_GEOFENCE_CONFIG,
   evaluateGeofenceCrossing,
   buildGeofenceEventMessage,
@@ -857,6 +861,19 @@ class LogisticsStore {
       const res = await this.syncLoadToCloud(boundLoad);
       if (res.ok) {
         publishedCount++;
+        const vehicleMeta = this.getVehicleCategories().find(
+          (c) => c.id === boundLoad.requiredVehicleCategory
+        );
+        triggerNewLoadPushNotification(
+          {
+            loadId: boundLoad.id,
+            pickupCity: boundLoad.pickup.city,
+            dropCity: boundLoad.delivery.city,
+            vehicleType: vehicleMeta?.name || boundLoad.requiredVehicleCategory,
+            freightAmount: boundLoad.targetBudgetInr || 0
+          },
+          (includeJson) => this.buildAuthHeaders(includeJson)
+        );
       }
     }
     return publishedCount;
@@ -1390,6 +1407,23 @@ class LogisticsStore {
       linkId: id
     });
 
+    // Trigger real FCM Web Push multicast to all registered drivers
+    if (!options?.skipImmediateSync) {
+      const vehicleMeta = this.getVehicleCategories().find(
+        (c) => c.id === newLoad.requiredVehicleCategory
+      );
+      triggerNewLoadPushNotification(
+        {
+          loadId: newLoad.id,
+          pickupCity: newLoad.pickup.city,
+          dropCity: newLoad.delivery.city,
+          vehicleType: vehicleMeta?.name || newLoad.requiredVehicleCategory,
+          freightAmount: newLoad.targetBudgetInr || 0
+        },
+        (includeJson) => this.buildAuthHeaders(includeJson)
+      );
+    }
+
     this.triggerChange();
     return newLoad;
   }
@@ -1520,6 +1554,8 @@ class LogisticsStore {
 
     // Notify customer
     if (load) {
+      const bidTitle = `New Bid: ₹${quoteData.quoteAmountInr.toLocaleString('en-IN')}`;
+      const bidBody = `${quoteData.transporterName} (${quoteData.vehicleRegNumber}) bid on your load ${load.pickup.city} → ${load.delivery.city}.`;
       this.addNotification({
         recipientRole: 'customer',
         recipientId: load.customerId,
@@ -1528,6 +1564,15 @@ class LogisticsStore {
         type: 'bid_received',
         linkId: load.id
       });
+      triggerLoadStatusPushNotification(
+        {
+          targetUserId: load.customerId,
+          title: bidTitle,
+          body: bidBody,
+          loadId: load.id
+        },
+        (includeJson) => this.buildAuthHeaders(includeJson)
+      );
     }
 
     this.triggerChange();
@@ -1594,6 +1639,8 @@ class LogisticsStore {
     this.syncToSupabase('zuggi_quotations', q);
 
     if (load) {
+      const revTitle = `Revised Bid: ₹${newAmount.toLocaleString('en-IN')}`;
+      const revBody = `${q.transporterName} updated quotation to ₹${newAmount.toLocaleString('en-IN')} for ${load.pickup.city} → ${load.delivery.city}.`;
       this.addNotification({
         recipientRole: 'customer',
         recipientId: load.customerId,
@@ -1602,6 +1649,15 @@ class LogisticsStore {
         type: 'bid_received',
         linkId: load.id
       });
+      triggerLoadStatusPushNotification(
+        {
+          targetUserId: load.customerId,
+          title: revTitle,
+          body: revBody,
+          loadId: load.id
+        },
+        (includeJson) => this.buildAuthHeaders(includeJson)
+      );
     }
 
     this.triggerChange();
@@ -1874,6 +1930,15 @@ class LogisticsStore {
       type: 'booking_confirmed',
       linkId: bookingId
     });
+    triggerLoadStatusPushNotification(
+      {
+        targetUserId: quote.transporterId,
+        title: 'Booking Confirmed!',
+        body: `Your bid for ${load.pickup.city} to ${load.delivery.city} (₹${totalAgreedFare.toLocaleString('en-IN')}) was accepted.`,
+        loadId: load.id
+      },
+      (includeJson) => this.buildAuthHeaders(includeJson)
+    );
 
     this.addNotification({
       recipientRole: 'customer',
@@ -2134,6 +2199,8 @@ class LogisticsStore {
     }
 
     // Notify Shipper & Driver & Admin
+    const matchedTitle = `Driver Matched: ${assignedVehicle.registrationNumber}`;
+    const matchedBody = `${assignedVehicle.driverName || partnerUser.name} accepted your load (${load.pickup.city} → ${load.delivery.city}) @ ₹${totalAgreedFare.toLocaleString('en-IN')}.`;
     this.addNotification({
       recipientRole: 'customer',
       recipientId: load.customerId,
@@ -2142,6 +2209,15 @@ class LogisticsStore {
       type: 'booking_confirmed',
       linkId: load.id
     });
+    triggerLoadStatusPushNotification(
+      {
+        targetUserId: load.customerId,
+        title: matchedTitle,
+        body: matchedBody,
+        loadId: load.id
+      },
+      (includeJson) => this.buildAuthHeaders(includeJson)
+    );
 
     this.addNotification({
       recipientRole: 'driver',
@@ -2548,6 +2624,15 @@ class LogisticsStore {
     }).catch(() => {});
 
     // Notify customer about milestone
+    const milestoneTitles: Record<string, string> = {
+      en_route_pickup: 'Driver En Route to Pickup',
+      at_pickup: 'Driver Reached Pickup',
+      loading: 'Goods Loading Started',
+      in_transit: 'Shipment In-Transit',
+      at_destination: 'Driver Reached Destination',
+      delivered: 'Goods Delivered',
+      completed: metadata?.podDocumentUrl ? 'POD Uploaded & Trip Completed' : 'Trip Completed'
+    };
     const milestoneMessages: Record<string, string> = {
       en_route_pickup: 'Driver is on the way to pickup location.',
       at_pickup: 'Driver has arrived at the pickup location.',
@@ -2555,18 +2640,29 @@ class LogisticsStore {
       in_transit: 'Shipment is now on the road in transit. Live GPS tracking is active.',
       at_destination: 'Driver has reached the delivery destination.',
       delivered: 'Goods delivered! Awaiting delivery confirmation OTP.',
-      completed: 'Trip completed successfully! GST Invoice & Proof of Delivery are available.'
+      completed: metadata?.podDocumentUrl
+        ? 'Proof of Delivery (POD) uploaded & trip completed! GST Invoice is ready.'
+        : 'Trip completed successfully! GST Invoice & Proof of Delivery are available.'
     };
 
     if (milestoneMessages[milestone]) {
       this.addNotification({
         recipientRole: 'customer',
         recipientId: booking.customerId,
-        title: `Trip Update: ${milestone.replace('_', ' ').toUpperCase()}`,
+        title: `Trip Update: ${milestone.replace(/_/g, ' ').toUpperCase()}`,
         message: milestoneMessages[milestone],
         type: 'trip_milestone',
         linkId: booking.loadId
       });
+      triggerLoadStatusPushNotification(
+        {
+          targetUserId: booking.customerId,
+          title: milestoneTitles[milestone] || `Trip Update: ${milestone.replace(/_/g, ' ').toUpperCase()}`,
+          body: `${booking.pickup.city} → ${booking.delivery.city}: ${milestoneMessages[milestone]}`,
+          loadId: booking.loadId
+        },
+        (includeJson) => this.buildAuthHeaders(includeJson)
+      );
     }
 
     this.triggerChange();

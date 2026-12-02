@@ -48,7 +48,10 @@ for (const key of [
   'HTTPSMS_API_KEY',
   'MY_JIO_PHONE_NUMBER',
   'CASHFREE_APP_ID',
-  'CASHFREE_SECRET_KEY'
+  'CASHFREE_SECRET_KEY',
+  'FIREBASE_PROJECT_ID',
+  'FIREBASE_CLIENT_EMAIL',
+  'FIREBASE_PRIVATE_KEY'
 ]) {
   if (typeof process.env[key] === 'string') {
     process.env[key] = stripSurroundingQuotes(process.env[key]!);

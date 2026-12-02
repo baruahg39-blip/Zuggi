@@ -22,6 +22,8 @@ import { showToast } from './Toast';
 import { AppPortalMode } from '../../utils/portalMode';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { navigateSpa } from '../../utils/seo';
+import { SEO_LOCATIONS } from '../../data/seoLocations';
+import { SEO_GUIDES } from '../../data/seoGuides';
 
 interface HeaderProps {
   currentUser: User | null;
@@ -47,6 +49,8 @@ export const Header: React.FC<HeaderProps> = ({
   const [activeTicketsCount, setActiveTicketsCount] = useState(0);
   const [showNotifModal, setShowNotifModal] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const [citiesMenuOpen, setCitiesMenuOpen] = useState(false);
+  const [guidesMenuOpen, setGuidesMenuOpen] = useState(false);
 
   useEffect(() => {
     if (!currentUser) {
@@ -141,26 +145,84 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 Corridors
               </a>
-              <a
-                href="/fleet"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigateSpa('/fleet');
-                }}
-                className="hover:text-white transition-colors whitespace-nowrap shrink-0 py-1 hover:underline underline-offset-4 decoration-[#E83E83]"
+
+              {/* Northeast City Hubs Dropdown */}
+              <div
+                className="relative"
+                onMouseEnter={() => setCitiesMenuOpen(true)}
+                onMouseLeave={() => setCitiesMenuOpen(false)}
               >
-                Fleet
-              </a>
-              <a
-                href="/truck-loads"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigateSpa('/truck-loads');
-                }}
-                className="hover:text-white transition-colors whitespace-nowrap shrink-0 py-1 hover:underline underline-offset-4 decoration-[#E83E83]"
-              >
-                Truck Loads
-              </a>
+                <button
+                  type="button"
+                  onClick={() => setCitiesMenuOpen((v) => !v)}
+                  aria-expanded={citiesMenuOpen}
+                  className="inline-flex items-center gap-1 hover:text-white transition-colors whitespace-nowrap shrink-0 py-1 cursor-pointer"
+                >
+                  <span>City Hubs</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${citiesMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+                <div
+                  className={`absolute left-0 top-full pt-2 w-72 z-50 transition-opacity ${
+                    citiesMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+                  }`}
+                >
+                  <div className="bg-[#1f1a21] border border-gray-700 rounded-xl shadow-xl p-2">
+                    <div className="grid grid-cols-2 gap-1">
+                      <a
+                        href="/truck-booking-guwahati"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setCitiesMenuOpen(false);
+                          navigateSpa('/truck-booking-guwahati');
+                        }}
+                        className="block px-3 py-2 rounded-lg hover:bg-white/10 transition-colors"
+                      >
+                        <span className="block text-xs font-bold text-white">Guwahati</span>
+                        <span className="block text-[10px] text-gray-400">Assam HQ Hub</span>
+                      </a>
+                      {SEO_LOCATIONS.map((hub) => (
+                        <a
+                          key={hub.slug}
+                          href={hub.path}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            setCitiesMenuOpen(false);
+                            navigateSpa(hub.path);
+                          }}
+                          className="block px-3 py-2 rounded-lg hover:bg-white/10 transition-colors"
+                        >
+                          <span className="block text-xs font-bold text-white">{hub.city}</span>
+                          <span className="block text-[10px] text-gray-400">{hub.state}</span>
+                        </a>
+                      ))}
+                    </div>
+                    <div className="mt-1.5 pt-1.5 border-t border-gray-700/80 flex items-center justify-between px-2">
+                      <a
+                        href="/fleet"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setCitiesMenuOpen(false);
+                          navigateSpa('/fleet');
+                        }}
+                        className="text-[11px] font-bold text-[#f4a7c5] hover:text-white transition-colors"
+                      >
+                        Fleet Categories →
+                      </a>
+                      <a
+                        href="/truck-loads"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setCitiesMenuOpen(false);
+                          navigateSpa('/truck-loads');
+                        }}
+                        className="text-[11px] font-bold text-gray-300 hover:text-white transition-colors"
+                      >
+                        Daily Loads
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              </div>
 
               {/* Free Logistics Tools Dropdown */}
               <div
@@ -219,6 +281,62 @@ export const Header: React.FC<HeaderProps> = ({
                       <span className="block text-xs font-bold text-white">GST Freight Invoice Generator (PDF)</span>
                       <span className="block text-[11px] text-gray-400 mt-0.5">RCM 5% &amp; FCM 5%/12% GTA transport bill</span>
                     </a>
+                  </div>
+                </div>
+              </div>
+
+              {/* Logistics Guides Dropdown */}
+              <div
+                className="relative"
+                onMouseEnter={() => setGuidesMenuOpen(true)}
+                onMouseLeave={() => setGuidesMenuOpen(false)}
+              >
+                <a
+                  href="/guides"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setGuidesMenuOpen(false);
+                    navigateSpa('/guides');
+                  }}
+                  aria-expanded={guidesMenuOpen}
+                  className="inline-flex items-center gap-1 hover:text-white transition-colors whitespace-nowrap shrink-0 py-1 hover:underline underline-offset-4 decoration-[#E83E83]"
+                >
+                  <span>Guides</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${guidesMenuOpen ? 'rotate-180' : ''}`} />
+                </a>
+                <div
+                  className={`absolute left-0 top-full pt-2 w-72 z-50 transition-opacity ${
+                    guidesMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+                  }`}
+                >
+                  <div className="bg-[#1f1a21] border border-gray-700 rounded-xl shadow-xl p-2 space-y-1">
+                    <a
+                      href="/guides"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setGuidesMenuOpen(false);
+                        navigateSpa('/guides');
+                      }}
+                      className="block px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 transition-colors"
+                    >
+                      <span className="block text-xs font-bold text-[#f4a7c5]">Logistics Knowledge Hub →</span>
+                      <span className="block text-[10px] text-gray-400">All 2026 Northeast B2B freight guides</span>
+                    </a>
+                    {SEO_GUIDES.map((guide) => (
+                      <a
+                        key={guide.slug}
+                        href={guide.path}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setGuidesMenuOpen(false);
+                          navigateSpa(guide.path);
+                        }}
+                        className="block px-3 py-2 rounded-lg hover:bg-white/10 transition-colors"
+                      >
+                        <span className="block text-xs font-bold text-white">{guide.shortTitle}</span>
+                        <span className="block text-[10px] text-gray-400">{guide.category} · {guide.readTime}</span>
+                      </a>
+                    ))}
                   </div>
                 </div>
               </div>

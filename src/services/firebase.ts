@@ -1,4 +1,4 @@
-import { initializeApp, getApps, getApp } from 'firebase/app';
+import { initializeApp, getApps } from 'firebase/app';
 import { 
   getAuth, 
   signOut as fbSignOut,
@@ -47,8 +47,8 @@ const firebaseConfig = {
   appId: firebaseConfigJson.appId
 };
 
-// Initialize Firebase App singleton
-export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+// Initialize default Firebase App singleton (coexists safely with named FCM app)
+export const app = getApps().find((existing) => existing.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 
 // Initialize Authentication
 export const auth = getAuth(app);

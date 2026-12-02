@@ -54,6 +54,7 @@ self.addEventListener('fetch', (event) => {
     request.method !== 'GET' ||
     url.origin !== self.location.origin ||
     url.pathname === '/sw.js' ||
+    url.pathname === '/firebase-messaging-sw.js' ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/trips/') ||
     url.pathname.startsWith('/src/') ||

@@ -8,6 +8,7 @@ import React, { useState, useEffect } from 'react';
 import { User, UserRole } from './types';
 import { logisticsStore } from './services/store';
 import { authService } from './services/authService';
+import { setupFcmPushForUser } from './services/fcmClient';
 import { SUPER_ADMIN_EMAIL, testFirestoreConnection } from './services/firebase';
 import { Header } from './components/shared/Header';
 import { CustomerHome } from './components/customer/CustomerHome';
@@ -38,7 +39,11 @@ import { NotFoundView } from './components/landing/NotFoundView';
 import { FreeBiltyMakerPage } from './components/tools/FreeBiltyMakerPage';
 import { FreightCalculatorPage } from './components/tools/FreightCalculatorPage';
 import { GstFreightInvoicePage } from './components/tools/GstFreightInvoicePage';
+import { CityHubPage } from './components/landing/CityHubPage';
+import { GuidesView } from './components/landing/GuidesView';
 import { isSeoLandingRoute } from './data/seoLandingPages';
+import { isSeoLocationRoute } from './data/seoLocations';
+import { isSeoGuideRoute } from './data/seoGuides';
 import { MobileAppInstallModal } from './components/mobile/MobileAppInstallModal';
 import { MobileBottomNav } from './components/mobile/MobileBottomNav';
 import { ToastContainer, showToast } from './components/shared/Toast';
@@ -107,7 +112,9 @@ function isKnownSignedOutRoute(pathname: string): boolean {
     isLegalRoute(clean) ||
     isFreeToolRoute(clean) ||
     isPublicCatalogRoute(clean) ||
-    isSeoLandingRoute(clean)
+    isSeoLandingRoute(clean) ||
+    isSeoLocationRoute(clean) ||
+    isSeoGuideRoute(clean)
   );
 }
 
@@ -193,6 +200,28 @@ export default function App() {
     testFirestoreConnection();
   }, []);
 
+  // Register FCM Web Push notification token to Supabase whenever a Shipper or Driver signs in
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    let active = true;
+    let cleanup: (() => void) | undefined;
+
+    setupFcmPushForUser(currentUser, (includeJson) => logisticsStore.buildAuthHeaders(includeJson))
+      .then((unsub) => {
+        if (active) {
+          cleanup = unsub;
+        } else {
+          unsub();
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      cleanup?.();
+    };
+  }, [currentUser?.id, currentUser?.role]);
+
   // Track device network status for highway offline banner
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -263,13 +292,15 @@ export default function App() {
       manifestLink.setAttribute('href', portalMode === 'partner' ? '/manifest-partner.json' : '/manifest.json');
     }
 
-    // Dynamic catalog, SEO landing, free tools, 404, and legal routes manage their own route-specific title, meta & JSON-LD
+    // Dynamic catalog, SEO landing, city hub, guides, free tools, 404, and legal routes manage their own route-specific title, meta & JSON-LD
     if (
       isLegalRoute(currentPath) ||
       isFreeToolRoute(currentPath) ||
+      isSeoGuideRoute(currentPath) ||
       (!currentUser &&
         (isPublicCatalogRoute(currentPath) ||
           isSeoLandingRoute(currentPath) ||
+          isSeoLocationRoute(currentPath) ||
           !isKnownSignedOutRoute(currentPath)))
     ) {
       return;
@@ -417,6 +448,8 @@ export default function App() {
           <FreightCalculatorPage onOpenAuth={handleOpenAuthModal} />
         ) : (currentPath || '/').replace(/\/+$/, '').toLowerCase() === '/tools/gst-freight-invoice' ? (
           <GstFreightInvoicePage onOpenAuth={handleOpenAuthModal} />
+        ) : isSeoGuideRoute(currentPath) ? (
+          <GuidesView pathname={currentPath} onOpenAuth={handleOpenAuthModal} />
         ) : !currentUser ? (
           isAdminRoute(currentPath) ? (
             <div className="min-h-[60vh] flex flex-col items-center justify-center text-center p-6 sm:p-10 space-y-4 bg-white rounded-3xl border border-slate-200 shadow-sm max-w-lg mx-auto my-10">
@@ -466,6 +499,12 @@ export default function App() {
             />
           ) : isSeoLandingRoute(currentPath) ? (
             <SeoLandingPageView
+              pathname={currentPath}
+              onOpenAuth={handleOpenAuthModal}
+              onSwitchToPartner={() => navigateToPortal('partner')}
+            />
+          ) : isSeoLocationRoute(currentPath) ? (
+            <CityHubPage
               pathname={currentPath}
               onOpenAuth={handleOpenAuthModal}
               onSwitchToPartner={() => navigateToPortal('partner')}

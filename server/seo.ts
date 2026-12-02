@@ -28,9 +28,22 @@ import {
   type SeoVehicleCategory,
   type SeoCorridor
 } from '../src/data/seoCatalog.js';
+import {
+  SEO_LOCATIONS,
+  SEO_LOCATION_BY_SLUG,
+  findSeoLocation,
+  getCityVehicles,
+  type SeoCityHub
+} from '../src/data/seoLocations.js';
+import {
+  SEO_GUIDES,
+  SEO_GUIDE_BY_SLUG,
+  findSeoGuide,
+  type SeoGuideArticle
+} from '../src/data/seoGuides.js';
 import { isLegacyBotRecord } from './supabase.js';
 
-export { SEO_VEHICLE_CATEGORIES, SEO_CORRIDORS, type SeoVehicleCategory, type SeoCorridor };
+export { SEO_VEHICLE_CATEGORIES, SEO_CORRIDORS, SEO_LOCATIONS, SEO_GUIDES, type SeoVehicleCategory, type SeoCorridor };
 
 export interface PublicFreightListing {
   id: string;
@@ -438,6 +451,27 @@ export function buildSitemapEntries(
       lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding,
       changefreq: 'weekly',
       priority: '0.9'
+    });
+  }
+
+  // 5b. Northeast City Transport Hub Pages (8 /locations/* pages)
+  for (const cityHub of SEO_LOCATIONS) {
+    push({
+      loc: `${cleanBase}${cityHub.path}`,
+      lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding,
+      changefreq: 'weekly',
+      priority: '0.9'
+    });
+  }
+
+  // 5c. Logistics Knowledge Hub (/guides) + 4 High-Search B2B Guides (/guides/*)
+  push({ loc: `${cleanBase}/guides`, lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding, changefreq: 'weekly', priority: '0.85' });
+  for (const guide of SEO_GUIDES) {
+    push({
+      loc: `${cleanBase}${guide.path}`,
+      lastmod: EVERGREEN_LASTMOD.homeAndSeoLanding,
+      changefreq: 'monthly',
+      priority: '0.85'
     });
   }
 
@@ -984,6 +1018,388 @@ function renderNotFoundPrerenderHtml(baseUrl: string, pathname: string): string 
   );
 }
 
+export function buildCityHubJsonLd(baseUrl: string, cityHub: SeoCityHub): Record<string, any> {
+  const cleanBase = baseUrl.replace(/\/$/, '');
+  const canonicalUrl = `${cleanBase}${cityHub.path}`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebPage',
+        '@id': `${canonicalUrl}#webpage`,
+        url: canonicalUrl,
+        name: cityHub.seoTitle,
+        description: cityHub.metaDescription,
+        inLanguage: 'en-IN',
+        isPartOf: { '@id': `${cleanBase}/#website` },
+        about: { '@id': `${canonicalUrl}#service` },
+        breadcrumb: { '@id': `${canonicalUrl}#breadcrumb` }
+      },
+      {
+        '@type': 'Service',
+        '@id': `${canonicalUrl}#service`,
+        name: cityHub.h1,
+        description: cityHub.metaDescription,
+        serviceType: cityHub.serviceType,
+        url: canonicalUrl,
+        provider: {
+          '@type': 'Organization',
+          '@id': `${cleanBase}/#organization`,
+          name: 'Zuggi',
+          url: `${cleanBase}/`
+        },
+        areaServed: cityHub.areaServed.map((place) => ({
+          '@type': 'Place',
+          name: place
+        }))
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': `${canonicalUrl}#breadcrumb`,
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${cleanBase}/` },
+          { '@type': 'ListItem', position: 2, name: `${cityHub.city} Truck Booking`, item: canonicalUrl }
+        ]
+      },
+      {
+        '@type': 'FAQPage',
+        '@id': `${canonicalUrl}#faq`,
+        mainEntity: cityHub.faqs.map((faq) => ({
+          '@type': 'Question',
+          name: faq.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: faq.answer
+          }
+        }))
+      }
+    ]
+  };
+}
+
+function renderCityHubPrerenderHtml(baseUrl: string, cityHub: SeoCityHub): string {
+  const cleanBase = baseUrl.replace(/\/$/, '');
+  const vehicles = getCityVehicles(cityHub.fleetIds);
+  const relatedCities = cityHub.relatedCitySlugs
+    .map((slug) => SEO_LOCATION_BY_SLUG[slug])
+    .filter((c): c is SeoCityHub => Boolean(c));
+
+  const ctaHtml = `<p style="margin:0 0 24px;display:flex;flex-wrap:wrap;gap:14px;">
+    <a href="${cleanBase}/online-freight-booking" style="background:#E83E83;color:#ffffff;padding:10px 18px;border-radius:10px;font-weight:700;text-decoration:none;">${escapeHtml(cityHub.primaryCtaLabel)}</a>
+    <a href="${cleanBase}/tools/freight-calculator" style="background:#171318;color:#ffffff;padding:10px 18px;border-radius:10px;font-weight:700;text-decoration:none;">Check Live Freight Rates</a>
+  </p>`;
+
+  const pickupZonesHtml = `<section style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:20px;">
+    <h2 style="font-size:22px;font-weight:800;margin:0 0 12px;color:#171318;">Key Industrial &amp; Commercial Pickup Zones in ${escapeHtml(cityHub.city)}</h2>
+    <ul style="list-style:none;padding:0;margin:0;">
+      ${cityHub.pickupZones
+        .map(
+          (z) => `<li style="border-bottom:1px solid #f1f5f9;padding:10px 0;">
+            <strong style="color:#171318;">${escapeHtml(z.name)}</strong> <span style="color:#E83E83;font-size:12px;font-weight:700;">(${escapeHtml(z.focus)})</span>
+            <p style="margin:4px 0 0;font-size:13px;color:#4b5563;">Typical cargo: ${escapeHtml(z.typicalCargo)}</p>
+          </li>`
+        )
+        .join('\n')}
+    </ul>
+  </section>`;
+
+  const outboundRoutesHtml = `<section style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:20px;">
+    <h2 style="font-size:22px;font-weight:800;margin:0 0 12px;color:#171318;">Top Outbound Highway Corridors from ${escapeHtml(cityHub.city)}</h2>
+    <ul style="list-style:none;padding:0;margin:0;">
+      ${cityHub.outboundRoutes
+        .map(
+          (r) => `<li style="border-bottom:1px solid #f1f5f9;padding:10px 0;">
+            <a href="${cleanBase}/corridors/${encodeURIComponent(r.corridorSlug)}" style="font-weight:700;color:#171318;text-decoration:none;">${escapeHtml(cityHub.city)} to ${escapeHtml(r.destination)} (${r.distanceKm} km via ${escapeHtml(r.highway)})</a>
+            <p style="margin:4px 0 0;font-size:13px;color:#4b5563;">Transit: ${escapeHtml(r.transitHours)} · Starting from ${escapeHtml(formatInr(r.startingFareInr))} · Cargo: ${escapeHtml(r.typicalCargo)}</p>
+          </li>`
+        )
+        .join('\n')}
+    </ul>
+  </section>`;
+
+  const fleetHtml = `<section style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:20px;">
+    <h2 style="font-size:22px;font-weight:800;margin:0 0 12px;color:#171318;">Available Local Truck Fleet in ${escapeHtml(cityHub.city)}</h2>
+    <ul style="list-style:none;padding:0;margin:0;">
+      ${vehicles
+        .map(
+          (v) => `<li style="border-bottom:1px solid #f1f5f9;padding:10px 0;">
+            <a href="${cleanBase}/fleet/${encodeURIComponent(v.id)}" style="font-weight:700;color:#171318;text-decoration:none;">${escapeHtml(v.name)} (${v.capacityTonnes} MT · ${escapeHtml(v.dimensions)})</a>
+            <p style="margin:4px 0 0;font-size:13px;color:#4b5563;">Base rate ₹${v.basePricePerKm}/km · Ideal for: ${escapeHtml(v.idealFor)}</p>
+          </li>`
+        )
+        .join('\n')}
+    </ul>
+  </section>`;
+
+  const faqsHtml = `<section style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:20px;">
+    <h2 style="font-size:22px;font-weight:800;margin:0 0 14px;color:#171318;">Frequently Asked Questions — Truck Booking in ${escapeHtml(cityHub.city)}</h2>
+    <dl style="margin:0;">
+      ${cityHub.faqs
+        .map(
+          (faq) => `<div style="border-bottom:1px solid #f1f5f9;padding:12px 0;">
+            <dt style="font-weight:700;color:#171318;margin-bottom:6px;">${escapeHtml(faq.question)}</dt>
+            <dd style="margin:0;font-size:14px;line-height:1.6;color:#4b5563;">${escapeHtml(faq.answer)}</dd>
+          </div>`
+        )
+        .join('\n')}
+    </dl>
+  </section>`;
+
+  const relatedHtml = relatedCities.length
+    ? `<section style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:20px;margin-bottom:20px;">
+        <h2 style="font-size:18px;font-weight:800;margin:0 0 10px;color:#171318;">Nearby Northeast City Transport Hubs</h2>
+        <p style="margin:0;line-height:1.8;font-size:14px;">${relatedCities
+          .map((c) => `<a href="${cleanBase}${c.path}" style="color:#E83E83;font-weight:700;text-decoration:none;">Truck Booking in ${escapeHtml(c.city)}</a>`)
+          .join(' · ')}</p>
+      </section>`
+    : '';
+
+  return renderPrerenderShell(
+    cityHub.h1,
+    cityHub.heroLead,
+    `${ctaHtml}${pickupZonesHtml}${outboundRoutesHtml}${fleetHtml}${faqsHtml}${relatedHtml}`,
+    cleanBase
+  );
+}
+
+export function buildGuidesIndexJsonLd(baseUrl: string): Record<string, any> {
+  const cleanBase = baseUrl.replace(/\/$/, '');
+  const canonicalUrl = `${cleanBase}/guides`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'CollectionPage',
+        '@id': `${canonicalUrl}#collection`,
+        url: canonicalUrl,
+        name: 'Logistics Knowledge Hub & Freight Guides — Assam & Northeast India | Zuggi',
+        description:
+          'Practical B2B freight guides for shippers and transporters across Assam and Northeast India covering 2026 E-Way Bill rules, GTA GST (5% RCM vs 12% FCM), truck dimensions, and freight cost optimization.',
+        inLanguage: 'en-IN',
+        isPartOf: { '@id': `${cleanBase}/#website` },
+        breadcrumb: { '@id': `${canonicalUrl}#breadcrumb` }
+      },
+      {
+        '@type': 'ItemList',
+        '@id': `${canonicalUrl}#list`,
+        name: 'Zuggi B2B Logistics Guides',
+        numberOfItems: SEO_GUIDES.length,
+        itemListElement: SEO_GUIDES.map((guide, index) => ({
+          '@type': 'ListItem',
+          position: index + 1,
+          name: guide.h1,
+          url: `${cleanBase}${guide.path}`
+        }))
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': `${canonicalUrl}#breadcrumb`,
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${cleanBase}/` },
+          { '@type': 'ListItem', position: 2, name: 'Logistics Guides', item: canonicalUrl }
+        ]
+      }
+    ]
+  };
+}
+
+function renderGuidesIndexPrerenderHtml(baseUrl: string): string {
+  const cleanBase = baseUrl.replace(/\/$/, '');
+  const guidesHtml = SEO_GUIDES.map(
+    (g) => `<article style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:22px;margin-bottom:16px;">
+      <p style="font-size:12px;font-weight:700;color:#E83E83;margin:0 0 6px;">${escapeHtml(g.category)} · ${escapeHtml(g.readTime)}</p>
+      <h2 style="font-size:20px;font-weight:800;margin:0 0 8px;"><a href="${cleanBase}${g.path}" style="color:#171318;text-decoration:none;">${escapeHtml(g.h1)}</a></h2>
+      <p style="font-size:14px;line-height:1.6;color:#4b5563;margin:0 0 10px;">${escapeHtml(g.summary)}</p>
+      <a href="${cleanBase}${g.path}" style="font-size:13px;font-weight:700;color:#E83E83;text-decoration:none;">Read Complete Guide →</a>
+    </article>`
+  ).join('\n');
+
+  const toolsHtml = `<section style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:22px;margin-bottom:18px;">
+    <h2 style="font-size:18px;font-weight:800;margin:0 0 10px;color:#171318;">Free No-Login Logistics Tools by Zuggi</h2>
+    <p style="margin:0;line-height:1.8;font-size:14px;">
+      <a href="${cleanBase}/tools/free-bilty-maker" style="color:#E83E83;font-weight:700;text-decoration:none;">Free Online Bilty / LR Maker (PDF)</a> ·
+      <a href="${cleanBase}/tools/gst-freight-invoice" style="color:#E83E83;font-weight:700;text-decoration:none;">Free GST Freight Invoice Generator (RCM &amp; FCM)</a> ·
+      <a href="${cleanBase}/tools/freight-calculator" style="color:#E83E83;font-weight:700;text-decoration:none;">Truck Freight Rate &amp; Load Calculator</a>
+    </p>
+  </section>`;
+
+  const citiesHtml = `<section style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:22px;">
+    <h2 style="font-size:18px;font-weight:800;margin:0 0 10px;color:#171318;">Northeast City Transport Hubs</h2>
+    <p style="margin:0;line-height:1.8;font-size:14px;">${SEO_LOCATIONS.map(
+      (c) => `<a href="${cleanBase}${c.path}" style="color:#171318;font-weight:700;text-decoration:none;">Truck Booking in ${escapeHtml(c.city)}</a>`
+    ).join(' · ')}</p>
+  </section>`;
+
+  return renderPrerenderShell(
+    'Logistics Knowledge Hub — B2B Freight Guides for Assam & Northeast India',
+    'Actionable 2026 compliance guides, GST transport billing rules, Indian truck capacity charts, and freight cost-saving playbooks for shippers, transporters, and fleet owners.',
+    `${guidesHtml}${toolsHtml}${citiesHtml}`,
+    cleanBase
+  );
+}
+
+export function buildGuideArticleJsonLd(baseUrl: string, guide: SeoGuideArticle): Record<string, any> {
+  const cleanBase = baseUrl.replace(/\/$/, '');
+  const canonicalUrl = `${cleanBase}${guide.path}`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'Article',
+        '@id': `${canonicalUrl}#article`,
+        mainEntityOfPage: {
+          '@type': 'WebPage',
+          '@id': canonicalUrl
+        },
+        headline: guide.h1,
+        description: guide.metaDescription,
+        image: `${cleanBase}/og-zuggi.jpg`,
+        datePublished: guide.datePublished,
+        dateModified: guide.dateModified,
+        inLanguage: 'en-IN',
+        author: {
+          '@type': 'Organization',
+          name: guide.authorName,
+          url: `${cleanBase}/`
+        },
+        publisher: {
+          '@type': 'Organization',
+          '@id': `${cleanBase}/#organization`,
+          name: 'Zuggi',
+          logo: {
+            '@type': 'ImageObject',
+            url: `${cleanBase}/pwa-512x512.png`
+          }
+        }
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': `${canonicalUrl}#breadcrumb`,
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${cleanBase}/` },
+          { '@type': 'ListItem', position: 2, name: 'Logistics Guides', item: `${cleanBase}/guides` },
+          { '@type': 'ListItem', position: 3, name: guide.shortTitle, item: canonicalUrl }
+        ]
+      },
+      {
+        '@type': 'FAQPage',
+        '@id': `${canonicalUrl}#faq`,
+        mainEntity: guide.faqs.map((faq) => ({
+          '@type': 'Question',
+          name: faq.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: faq.answer
+          }
+        }))
+      }
+    ]
+  };
+}
+
+function renderGuidePrerenderHtml(baseUrl: string, guide: SeoGuideArticle): string {
+  const cleanBase = baseUrl.replace(/\/$/, '');
+  const takeawaysHtml = `<section style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:20px;">
+    <h2 style="font-size:20px;font-weight:800;margin:0 0 10px;color:#171318;">Key Takeaways</h2>
+    <ul style="padding-left:20px;margin:0;line-height:1.65;color:#4b5563;">
+      ${guide.keyTakeaways.map((item) => `<li style="margin-bottom:8px;">${escapeHtml(item)}</li>`).join('\n')}
+    </ul>
+  </section>`;
+
+  const sectionsHtml = guide.sections
+    .map((sec) => {
+      const paragraphsHtml = sec.paragraphs
+        .map((p) => `<p style="font-size:15px;line-height:1.7;color:#4b5563;margin:0 0 12px;">${escapeHtml(p)}</p>`)
+        .join('\n');
+
+      const tableHtml = sec.table
+        ? `<div style="overflow-x:auto;margin:16px 0;">
+            <table style="width:100%;border-collapse:collapse;font-size:13px;text-align:left;">
+              <caption style="text-align:left;font-weight:700;margin-bottom:8px;color:#171318;">${escapeHtml(sec.table.caption)}</caption>
+              <thead>
+                <tr style="border-bottom:2px solid #e5e7eb;color:#171318;">
+                  ${sec.table.headers.map((h) => `<th style="padding:10px 8px;">${escapeHtml(h)}</th>`).join('')}
+                </tr>
+              </thead>
+              <tbody>
+                ${sec.table.rows
+                  .map(
+                    (row) => `<tr style="border-bottom:1px solid #f1f5f9;">${row
+                      .map((cell) => `<td style="padding:10px 8px;color:#374151;">${escapeHtml(cell)}</td>`)
+                      .join('')}</tr>`
+                  )
+                  .join('\n')}
+              </tbody>
+            </table>
+          </div>`
+        : '';
+
+      const checklistHtml = sec.checklist?.length
+        ? `<ul style="padding-left:20px;margin:14px 0;line-height:1.65;color:#374151;">
+            ${sec.checklist.map((item) => `<li style="margin-bottom:6px;">${escapeHtml(item)}</li>`).join('\n')}
+          </ul>`
+        : '';
+
+      const toolHtml = sec.toolLink
+        ? `<p style="margin:14px 0 0;padding:12px 14px;background:#fff0f6;border:1px solid #f9c8dc;border-radius:12px;font-size:14px;">
+            <strong style="color:#171318;">${escapeHtml(sec.toolLink.title)}:</strong> ${escapeHtml(sec.toolLink.description)} —
+            <a href="${cleanBase}${sec.toolLink.href}" style="color:#E83E83;font-weight:700;text-decoration:none;">${escapeHtml(sec.toolLink.label)} →</a>
+          </p>`
+        : '';
+
+      return `<section style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:20px;">
+        <h2 style="font-size:22px;font-weight:800;margin:0 0 12px;color:#171318;">${escapeHtml(sec.heading)}</h2>
+        ${paragraphsHtml}
+        ${tableHtml}
+        ${checklistHtml}
+        ${toolHtml}
+      </section>`;
+    })
+    .join('\n');
+
+  const allToolsStripHtml = `<section style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:22px;margin-bottom:20px;">
+    <h2 style="font-size:18px;font-weight:800;margin:0 0 10px;color:#171318;">Free Zuggi Logistics Tools Mentioned in This Guide</h2>
+    <p style="margin:0;line-height:1.8;font-size:14px;">
+      <a href="${cleanBase}/tools/free-bilty-maker" style="color:#E83E83;font-weight:700;text-decoration:none;">Online Bilty / LR Maker (PDF)</a> ·
+      <a href="${cleanBase}/tools/gst-freight-invoice" style="color:#E83E83;font-weight:700;text-decoration:none;">GST Freight Invoice Generator (RCM &amp; FCM)</a> ·
+      <a href="${cleanBase}/tools/freight-calculator" style="color:#E83E83;font-weight:700;text-decoration:none;">Truck Load &amp; Freight Cost Calculator</a>
+    </p>
+  </section>`;
+
+  const faqsHtml = `<section style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:20px;">
+    <h2 style="font-size:22px;font-weight:800;margin:0 0 14px;color:#171318;">Frequently Asked Questions</h2>
+    <dl style="margin:0;">
+      ${guide.faqs
+        .map(
+          (faq) => `<div style="border-bottom:1px solid #f1f5f9;padding:12px 0;">
+            <dt style="font-weight:700;color:#171318;margin-bottom:6px;">${escapeHtml(faq.question)}</dt>
+            <dd style="margin:0;font-size:14px;line-height:1.65;color:#4b5563;">${escapeHtml(faq.answer)}</dd>
+          </div>`
+        )
+        .join('\n')}
+    </dl>
+  </section>`;
+
+  const relatedGuides = guide.relatedGuideSlugs
+    .map((slug) => SEO_GUIDE_BY_SLUG[slug])
+    .filter((g): g is SeoGuideArticle => Boolean(g));
+  const relatedHtml = relatedGuides.length
+    ? `<section style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:20px;margin-bottom:20px;">
+        <h2 style="font-size:18px;font-weight:800;margin:0 0 10px;color:#171318;">More Logistics Guides</h2>
+        <p style="margin:0;line-height:1.8;font-size:14px;">${relatedGuides
+          .map((g) => `<a href="${cleanBase}${g.path}" style="color:#E83E83;font-weight:700;text-decoration:none;">${escapeHtml(g.shortTitle)}</a>`)
+          .join(' · ')} · <a href="${cleanBase}/guides" style="color:#171318;font-weight:700;text-decoration:none;">All Guides →</a></p>
+      </section>`
+    : '';
+
+  return renderPrerenderShell(
+    guide.h1,
+    guide.summary,
+    `${takeawaysHtml}${sectionsHtml}${allToolsStripHtml}${faqsHtml}${relatedHtml}`,
+    cleanBase
+  );
+}
+
 function renderPrerenderShell(title: string, subtitle: string, bodyHtml: string, baseUrl: string): string {
   const cleanBase = baseUrl.replace(/\/$/, '');
   const footerGuideLinks = [...REGIONAL_SEO_LANDING_PAGES, ...SUPPLY_SEO_LANDING_PAGES]
@@ -994,6 +1410,15 @@ function renderPrerenderShell(title: string, subtitle: string, bodyHtml: string,
   const footerIndustryLinks = INDUSTRY_SEO_LANDING_PAGES.map(
     (p) => `<a href="${cleanBase}${p.slug}" style="color:#f4a7c5;text-decoration:none;">${escapeHtml(p.shortLabel)}</a>`
   ).join(' · ');
+  const footerCityHubLinks = SEO_LOCATIONS.map(
+    (c) => `<a href="${cleanBase}${c.path}" style="color:#f4a7c5;text-decoration:none;">${escapeHtml(c.city)}</a>`
+  ).join(' · ');
+  const footerKnowledgeGuideLinks = [
+    `<a href="${cleanBase}/guides" style="color:#f4a7c5;text-decoration:none;">Knowledge Hub</a>`,
+    ...SEO_GUIDES.map(
+      (g) => `<a href="${cleanBase}${g.path}" style="color:#f4a7c5;text-decoration:none;">${escapeHtml(g.shortTitle)}</a>`
+    )
+  ].join(' · ');
 
   return `<div class="zuggi-ssr-shell" style="font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;color:#171318;background:#F8F6F8;min-height:100vh;">
     <header style="background:#171318;border-bottom:1px solid #2b252d;padding:16px 24px;">
@@ -1001,11 +1426,12 @@ function renderPrerenderShell(title: string, subtitle: string, bodyHtml: string,
         <a href="${cleanBase}/" style="font-size:20px;font-weight:800;color:#ffffff;text-decoration:none;">Zuggi</a>
         <nav aria-label="Primary Navigation" style="display:flex;gap:18px;font-size:14px;font-weight:600;flex-wrap:wrap;">
           <a href="${cleanBase}/corridors" style="color:#d6cfd8;text-decoration:none;">Corridors</a>
+          <a href="${cleanBase}/locations/dibrugarh" style="color:#d6cfd8;text-decoration:none;">City Hubs</a>
           <a href="${cleanBase}/fleet" style="color:#d6cfd8;text-decoration:none;">Fleet Network</a>
-          <a href="${cleanBase}/truck-loads" style="color:#d6cfd8;text-decoration:none;">Truck Loads</a>
           <a href="${cleanBase}/tools/free-bilty-maker" style="color:#f4a7c5;text-decoration:none;">Free Bilty Maker</a>
           <a href="${cleanBase}/tools/freight-calculator" style="color:#f4a7c5;text-decoration:none;">Freight Calculator</a>
           <a href="${cleanBase}/tools/gst-freight-invoice" style="color:#f4a7c5;text-decoration:none;">GST Invoice Maker</a>
+          <a href="${cleanBase}/guides" style="color:#d6cfd8;text-decoration:none;">Guides</a>
           <a href="${cleanBase}/contact" style="color:#d6cfd8;text-decoration:none;">Contact</a>
         </nav>
       </div>
@@ -1019,6 +1445,8 @@ function renderPrerenderShell(title: string, subtitle: string, bodyHtml: string,
       <div style="max-width:1120px;margin:0 auto;line-height:1.8;">
         <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Zuggi Commercial Goods Transportation</strong> — Guwahati, Assam, India</p>
         <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Free Logistics Tools:</strong> <a href="${cleanBase}/tools/free-bilty-maker" style="color:#f4a7c5;text-decoration:none;">Online Bilty / LR Maker (PDF)</a> · <a href="${cleanBase}/tools/freight-calculator" style="color:#f4a7c5;text-decoration:none;">Truck Freight Rate Calculator</a> · <a href="${cleanBase}/tools/gst-freight-invoice" style="color:#f4a7c5;text-decoration:none;">GST Freight Invoice Generator</a></p>
+        <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Northeast City Hubs:</strong> ${footerCityHubLinks}</p>
+        <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Logistics Guides:</strong> ${footerKnowledgeGuideLinks}</p>
         <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Industries We Serve:</strong> ${footerIndustryLinks}</p>
         <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Freight &amp; Fleet Guides:</strong> ${footerGuideLinks}</p>
         <p style="margin:0;"><a href="${cleanBase}/privacy" style="color:#d6cfd8;text-decoration:none;">Privacy Policy</a> · <a href="${cleanBase}/terms" style="color:#d6cfd8;text-decoration:none;">Terms &amp; Conditions</a> · <a href="${cleanBase}/refund-policy" style="color:#d6cfd8;text-decoration:none;">Refund Policy</a></p>
@@ -1265,6 +1693,82 @@ export function resolveRouteSeo(
         bodyHtml,
         cleanBase
       )
+    };
+  }
+
+  // 0b. Northeast City Transport Hub Pages (/locations/*)
+  if (pathname.startsWith('/locations/')) {
+    const cityHub = findSeoLocation(pathname);
+    if (cityHub) {
+      return {
+        title: cityHub.seoTitle,
+        description: cityHub.metaDescription,
+        canonicalUrl: `${cleanBase}${cityHub.path}`,
+        ogType: 'website',
+        ogImage: defaultImage,
+        robots: 'index, follow, max-image-preview:large, max-snippet:-1',
+        jsonLd: buildCityHubJsonLd(cleanBase, cityHub),
+        prerenderHtml: renderCityHubPrerenderHtml(cleanBase, cityHub),
+        httpStatus: 200
+      };
+    }
+
+    return {
+      title: 'City Transport Hub Not Found (404) | Zuggi Freight',
+      description: 'The requested city transport hub was not found. Browse Zuggi city hubs across Dibrugarh, Silchar, Jorhat, Agartala, Dimapur, Tinsukia, Tezpur & Shillong.',
+      canonicalUrl: '',
+      ogType: 'website',
+      ogImage: defaultImage,
+      robots: 'noindex, follow',
+      jsonLd: null,
+      httpStatus: 404,
+      prerenderHtml: renderNotFoundPrerenderHtml(cleanBase, pathname)
+    };
+  }
+
+  // 0c. Logistics Knowledge Hub (/guides) & High-Search B2B Guides (/guides/*)
+  if (pathname === '/guides') {
+    const canonicalUrl = `${cleanBase}/guides`;
+    return {
+      title: 'Logistics Knowledge Hub & Freight Guides — Assam & Northeast India | Zuggi',
+      description:
+        'Practical B2B freight guides for shippers and transporters across Assam and Northeast India covering 2026 E-Way Bill rules, GTA GST (5% RCM vs 12% FCM), truck dimensions, and freight cost optimization.',
+      canonicalUrl,
+      ogType: 'website',
+      ogImage: defaultImage,
+      robots: 'index, follow, max-image-preview:large, max-snippet:-1',
+      jsonLd: buildGuidesIndexJsonLd(cleanBase),
+      prerenderHtml: renderGuidesIndexPrerenderHtml(cleanBase),
+      httpStatus: 200
+    };
+  }
+
+  if (pathname.startsWith('/guides/')) {
+    const guide = findSeoGuide(pathname);
+    if (guide) {
+      return {
+        title: guide.seoTitle,
+        description: guide.metaDescription,
+        canonicalUrl: `${cleanBase}${guide.path}`,
+        ogType: 'website',
+        ogImage: defaultImage,
+        robots: 'index, follow, max-image-preview:large, max-snippet:-1',
+        jsonLd: buildGuideArticleJsonLd(cleanBase, guide),
+        prerenderHtml: renderGuidePrerenderHtml(cleanBase, guide),
+        httpStatus: 200
+      };
+    }
+
+    return {
+      title: 'Logistics Guide Not Found (404) | Zuggi Freight',
+      description: 'The requested logistics guide was not found. Visit the Zuggi Logistics Knowledge Hub for 2026 Northeast India compliance, GST, and truck sizing guides.',
+      canonicalUrl: '',
+      ogType: 'website',
+      ogImage: defaultImage,
+      robots: 'noindex, follow',
+      jsonLd: null,
+      httpStatus: 404,
+      prerenderHtml: renderNotFoundPrerenderHtml(cleanBase, pathname)
     };
   }
 

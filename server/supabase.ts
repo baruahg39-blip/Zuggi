@@ -773,6 +773,7 @@ function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string,
         kyc_rejection_reason: record.kycRejectionReason || null,
         has_unpaid_commission: Boolean(record.hasUnpaidCommission),
         pending_commission_amount: Number(record.pendingCommissionAmount || 0),
+        fcm_token: record.fcmToken || record.fcm_token || null,
         data: record,
         updated_at: now
       };
@@ -960,6 +961,9 @@ export async function upsertSupabaseRecords(
         if (!next.adminPasscodeHash && prev.adminPasscodeHash) {
           next.adminPasscodeHash = prev.adminPasscodeHash;
           next.adminPasscodeUpdatedAt = next.adminPasscodeUpdatedAt || prev.adminPasscodeUpdatedAt;
+        }
+        if (!next.fcmToken && (prev.fcmToken || prev.fcm_token)) {
+          next.fcmToken = prev.fcmToken || prev.fcm_token;
         }
 
         if (!isAdmin) {
@@ -1699,3 +1703,172 @@ supabaseRouter.post('/sync', async (req, res) => {
   }
   return res.json({ success: true, syncedCount: list.length });
 });
+
+// ============================================================================
+// FIREBASE CLOUD MESSAGING (FCM) TOKEN PERSISTENCE HELPERS (SUPABASE)
+// ============================================================================
+
+const FCM_DRIVER_ROLES = ['driver', 'vehicle_owner', 'fleet_partner', 'transporter'];
+
+export async function saveUserFcmTokenInSupabase(
+  userId: string,
+  fcmToken: string
+): Promise<{ ok: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  const safeUserId = String(userId || '').trim();
+  const safeToken = String(fcmToken || '').trim();
+  if (!safeUserId || !safeToken) {
+    return { ok: false, error: 'Missing userId or fcmToken' };
+  }
+  if (!client) {
+    return { ok: false, error: 'Supabase not configured' };
+  }
+
+  try {
+    const now = new Date().toISOString();
+    const { data: existingRows } = await client
+      .from('zuggi_users')
+      .select('id, data')
+      .eq('id', safeUserId)
+      .limit(1);
+
+    const existingData =
+      Array.isArray(existingRows) && existingRows.length > 0 && existingRows[0]?.data
+        ? existingRows[0].data
+        : null;
+
+    const mergedData = existingData
+      ? { ...existingData, fcmToken: safeToken, fcmTokenUpdatedAt: now }
+      : null;
+
+    // 1. Try updating both dedicated `fcm_token` column and `data` JSONB
+    const updatePayload: Record<string, any> = {
+      fcm_token: safeToken,
+      updated_at: now
+    };
+    if (mergedData) {
+      updatePayload.data = mergedData;
+    }
+
+    let { error } = await client
+      .from('zuggi_users')
+      .update(updatePayload)
+      .eq('id', safeUserId);
+
+    // Fallback if the `fcm_token` SQL column has not yet been migrated on zuggi_users
+    if (error && (error.code === '42703' || error.code === 'PGRST204') && mergedData) {
+      const retry = await client
+        .from('zuggi_users')
+        .update({ data: mergedData, updated_at: now })
+        .eq('id', safeUserId);
+      error = retry.error;
+    }
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+
+    invalidateBootstrapTableCache('zuggi_users');
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Failed to save FCM token' };
+  }
+}
+
+export async function getDriverFcmTokensFromSupabase(): Promise<string[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+
+  try {
+    // Primary query: dedicated `fcm_token` column where fcm_token IS NOT NULL for driver/partner roles
+    const { data, error } = await client
+      .from('zuggi_users')
+      .select('id, role, fcm_token, is_blocked, data')
+      .in('role', FCM_DRIVER_ROLES)
+      .not('fcm_token', 'is', null)
+      .limit(2000);
+
+    if (!error && Array.isArray(data)) {
+      const tokens = new Set<string>();
+      for (const row of data as any[]) {
+        if (row?.is_blocked || row?.data?.isBlocked) continue;
+        const tok = String(row?.fcm_token || row?.data?.fcmToken || '').trim();
+        if (tok) tokens.add(tok);
+      }
+      if (tokens.size > 0) return Array.from(tokens);
+    }
+
+    // Fallback query: read from `data` JSONB if `fcm_token` column hasn't been added yet
+    const { data: fallbackRows, error: fallbackError } = await client
+      .from('zuggi_users')
+      .select('id, role, is_blocked, data')
+      .in('role', FCM_DRIVER_ROLES)
+      .limit(2000);
+
+    if (fallbackError || !Array.isArray(fallbackRows)) return [];
+
+    const tokens = new Set<string>();
+    for (const row of fallbackRows as any[]) {
+      if (row?.is_blocked || row?.data?.isBlocked) continue;
+      const tok = String(row?.data?.fcmToken || row?.data?.fcm_token || '').trim();
+      if (tok) tokens.add(tok);
+    }
+    return Array.from(tokens);
+  } catch {
+    return [];
+  }
+}
+
+export async function getUserFcmTokenFromSupabase(targetUserId: string): Promise<string | null> {
+  const client = getSupabaseClient();
+  const safeId = String(targetUserId || '').trim();
+  if (!client || !safeId) return null;
+
+  try {
+    const { data, error } = await client
+      .from('zuggi_users')
+      .select('id, fcm_token, data')
+      .eq('id', safeId)
+      .limit(1);
+
+    if (!error && Array.isArray(data) && data.length > 0) {
+      const row = data[0] as any;
+      const tok = String(row?.fcm_token || row?.data?.fcmToken || row?.data?.fcm_token || '').trim();
+      return tok || null;
+    }
+
+    // Fallback if `fcm_token` column isn't migrated yet
+    if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+      const { data: fallbackData } = await client
+        .from('zuggi_users')
+        .select('id, data')
+        .eq('id', safeId)
+        .limit(1);
+      if (Array.isArray(fallbackData) && fallbackData.length > 0) {
+        const row = fallbackData[0] as any;
+        const tok = String(row?.data?.fcmToken || row?.data?.fcm_token || '').trim();
+        return tok || null;
+      }
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearStaleFcmTokensInSupabase(staleTokens: string[]): Promise<void> {
+  const client = getSupabaseClient();
+  const cleanTokens = Array.from(new Set(staleTokens.map((t) => String(t || '').trim()).filter(Boolean)));
+  if (!client || cleanTokens.length === 0) return;
+
+  try {
+    await client
+      .from('zuggi_users')
+      .update({ fcm_token: null, updated_at: new Date().toISOString() })
+      .in('fcm_token', cleanTokens);
+  } catch {
+    // Non-fatal cleanup
+  }
+}
+

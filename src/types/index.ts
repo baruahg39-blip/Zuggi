@@ -37,6 +37,7 @@ export interface User {
   blockedReason?: string;
   blockedAt?: string;
   isTestAccount?: boolean;
+  fcmToken?: string | null;
   hasPasscode?: boolean;
   passcodeUpdatedAt?: string;
   bankDetails?: {

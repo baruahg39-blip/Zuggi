@@ -17,6 +17,8 @@ import {
   type SeoLandingPageConfig
 } from '../../data/seoLandingPages';
 import { applyClientSeo, buildSeoLandingJsonLd, navigateSpa } from '../../utils/seo';
+import { SEO_LOCATIONS } from '../../data/seoLocations';
+import { SEO_GUIDES } from '../../data/seoGuides';
 import highwayFleetImg from '../../assets/images/zuggi_highway_fleet_1795160250051.jpg';
 import operationsHubImg from '../../assets/images/zuggi_operations_hub_1795160248893.jpg';
 
@@ -708,6 +710,55 @@ export const SeoLandingPageView: React.FC<SeoLandingPageViewProps> = ({
                   </a>
                 </li>
               </ul>
+            </div>
+          </div>
+
+          <div className="pt-6 border-t border-gray-800 space-y-4 text-xs">
+            <div className="space-y-1.5">
+              <p className="font-bold text-white">Northeast City Hubs</p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-gray-400">
+                {SEO_LOCATIONS.map((hub) => (
+                  <a
+                    key={hub.slug}
+                    href={hub.path}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateSpa(hub.path);
+                    }}
+                    className="hover:text-white transition-colors"
+                  >
+                    {hub.city}
+                  </a>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <p className="font-bold text-white">Logistics Knowledge Hub &amp; Guides</p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-gray-400">
+                <a
+                  href="/guides"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateSpa('/guides');
+                  }}
+                  className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
+                >
+                  All Guides
+                </a>
+                {SEO_GUIDES.map((guide) => (
+                  <a
+                    key={guide.slug}
+                    href={guide.path}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateSpa(guide.path);
+                    }}
+                    className="hover:text-white transition-colors"
+                  >
+                    {guide.shortTitle}
+                  </a>
+                ))}
+              </div>
             </div>
           </div>
 

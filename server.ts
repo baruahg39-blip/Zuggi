@@ -17,6 +17,7 @@ import { commissionRouter } from './server/commission.js';
 import { kycRouter } from './server/kyc.js';
 import { zuggiOpsRouter } from './server/zuggiOps.js';
 import { tripsRouter, anonymizeDriverDataByPhone } from './server/trips.js';
+import { fcmRouter } from './server/fcm.js';
 import { isDiotpConfigured, sendDiotpSms, verifyDiotpSms, clearDiotpRequestsForPhone } from './server/diotp.js';
 import {
   supabaseRouter,
@@ -108,6 +109,17 @@ const serveManifest = (fileName: string) => (req: express.Request, res: express.
 app.get('/manifest.json', serveManifest('manifest.json'));
 app.get('/manifest.webmanifest', serveManifest('manifest.json'));
 app.get('/manifest-partner.json', serveManifest('manifest-partner.json'));
+
+// Serve Firebase Cloud Messaging background Service Worker with exact JS MIME and no-cache headers
+app.get('/firebase-messaging-sw.js', (_req, res) => {
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Service-Worker-Allowed', '/');
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  return res.sendFile(path.resolve(__dirname, 'public', 'firebase-messaging-sw.js'));
+});
+
+// Mount Firebase Cloud Messaging (FCM) Web Push Notification routes
+app.use('/api/notify', fcmRouter);
 
 // Google Play Store Trusted Web Activity (TWA) Digital Asset Links for zuggi.in
 app.get('/.well-known/assetlinks.json', (_req, res) => {
@@ -2167,6 +2179,9 @@ app.get('/robots.txt', (_req, res) => {
       'Allow: /fleet/',
       'Allow: /tools/',
       'Allow: /industries/',
+      'Allow: /locations/',
+      'Allow: /guides',
+      'Allow: /guides/',
       'Allow: /attach-truck-guwahati',
       'Allow: /about',
       'Allow: /contact',

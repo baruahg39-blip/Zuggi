@@ -25,6 +25,8 @@ import {
   SUPPLY_SEO_LANDING_PAGES
 } from '../../data/seoLandingPages';
 import { SEO_CORRIDORS, SEO_VEHICLE_CATEGORIES } from '../../data/seoCatalog';
+import { SEO_LOCATIONS } from '../../data/seoLocations';
+import { SEO_GUIDES } from '../../data/seoGuides';
 import highwayFleetImg from '../../assets/images/zuggi_highway_fleet_1795160250051.jpg';
 import operationsHubImg from '../../assets/images/zuggi_operations_hub_1795160248893.jpg';
 
@@ -1123,6 +1125,74 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             <div className="space-y-6">
+              <div className="space-y-2.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                  Northeast City Transport Hubs (Assam, Meghalaya, Nagaland &amp; Tripura)
+                </p>
+                <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-4 gap-y-2 text-xs text-gray-400">
+                  <li>
+                    <a
+                      href="/truck-booking-guwahati"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigateSpa('/truck-booking-guwahati');
+                      }}
+                      className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
+                    >
+                      Guwahati Truck Booking
+                    </a>
+                  </li>
+                  {SEO_LOCATIONS.map((hub) => (
+                    <li key={hub.slug}>
+                      <a
+                        href={hub.path}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigateSpa(hub.path);
+                        }}
+                        className="hover:text-white transition-colors"
+                      >
+                        Truck Booking in {hub.city}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                    Logistics Guides &amp; B2B Knowledge Hub
+                  </p>
+                  <a
+                    href="/guides"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateSpa('/guides');
+                    }}
+                    className="text-xs text-[#f4a7c5] hover:text-white transition-colors font-semibold"
+                  >
+                    Visit Logistics Knowledge Hub →
+                  </a>
+                </div>
+                <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-2 text-xs text-gray-400">
+                  {SEO_GUIDES.map((guide) => (
+                    <li key={guide.slug}>
+                      <a
+                        href={guide.path}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigateSpa(guide.path);
+                        }}
+                        className="hover:text-white transition-colors"
+                      >
+                        {guide.shortTitle}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
               <div className="space-y-2.5">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
                   Popular Freight Corridors ({SEO_CORRIDORS.length} Routes Across Assam &amp; Northeast India)

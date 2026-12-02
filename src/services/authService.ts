@@ -55,7 +55,7 @@ class AuthService {
   constructor() {
     // Restore cooldown from sessionStorage if available
     if (typeof window !== 'undefined') {
-      const stored = sessionStorage.getItem('vs_otp_cooldown_expiry');
+      const stored = sessionStorage.getItem('zuggi_otp_cooldown_expiry');
       if (stored) {
         const expiry = parseInt(stored, 10);
         if (expiry > Date.now()) {
@@ -71,7 +71,7 @@ class AuthService {
    */
   public getRemainingCooldown(): number {
     if (typeof window !== 'undefined') {
-      const stored = sessionStorage.getItem('vs_otp_cooldown_expiry');
+      const stored = sessionStorage.getItem('zuggi_otp_cooldown_expiry');
       if (stored) {
         const expiry = parseInt(stored, 10);
         const rem = Math.ceil((expiry - Date.now()) / 1000);
@@ -228,7 +228,7 @@ class AuthService {
         }
       }
       if (typeof window !== 'undefined') {
-        sessionStorage.removeItem('vs_logged_out');
+        sessionStorage.removeItem('zuggi_logged_out');
       }
       logisticsStore.saveRegisteredProfile(cleanPhone, restoredUser, registered.vehicle);
       logisticsStore.saveUser(restoredUser);
@@ -378,7 +378,7 @@ class AuthService {
     }
 
     if (typeof window !== 'undefined') {
-      sessionStorage.removeItem('vs_logged_out');
+      sessionStorage.removeItem('zuggi_logged_out');
     }
 
     let cleanPhone = profile.phone.replace(/\D/g, '');
@@ -771,7 +771,7 @@ class AuthService {
     };
 
     if (typeof window !== 'undefined') {
-      sessionStorage.removeItem('vs_logged_out');
+      sessionStorage.removeItem('zuggi_logged_out');
     }
 
     if (resolvedRole !== 'customer' && localProfile?.vehicle) {
@@ -869,7 +869,7 @@ class AuthService {
     };
 
     if (typeof window !== 'undefined') {
-      sessionStorage.removeItem('vs_logged_out');
+      sessionStorage.removeItem('zuggi_logged_out');
     }
 
     if (isPartnerRole(resolvedRole) && localProfile?.vehicle) {
@@ -1110,8 +1110,8 @@ class AuthService {
     this.confirmationResult = null;
     this.attemptCount = 0;
     if (typeof window !== 'undefined') {
-      sessionStorage.setItem('vs_logged_out', 'true');
-      sessionStorage.removeItem('vs_otp_cooldown_expiry');
+      sessionStorage.setItem('zuggi_logged_out', 'true');
+      sessionStorage.removeItem('zuggi_otp_cooldown_expiry');
     }
     logisticsStore.setUserSessionToken(null);
     logisticsStore.setAdminSessionToken(null);

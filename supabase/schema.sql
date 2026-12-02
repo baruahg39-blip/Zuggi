@@ -1,60 +1,89 @@
--- VahanSetu Freight — Supabase PostgreSQL Schema
+-- Zuggi Freight — Supabase PostgreSQL Schema (Strictly zuggi_* tables)
 -- Paste and run once in Supabase Dashboard -> SQL Editor
 
-create table if not exists public.vs_users (
+create table if not exists public.zuggi_users (
   id text primary key,
   name text not null,
   phone text,
   email text,
   role text not null,
   is_blocked boolean default false,
+  selfie_url text,
+  dl_url text,
+  pan_url text,
+  aadhaar_url text,
+  kyc_status text default 'PENDING',
+  kyc_rejection_reason text,
+  has_unpaid_commission boolean default false,
+  pending_commission_amount numeric default 0,
+  fcm_token text,
   data jsonb not null,
+  created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
-create index if not exists idx_vs_users_phone on public.vs_users (phone);
-create index if not exists idx_vs_users_role on public.vs_users (role);
+create index if not exists idx_zuggi_users_phone on public.zuggi_users (phone);
+create index if not exists idx_zuggi_users_role on public.zuggi_users (role);
 
-create table if not exists public.vs_vehicles (
+create table if not exists public.zuggi_vehicles (
   id text primary key,
   owner_id text not null,
   registration_number text not null,
+  vehicle_type text,
+  capacity_tons numeric default 0,
+  assigned_driver_id text,
+  rc_url text,
+  insurance_url text,
+  fitness_url text,
   is_online boolean default false,
   is_available boolean default true,
   verification_status text default 'pending',
   data jsonb not null,
+  created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
-create index if not exists idx_vs_vehicles_owner on public.vs_vehicles (owner_id);
+create index if not exists idx_zuggi_vehicles_owner on public.zuggi_vehicles (owner_id);
 
-create table if not exists public.vs_loads (
+create table if not exists public.zuggi_loads (
   id text primary key,
   customer_id text not null,
   status text not null,
   pickup_city text,
   delivery_city text,
+  pickup_lat double precision,
+  pickup_lng double precision,
+  drop_lat double precision,
+  drop_lng double precision,
+  receiver_name text,
+  receiver_phone text,
+  delivery_otp text,
+  delivery_pod_pin text,
+  referral_code text,
   weight_kg numeric default 0,
   data jsonb not null,
+  created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
-create index if not exists idx_vs_loads_status on public.vs_loads (status);
-create index if not exists idx_vs_loads_customer on public.vs_loads (customer_id);
+create index if not exists idx_zuggi_loads_status on public.zuggi_loads (status);
+create index if not exists idx_zuggi_loads_customer on public.zuggi_loads (customer_id);
 
-create table if not exists public.vs_quotations (
+create table if not exists public.zuggi_bids (
   id text primary key,
   load_id text not null,
   transporter_id text not null,
+  driver_id text,
   status text not null,
   quote_amount_inr numeric default 0,
   data jsonb not null,
+  created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
-create index if not exists idx_vs_quotations_load on public.vs_quotations (load_id);
+create index if not exists idx_zuggi_bids_load on public.zuggi_bids (load_id);
 
-create table if not exists public.vs_bookings (
+create table if not exists public.zuggi_bookings (
   id text primary key,
   load_id text not null,
   customer_id text not null,
@@ -63,14 +92,23 @@ create table if not exists public.vs_bookings (
   vehicle_id text,
   status text not null,
   total_agreed_amount_inr numeric default 0,
+  delivery_otp text,
+  delivery_pod_pin text,
+  pod_photo_url text,
+  pod_verified boolean default false,
+  partner_commission_amount numeric default 0,
+  partner_commission_settled boolean default false,
+  commission_utr text,
+  commission_settled_at timestamptz,
   data jsonb not null,
+  created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
-create index if not exists idx_vs_bookings_customer on public.vs_bookings (customer_id);
-create index if not exists idx_vs_bookings_driver on public.vs_bookings (driver_id);
+create index if not exists idx_zuggi_bookings_customer on public.zuggi_bookings (customer_id);
+create index if not exists idx_zuggi_bookings_driver on public.zuggi_bookings (driver_id);
 
-create table if not exists public.vs_trips (
+create table if not exists public.zuggi_trips (
   id text primary key,
   load_id text not null,
   assigned_vehicle_id text not null,
@@ -80,12 +118,13 @@ create table if not exists public.vs_trips (
   latest_lat double precision,
   latest_lng double precision,
   data jsonb not null,
+  created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
-create index if not exists idx_vs_trips_load on public.vs_trips (load_id);
+create index if not exists idx_zuggi_trips_load on public.zuggi_trips (load_id);
 
-create table if not exists public.vs_location_pings (
+create table if not exists public.zuggi_location_pings (
   id bigserial primary key,
   trip_id text not null,
   lat double precision not null,
@@ -97,23 +136,31 @@ create table if not exists public.vs_location_pings (
   recorded_at timestamptz not null default now()
 );
 
-create index if not exists idx_vs_location_pings_trip_time
-  on public.vs_location_pings (trip_id, recorded_at desc);
+create index if not exists idx_zuggi_location_pings_trip_time
+  on public.zuggi_location_pings (trip_id, recorded_at desc);
 
-create table if not exists public.vs_support_tickets (
+create table if not exists public.zuggi_support_tickets (
   id text primary key,
   user_id text not null,
   status text not null,
   data jsonb not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.zuggi_app_settings (
+  key text primary key,
+  value jsonb not null,
   updated_at timestamptz not null default now()
 );
 
 -- Enable Row Level Security (backend connects securely with secret/service_role key)
-alter table public.vs_users enable row level security;
-alter table public.vs_vehicles enable row level security;
-alter table public.vs_loads enable row level security;
-alter table public.vs_quotations enable row level security;
-alter table public.vs_bookings enable row level security;
-alter table public.vs_trips enable row level security;
-alter table public.vs_location_pings enable row level security;
-alter table public.vs_support_tickets enable row level security;
+alter table public.zuggi_users enable row level security;
+alter table public.zuggi_vehicles enable row level security;
+alter table public.zuggi_loads enable row level security;
+alter table public.zuggi_bids enable row level security;
+alter table public.zuggi_bookings enable row level security;
+alter table public.zuggi_trips enable row level security;
+alter table public.zuggi_location_pings enable row level security;
+alter table public.zuggi_support_tickets enable row level security;
+alter table public.zuggi_app_settings enable row level security;

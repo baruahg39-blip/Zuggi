@@ -20,6 +20,7 @@ import {
   Booking,
   CommercialVehicle,
   LoadItem,
+  Quotation,
   User,
   ZuggiAppSettings,
   ZuggiCreator,
@@ -34,6 +35,8 @@ import {
 import { AdminFleetRadarMap } from '../maps/AdminFleetRadarMap';
 import { DocumentLightboxModal, type LightboxDocItem } from './DocumentLightboxModal';
 import { AdminEntityEditModal, type EditableEntityTable } from './AdminEntityEditModal';
+import { AdminDetailDrawer, type AdminDetailTarget } from './AdminDetailDrawer';
+import { formatIstDateTime } from '../../utils/dateTime';
 import { showToast } from '../shared/Toast';
 
 interface AdminDashboardProps {
@@ -42,7 +45,7 @@ interface AdminDashboardProps {
 }
 
 type OpsAdminTab = 'live_trips' | 'kyc_approvals' | 'commissions' | 'full_edit' | 'influencers';
-type EntitySubTab = 'shippers' | 'drivers' | 'transporters' | 'vehicles' | 'loads' | 'bookings';
+type EntitySubTab = 'shippers' | 'drivers' | 'transporters' | 'vehicles' | 'loads' | 'bookings' | 'bids';
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   currentUser,
@@ -51,11 +54,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [activeTab, setActiveTab] = useState<OpsAdminTab>('live_trips');
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
-  // Store-synced collections
+  // Store-synced collections (strictly zuggi_* tables)
   const [users, setUsers] = useState<User[]>([]);
   const [vehicles, setVehicles] = useState<CommercialVehicle[]>([]);
   const [loads, setLoads] = useState<LoadItem[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [quotations, setQuotations] = useState<Quotation[]>([]);
+
+  // One-Click Detail Drawer target (Load / Driver / Customer)
+  const [detailTarget, setDetailTarget] = useState<AdminDetailTarget | null>(null);
 
   // Operations API state
   const [liveTrips, setLiveTrips] = useState<LiveAdminTripRow[]>([]);
@@ -112,6 +119,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setVehicles(logisticsStore.getVehicles());
     setLoads(logisticsStore.getLoads());
     setBookings(logisticsStore.getBookings());
+    setQuotations(logisticsStore.getQuotations());
   }, []);
 
   const fetchOpsData = useCallback(async () => {
@@ -414,8 +422,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       );
     if (entityTab === 'vehicles') return vehicles.filter(matches);
     if (entityTab === 'loads') return loads.filter(matches);
+    if (entityTab === 'bids') return quotations.filter(matches);
     return bookings.filter(matches);
-  }, [entityTab, entitySearch, users, vehicles, loads, bookings]);
+  }, [entityTab, entitySearch, users, vehicles, loads, bookings, quotations]);
 
   const entityTableName: EditableEntityTable =
     entityTab === 'vehicles'
@@ -424,6 +433,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       ? 'zuggi_loads'
       : entityTab === 'bookings'
       ? 'zuggi_bookings'
+      : entityTab === 'bids'
+      ? 'zuggi_bids'
       : 'zuggi_users';
 
   const pendingKycCount =
@@ -524,6 +535,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 vehicles={vehicles}
                 loads={loads}
                 bookings={bookings}
+                liveTrips={liveTrips}
+                isActive={activeTab === 'live_trips'}
                 onUnblockVehicle={(vehicleId) => {
                   const target = vehicles.find((v) => v.id === vehicleId);
                   if (target) {
@@ -537,7 +550,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   setEditTarget({ table: 'zuggi_loads', record: load });
                 }}
                 onOpenLiveTrack={(booking) => {
-                  setEditTarget({ table: 'zuggi_bookings', record: booking });
+                  setDetailTarget({ kind: 'load', id: booking.loadId || booking.id });
+                }}
+                onInspectLoad={(load) => {
+                  setDetailTarget({ kind: 'load', id: load.id });
+                }}
+                onInspectDriver={(driverId) => {
+                  setDetailTarget({ kind: 'driver', id: driverId });
                 }}
               />
             </div>
@@ -545,7 +564,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <div className="bg-white rounded-2xl border border-[#E6DCE4] overflow-hidden">
             <div className="px-5 py-3.5 border-b border-[#E6DCE4]">
-              <h2 className="text-sm font-extrabold text-[#171318]">Active Trips, Receiver PIN &amp; Geofence Override</h2>
+              <h2 className="text-sm font-extrabold text-[#171318]">Active Trips, Receiver Delivery OTP &amp; Geofence Override</h2>
             </div>
             {liveTrips.length === 0 ? (
               <div className="p-8 text-center text-xs text-[#6B6470]">
@@ -556,23 +575,56 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[#F8F6F8] text-[#6B6470] border-b border-[#E6DCE4] uppercase text-[10px]">
                     <tr>
-                      <th className="px-4 py-3">Trip / Route</th>
+                      <th className="px-4 py-3">Trip / Route &amp; Time</th>
                       <th className="px-4 py-3">Driver &amp; Truck</th>
-                      <th className="px-4 py-3">Receiver &amp; 4-Digit PIN</th>
+                      <th className="px-4 py-3">Receiver &amp; Delivery OTP</th>
                       <th className="px-4 py-3">GPS / Geofence</th>
                       <th className="px-4 py-3 text-right">Ops Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E6DCE4]">
-                    {liveTrips.map((trip) => (
+                    {liveTrips.map((trip) => {
+                      const matchedBooking = bookings.find((b) => b.id === trip.bookingId);
+                      const driverIdForDrawer = trip.driverId || matchedBooking?.driverId || matchedBooking?.transporterId || users.find((u) => u.phone === trip.driverPhone)?.id;
+                      const shipperIdForDrawer = matchedBooking?.customerId;
+                      const shipperUser = shipperIdForDrawer ? users.find((u) => u.id === shipperIdForDrawer) : undefined;
+                      return (
                       <tr key={trip.id} className="hover:bg-[#F8F6F8]/60">
                         <td className="px-4 py-3">
-                          <span className="font-mono font-bold text-[#E83E83] block">#{trip.bookingId.slice(-8)}</span>
+                          <button
+                            type="button"
+                            onClick={() => setDetailTarget({ kind: 'load', id: trip.loadId || trip.bookingId })}
+                            className="font-mono font-bold text-[#E83E83] hover:underline block cursor-pointer text-left"
+                            title="Open One-Click Load & Trip Details"
+                          >
+                            #{trip.bookingId.slice(-8)}
+                          </button>
                           <span className="font-bold text-[#171318]">{trip.pickupCity} → {trip.deliveryCity}</span>
-                          <span className="block text-[11px] text-[#6B6470] uppercase font-mono">{trip.status}</span>
+                          <span className="block text-[11px] text-[#6B6470] uppercase font-mono">
+                            {trip.status}
+                            {trip.updatedAt ? ` · ${formatIstDateTime(trip.updatedAt)}` : matchedBooking?.createdAt ? ` · ${formatIstDateTime(matchedBooking.createdAt)}` : ''}
+                          </span>
+                          {shipperUser && (
+                            <button
+                              type="button"
+                              onClick={() => setDetailTarget({ kind: 'customer', id: shipperUser.id })}
+                              className="text-[11px] font-semibold text-indigo-700 hover:underline mt-0.5 block cursor-pointer text-left"
+                            >
+                              Shipper: {shipperUser.businessName || shipperUser.name}
+                            </button>
+                          )}
                         </td>
                         <td className="px-4 py-3">
-                          <div className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (driverIdForDrawer) {
+                                setDetailTarget({ kind: 'driver', id: driverIdForDrawer });
+                              }
+                            }}
+                            className="flex items-center gap-2.5 text-left group cursor-pointer"
+                            title="Open One-Click Driver Details"
+                          >
                             {trip.driverSelfieUrl ? (
                               <img
                                 src={trip.driverSelfieUrl}
@@ -585,16 +637,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               </div>
                             )}
                             <div>
-                              <span className="font-bold text-[#171318] block">{trip.driverName}</span>
+                              <span className="font-bold text-[#171318] group-hover:text-[#E83E83] group-hover:underline block">{trip.driverName}</span>
                               <span className="font-mono text-[11px] text-[#6B6470]">{trip.driverPhone} · {trip.vehicleReg}</span>
                             </div>
-                          </div>
+                          </button>
                         </td>
                         <td className="px-4 py-3">
                           <span className="font-bold text-[#171318] block">{trip.receiverName || 'Receiver'}</span>
                           <span className="font-mono text-[11px] text-[#6B6470] block">{trip.receiverPhone || '—'}</span>
                           <span className="font-mono font-black text-xs text-[#171318]">
-                            PIN: {trip.deliveryPodPin || '—'} {trip.podVerified ? '· POD Verified' : '· Pending POD'}
+                            OTP: {trip.deliveryPodPin || matchedBooking?.deliveryOtp || '—'} {trip.podVerified ? '· POD Verified' : '· Pending POD'}
                           </span>
                         </td>
                         <td className="px-4 py-3 font-mono text-[11px]">
@@ -614,20 +666,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           )}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOverrideTarget(trip);
-                              setOverrideReason(trip.geofenceOverrideReason || '');
-                              setOverrideStatus('');
-                            }}
-                            className="px-3 py-1.5 rounded-lg bg-[#171318] hover:bg-black text-white text-xs font-bold cursor-pointer"
-                          >
-                            Admin Override
-                          </button>
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setDetailTarget({ kind: 'load', id: trip.loadId || trip.bookingId })}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#F8F6F8] hover:bg-gray-200 border border-[#E6DCE4] text-[#171318] text-xs font-bold cursor-pointer"
+                            >
+                              Inspect
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOverrideTarget(trip);
+                                setOverrideReason(trip.geofenceOverrideReason || '');
+                                setOverrideStatus('');
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-[#171318] hover:bg-black text-white text-xs font-bold cursor-pointer"
+                            >
+                              Override
+                            </button>
+                          </div>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -708,7 +770,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       return (
                         <tr key={u.id} className="hover:bg-[#F8F6F8]/60">
                           <td className="px-4 py-3">
-                            <div className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => setDetailTarget({ kind: 'driver', id: u.id })}
+                              className="flex items-center gap-2.5 text-left group cursor-pointer"
+                              title="Open One-Click Driver Details"
+                            >
                               {u.selfieUrl ? (
                                 <img
                                   src={u.selfieUrl}
@@ -721,10 +788,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 </div>
                               )}
                               <div>
-                                <span className="font-bold text-[#171318] block">{u.name}</span>
-                                <span className="font-mono text-[11px] text-[#6B6470]">{u.phone}</span>
+                                <span className="font-bold text-[#171318] group-hover:text-[#E83E83] group-hover:underline block">{u.name}</span>
+                                <span className="font-mono text-[11px] text-[#6B6470] block">{u.phone}</span>
+                                {u.createdAt && (
+                                  <span className="text-[10px] text-[#6B6470]">
+                                    Joined: {formatIstDateTime(u.createdAt)}
+                                  </span>
+                                )}
                               </div>
-                            </div>
+                            </button>
                           </td>
                           <td className="px-4 py-3">
                             <span className="font-semibold uppercase text-[#171318] block">{u.role.replace('_', ' ')}</span>
@@ -751,6 +823,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </td>
                           <td className="px-4 py-3 text-right">
                             <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setDetailTarget({ kind: 'driver', id: u.id })}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#FFF0F6] hover:bg-[#ffe2ee] border border-[#E83E83]/30 text-[#E83E83] font-bold cursor-pointer"
+                              >
+                                Profile
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => openDriverLightbox(u)}
@@ -805,10 +884,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <span className="text-[#6B6470]">{v.modelName} · {v.capacityTons ?? (v.capacityKg / 1000).toFixed(1)}T</span>
                         </td>
                         <td className="px-4 py-3">
-                          <span className="font-semibold text-[#171318] block">{v.transporterName}</span>
-                          <span className="text-[11px] text-[#6B6470]">
-                            Driver: {v.driverName || 'Unassigned'} {v.driverPhone ? `(${v.driverPhone})` : ''}
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const targetDriverId = v.assignedDriverId || v.ownerId;
+                              if (targetDriverId) setDetailTarget({ kind: 'driver', id: targetDriverId });
+                            }}
+                            className="text-left group cursor-pointer"
+                          >
+                            <span className="font-semibold text-[#171318] group-hover:text-[#E83E83] group-hover:underline block">{v.transporterName}</span>
+                            <span className="text-[11px] text-[#6B6470]">
+                              Driver: {v.driverName || 'Unassigned'} {v.driverPhone ? `(${v.driverPhone})` : ''}
+                            </span>
+                          </button>
                         </td>
                         <td className="px-4 py-3 font-mono text-[11px] text-[#6B6470]">
                           RC: {v.rcUrl || v.documents.some((d) => d.type === 'rc') ? 'Yes' : 'No'} · Ins: {v.insuranceUrl || v.documents.some((d) => d.type === 'insurance') ? 'Yes' : 'No'} · Fit: {v.fitnessUrl || v.documents.some((d) => d.type === 'fitness') ? 'Yes' : 'No'}
@@ -933,11 +1021,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    commissions.map((row) => (
+                    commissions.map((row) => {
+                      const matchedBooking = bookings.find((b) => b.id === row.bookingId);
+                      const partnerId = matchedBooking?.driverId || matchedBooking?.transporterId || users.find((u) => u.phone === row.partnerPhone)?.id;
+                      return (
                       <tr key={row.bookingId} className="hover:bg-[#F8F6F8]/60">
                         <td className="px-4 py-3">
-                          <span className="font-mono font-bold text-[#E83E83] block">#{row.bookingId.slice(-8)}</span>
+                          <button
+                            type="button"
+                            onClick={() => setDetailTarget({ kind: 'load', id: matchedBooking?.loadId || row.bookingId })}
+                            className="font-mono font-bold text-[#E83E83] hover:underline block cursor-pointer text-left"
+                          >
+                            #{row.bookingId.slice(-8)}
+                          </button>
                           <span className="font-semibold text-[#171318]">{row.route}</span>
+                          {row.completedAt && (
+                            <span className="block text-[10px] text-[#6B6470]">
+                              Completed: {formatIstDateTime(row.completedAt)}
+                            </span>
+                          )}
                           {row.referralCode && (
                             <span className="block text-[10px] font-mono text-indigo-700">
                               Referral: {row.referralCode} (1% auto-credit on settle)
@@ -945,8 +1047,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           )}
                         </td>
                         <td className="px-4 py-3">
-                          <span className="font-bold text-[#171318] block">{row.partnerName}</span>
-                          <span className="font-mono text-[11px] text-[#6B6470]">{row.partnerPhone}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (partnerId) setDetailTarget({ kind: 'driver', id: partnerId });
+                            }}
+                            className="text-left group cursor-pointer"
+                          >
+                            <span className="font-bold text-[#171318] group-hover:text-[#E83E83] group-hover:underline block">{row.partnerName}</span>
+                            <span className="font-mono text-[11px] text-[#6B6470]">{row.partnerPhone}</span>
+                          </button>
                         </td>
                         <td className="px-4 py-3 text-right font-mono tabular-nums font-bold text-[#171318]">
                           ₹{row.totalAgreedAmountInr.toLocaleString('en-IN')}
@@ -968,7 +1078,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </button>
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -984,12 +1095,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
-                  { id: 'shippers', label: 'Shippers' },
-                  { id: 'drivers', label: 'Drivers' },
-                  { id: 'transporters', label: 'Transporters' },
-                  { id: 'vehicles', label: 'Vehicles' },
-                  { id: 'loads', label: 'Loads' },
-                  { id: 'bookings', label: 'Bookings' }
+                  { id: 'shippers', label: `Shippers (${users.filter((u) => u.role === 'customer').length})` },
+                  { id: 'drivers', label: `Drivers (${users.filter((u) => u.role === 'driver').length})` },
+                  {
+                    id: 'transporters',
+                    label: `Transporters (${users.filter((u) => u.role === 'transporter' || u.role === 'fleet_partner' || u.role === 'vehicle_owner').length})`
+                  },
+                  { id: 'vehicles', label: `Vehicles (${vehicles.length})` },
+                  { id: 'loads', label: `Loads (${loads.length})` },
+                  { id: 'bookings', label: `Bookings (${bookings.length})` },
+                  { id: 'bids', label: `Bids (${quotations.length})` }
                 ] as const
               ).map((sub) => (
                 <button
@@ -1023,10 +1138,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <table className="w-full text-left text-xs">
               <thead className="bg-[#F8F6F8] text-[#6B6470] border-b border-[#E6DCE4] uppercase text-[10px]">
                 <tr>
-                  <th className="px-4 py-3">Record ID</th>
-                  <th className="px-4 py-3">Primary Details</th>
+                  <th className="px-4 py-3">Record ID &amp; Timestamp</th>
+                  <th className="px-4 py-3">Primary Details (Click to Inspect)</th>
                   <th className="px-4 py-3">Status / Flags</th>
-                  <th className="px-4 py-3 text-right">Edit</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E6DCE4]">
@@ -1037,47 +1152,153 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  filteredEntityRows.map((row: any) => (
+                  filteredEntityRows.map((row: any) => {
+                    const openRowDetail = () => {
+                      if (entityTableName === 'zuggi_users') {
+                        setDetailTarget({ kind: row.role === 'customer' ? 'customer' : 'driver', id: row.id });
+                      } else if (entityTableName === 'zuggi_loads' || entityTableName === 'zuggi_bookings') {
+                        setDetailTarget({ kind: 'load', id: row.id });
+                      } else if (entityTableName === 'zuggi_vehicles') {
+                        const targetDriver = row.assignedDriverId || row.ownerId;
+                        if (targetDriver) setDetailTarget({ kind: 'driver', id: targetDriver });
+                      } else if (entityTableName === 'zuggi_bids') {
+                        setDetailTarget({ kind: 'load', id: row.loadId });
+                      }
+                    };
+                    return (
                     <tr key={row.id} className="hover:bg-[#F8F6F8]/60">
-                      <td className="px-4 py-3 font-mono text-[11px] font-bold text-[#6B6470]">
-                        {row.id}
+                      <td className="px-4 py-3">
+                        <button
+                          type="button"
+                          onClick={openRowDetail}
+                          className="font-mono text-[11px] font-bold text-[#E83E83] hover:underline block cursor-pointer text-left"
+                          title="Open One-Click Detail Drawer"
+                        >
+                          {row.id}
+                        </button>
+                        {(row.createdAt || row.completedAt) && (
+                          <span className="text-[10px] text-[#6B6470] block mt-0.5">
+                            {formatIstDateTime(row.createdAt || row.completedAt)}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         {entityTableName === 'zuggi_users' && (
-                          <>
-                            <span className="font-bold text-[#171318] block">{row.name}</span>
-                            <span className="font-mono text-[11px] text-[#6B6470]">
-                              {row.phone} · {row.email || '—'} · {row.city || '—'}
-                            </span>
-                          </>
+                          <button
+                            type="button"
+                            onClick={openRowDetail}
+                            className="text-left group cursor-pointer flex items-center gap-2.5"
+                          >
+                            {row.selfieUrl && (
+                              <img
+                                src={row.selfieUrl}
+                                alt={row.name}
+                                className="w-8 h-8 rounded-lg object-cover border border-[#E6DCE4] shrink-0"
+                              />
+                            )}
+                            <div>
+                              <span className="font-bold text-[#171318] group-hover:text-[#E83E83] group-hover:underline block">
+                                {row.name}{row.businessName ? ` (${row.businessName})` : ''}
+                              </span>
+                              <span className="font-mono text-[11px] text-[#6B6470]">
+                                {row.phone} · {row.email || '—'} · {row.city || '—'}
+                              </span>
+                            </div>
+                          </button>
                         )}
                         {entityTableName === 'zuggi_vehicles' && (
                           <>
                             <span className="font-mono font-bold text-[#171318] block">{row.registrationNumber}</span>
-                            <span className="text-[11px] text-[#6B6470]">
+                            <button
+                              type="button"
+                              onClick={openRowDetail}
+                              className="text-[11px] text-[#6B6470] hover:text-[#E83E83] hover:underline cursor-pointer text-left"
+                            >
                               {row.modelName} · Driver: {row.driverName || 'Unassigned'}
-                            </span>
+                            </button>
                           </>
                         )}
                         {entityTableName === 'zuggi_loads' && (
-                          <>
-                            <span className="font-bold text-[#171318] block">
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => setDetailTarget({ kind: 'load', id: row.id })}
+                              className="font-bold text-[#171318] hover:text-[#E83E83] hover:underline block cursor-pointer text-left"
+                            >
                               {row.pickup?.city} → {row.delivery?.city} · {row.goodsDescription}
+                            </button>
+                            <span className="text-[11px] text-[#6B6470] font-mono block">
+                              Receiver: {row.receiverName || row.delivery?.contactName || '—'} ({row.receiverPhone || row.delivery?.contactPhone || '—'}) · OTP: {row.deliveryOtp || row.deliveryPodPin || '—'}
                             </span>
-                            <span className="text-[11px] text-[#6B6470] font-mono">
-                              Receiver: {row.receiverName || row.delivery?.contactName || '—'} ({row.receiverPhone || row.delivery?.contactPhone || '—'}) · PIN: {row.deliveryPodPin || '—'}
-                            </span>
-                          </>
+                            {row.customerId && (
+                              <button
+                                type="button"
+                                onClick={() => setDetailTarget({ kind: 'customer', id: row.customerId })}
+                                className="text-[11px] text-indigo-700 font-semibold hover:underline cursor-pointer"
+                              >
+                                Shipper: {row.customerName || row.customerId}
+                              </button>
+                            )}
+                          </div>
                         )}
                         {entityTableName === 'zuggi_bookings' && (
-                          <>
-                            <span className="font-bold text-[#171318] block">
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => setDetailTarget({ kind: 'load', id: row.id })}
+                              className="font-bold text-[#171318] hover:text-[#E83E83] hover:underline block cursor-pointer text-left"
+                            >
                               {row.pickup?.city} → {row.delivery?.city} · ₹{(Number(row.totalAgreedAmountInr) || 0).toLocaleString('en-IN')}
+                            </button>
+                            <span className="text-[11px] text-[#6B6470] font-mono block">
+                              UTR: {row.commissionUtr || '—'} · OTP: {row.deliveryOtp || row.deliveryPodPin || '—'}
                             </span>
-                            <span className="text-[11px] text-[#6B6470] font-mono">
-                              UTR: {row.commissionUtr || '—'} · PIN: {row.deliveryPodPin || row.deliveryOtp || '—'}
-                            </span>
-                          </>
+                            <div className="flex flex-wrap items-center gap-3 mt-0.5 text-[11px]">
+                              {row.customerId && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDetailTarget({ kind: 'customer', id: row.customerId })}
+                                  className="text-indigo-700 font-semibold hover:underline cursor-pointer"
+                                >
+                                  Shipper: {users.find((u) => u.id === row.customerId)?.name || row.customerId.slice(-6)}
+                                </button>
+                              )}
+                              {(row.driverId || row.transporterId) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDetailTarget({ kind: 'driver', id: row.driverId || row.transporterId })}
+                                  className="text-emerald-700 font-semibold hover:underline cursor-pointer"
+                                >
+                                  Driver: {users.find((u) => u.id === (row.driverId || row.transporterId))?.name || 'View Driver'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                        {entityTableName === 'zuggi_bids' && (
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => setDetailTarget({ kind: 'load', id: row.loadId })}
+                              className="font-bold text-[#171318] hover:text-[#E83E83] hover:underline block cursor-pointer text-left"
+                            >
+                              Load #{String(row.loadId || '').slice(-8)} · Quote: ₹{(Number(row.quoteAmountInr) || 0).toLocaleString('en-IN')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (row.transporterId) setDetailTarget({ kind: 'driver', id: row.transporterId });
+                              }}
+                              className="text-[11px] text-emerald-700 font-semibold hover:underline cursor-pointer block text-left"
+                            >
+                              Bidder: {row.driverName || row.transporterName} ({row.vehicleRegNumber})
+                            </button>
+                            {row.notes && (
+                              <span className="text-[10px] text-[#6B6470] italic block truncate max-w-md">
+                                &ldquo;{row.notes}&rdquo;
+                              </span>
+                            )}
+                          </div>
                         )}
                       </td>
                       <td className="px-4 py-3 text-[11px]">
@@ -1101,9 +1322,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             {row.status} · POD: {row.podVerified ? 'Yes' : 'No'} · Comm: {row.partnerCommissionSettled ? 'Settled' : 'Unsettled'}
                           </span>
                         )}
+                        {entityTableName === 'zuggi_bids' && (
+                          <span className="font-mono uppercase font-bold">{row.status || 'submitted'}</span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={openRowDetail}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#FFF0F6] hover:bg-[#ffe2ee] border border-[#E83E83]/30 text-[#E83E83] font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View</span>
+                          </button>
                           {entityTableName === 'zuggi_bookings' && (
                             <button
                               type="button"
@@ -1124,7 +1356,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -1476,6 +1709,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             syncFromStore();
             void fetchOpsData();
           }}
+        />
+      )}
+
+      {/* One-Click Detail Drawer (Load / Driver / Customer) */}
+      {detailTarget && (
+        <AdminDetailDrawer
+          target={detailTarget}
+          users={users}
+          vehicles={vehicles}
+          loads={loads}
+          bookings={bookings}
+          quotations={quotations}
+          reviewingKyc={reviewingKyc}
+          onClose={() => setDetailTarget(null)}
+          onNavigateTarget={(next) => setDetailTarget(next)}
+          onOpenEdit={(table, record) => setEditTarget({ table, record })}
+          onReviewDriverKyc={handleReviewDriver}
+          onViewInvoice={onViewInvoice}
         />
       )}
     </div>

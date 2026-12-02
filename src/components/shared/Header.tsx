@@ -24,6 +24,7 @@ import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { navigateSpa } from '../../utils/seo';
 import { SEO_LOCATIONS } from '../../data/seoLocations';
 import { SEO_GUIDES } from '../../data/seoGuides';
+import { formatIstDateTime } from '../../utils/dateTime';
 
 interface HeaderProps {
   currentUser: User | null;
@@ -459,9 +460,18 @@ export const Header: React.FC<HeaderProps> = ({
                   title="Account Profile & Settings"
                   aria-label="Account Profile & Settings"
                 >
-                  <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#E83E83] flex items-center justify-center text-white font-black text-sm shrink-0 shadow-sm">
-                    {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : <UserIcon className="w-4 h-4" />}
-                  </div>
+                  {currentUser.selfieUrl ? (
+                    <img
+                      src={currentUser.selfieUrl}
+                      alt={currentUser.name}
+                      referrerPolicy="no-referrer"
+                      className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-cover border border-[#E83E83]/60 shrink-0 shadow-sm"
+                    />
+                  ) : (
+                    <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#E83E83] flex items-center justify-center text-white font-black text-sm shrink-0 shadow-sm">
+                      {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : <UserIcon className="w-4 h-4" />}
+                    </div>
+                  )}
                   <div className="hidden md:block text-left text-xs">
                     <div className="font-bold text-white truncate max-w-[110px]">{currentUser.name}</div>
                     <div className="text-[10px] text-gray-400 truncate max-w-[110px] capitalize">
@@ -554,8 +564,8 @@ export const Header: React.FC<HeaderProps> = ({
                         {!n.read && <span className="w-2 h-2 rounded-full bg-[#E83E83] shrink-0" />}
                         {n.title}
                       </span>
-                      <span className="text-[10px] text-[#77717A] shrink-0 font-medium">
-                        {new Date(n.timestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                      <span className="text-[10px] text-[#77717A] shrink-0 font-medium font-mono">
+                        {formatIstDateTime(n.timestamp)}
                       </span>
                     </div>
                     <p className="text-[#77717A] text-xs leading-relaxed pl-3.5">{n.message}</p>

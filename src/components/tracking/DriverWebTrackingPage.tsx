@@ -68,7 +68,7 @@ export const DriverWebTrackingPage: React.FC<DriverWebTrackingPageProps> = ({
   const watchIdRef = useRef<number | null>(null);
   const heartbeatRef = useRef<any>(null);
   const latestPositionRef = useRef<{ lat: number; lng: number; speed: number; heading: number } | null>(null);
-  const storageKey = `vs_driver_gps_buffer_${tripId}`;
+  const storageKey = `zuggi_driver_gps_buffer_${tripId}`;
 
   // Load any previously queued offline pings for this trip
   useEffect(() => {

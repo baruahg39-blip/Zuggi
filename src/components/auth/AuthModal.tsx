@@ -469,7 +469,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         }
 
         if (typeof window !== 'undefined') {
-          sessionStorage.removeItem('vs_logged_out');
+          sessionStorage.removeItem('zuggi_logged_out');
         }
         logisticsStore.saveRegisteredProfile(phone, restoredUser, activeVeh);
         logisticsStore.saveUser(restoredUser);
@@ -913,45 +913,36 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </div>
 
-        {/* Portal Selection Tabs (Strictly scoped by portalMode) */}
+        {/* Portal Selection Header (Admin Console hidden from public web booking area; only shown on /admin or /admin-login) */}
         {portalMode === 'partner' ? (
           <div className="bg-[#171318] px-4 pb-3 pt-1 flex items-center justify-between text-xs border-t border-gray-800">
             <span className="inline-flex items-center gap-1.5 text-white font-bold">
               <Truck className="w-4 h-4 text-[#E83E83]" />
-              <span>Driver & Fleet Partner Sign-In</span>
+              <span>Driver &amp; Fleet Partner Sign-In</span>
             </span>
             <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-[#E83E83]/20 text-[#FF85B7] font-bold uppercase">
               Mobile App
             </span>
           </div>
+        ) : initialRole === 'admin' ? (
+          <div className="bg-[#171318] px-4 pb-3 pt-1 flex items-center justify-between text-xs border-t border-gray-800">
+            <span className="inline-flex items-center gap-1.5 text-white font-bold">
+              <ShieldAlert className="w-4 h-4 text-[#E83E83]" />
+              <span>Zuggi Admin Console — Restricted Access</span>
+            </span>
+            <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-[#E83E83]/20 text-[#FF85B7] font-bold uppercase">
+              Admin Only
+            </span>
+          </div>
         ) : (
-          <div className="grid grid-cols-2 bg-[#171318] p-1.5 text-xs font-semibold gap-1.5 border-t border-gray-800">
-            <button
-              type="button"
-              onClick={() => handleSelectPortal('customer')}
-              className={`py-2.5 px-2 rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 text-center ${
-                targetPortal === 'customer'
-                  ? 'bg-[#E83E83] text-white font-bold shadow-md shadow-[#E83E83]/30'
-                  : 'text-gray-400 hover:text-white'
-              }`}
-            >
-              <Building2 className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Book a Truck</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSelectPortal('admin')}
-              className={`py-2.5 px-2 rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 text-center ${
-                targetPortal === 'admin'
-                  ? 'bg-[#E83E83] text-white font-bold shadow-md shadow-[#E83E83]/30'
-                  : 'text-gray-400 hover:text-white'
-              }`}
-              title="Platform Owner Console"
-            >
-              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Admin Console</span>
-            </button>
+          <div className="bg-[#171318] px-4 pb-3 pt-1 flex items-center justify-between text-xs border-t border-gray-800">
+            <span className="inline-flex items-center gap-1.5 text-white font-bold">
+              <Building2 className="w-4 h-4 text-[#E83E83]" />
+              <span>Book a Truck — Shipper Sign-In</span>
+            </span>
+            <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-[#E83E83]/20 text-[#FF85B7] font-bold uppercase">
+              Verified Portal
+            </span>
           </div>
         )}
 

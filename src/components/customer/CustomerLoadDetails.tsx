@@ -43,6 +43,7 @@ import {
   buildClientFreightListingJsonLd,
   loadItemToPublicFreight
 } from '../../utils/seo';
+import { formatIstDateTime } from '../../utils/dateTime';
 
 interface CustomerLoadDetailsProps {
   loadId: string;
@@ -97,6 +98,10 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
     assignedDriverUser?.name || assignedVehicle?.driverName || assignedQuote?.driverName || 'Assigned Transporter Driver';
   const assignedDriverPhone =
     assignedDriverUser?.phone || assignedVehicle?.driverPhone || assignedQuote?.transporterPhone || '';
+  const assignedDriverSelfieUrl =
+    assignedDriverUser?.selfieUrl ||
+    (booking?.driverId ? logisticsStore.getPartnerApplicationByUserId(booking.driverId)?.profilePhotoUrl : undefined) ||
+    (booking?.transporterId ? logisticsStore.getPartnerApplicationByUserId(booking.transporterId)?.profilePhotoUrl : undefined);
 
   useEffect(() => {
     const update = () => {
@@ -267,8 +272,11 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
           <span>Back to All Loads</span>
         </button>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <span className="text-xs text-slate-400 font-mono">ID: {load.id}</span>
+          <span className="text-[11px] text-slate-400 font-mono">
+            Posted: {formatIstDateTime(load.createdAt)}
+          </span>
           <span className={`text-xs px-3 py-1 rounded-full font-bold uppercase tracking-wider border ${
             load.status === 'posted' || load.status === 'bidding'
               ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
@@ -428,16 +436,16 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
               <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
               Live Vehicle GPS Telemetry &amp; Route
             </h3>
-            {(load.deliveryPodPin || load.deliveryOtp) && (() => {
-              const podPin = load.deliveryPodPin || load.deliveryOtp || '';
+            {(load.deliveryPodPin || load.deliveryOtp || booking?.deliveryOtp || booking?.deliveryPodPin) && (() => {
+              const podPin = load.deliveryOtp || load.deliveryPodPin || booking?.deliveryOtp || booking?.deliveryPodPin || '';
               const rawReceiverPhone = (load.receiverPhone || load.delivery.contactPhone || '').replace(/\D/g, '').slice(-10);
               const receiverName = load.receiverName || load.delivery.contactName || 'Receiver';
-              const waMessage = `Namaste ${receiverName}, your Zuggi freight delivery (Trip/Load ID: ${booking?.id || load.id}, ${load.pickup.city} to ${load.delivery.city}) is on its way. Please share this 4-digit Delivery POD PIN with the driver upon delivery: ${podPin}`;
+              const waMessage = `Namaste ${receiverName}, your Zuggi freight delivery (Trip/Load ID: ${booking?.id || load.id}, ${load.pickup.city} to ${load.delivery.city}) is on its way. Please share this Delivery OTP with the driver upon delivery: ${podPin}`;
               const waHref = `https://wa.me/${rawReceiverPhone.length === 10 ? `91${rawReceiverPhone}` : ''}?text=${encodeURIComponent(waMessage)}`;
               return (
                 <div className="flex flex-wrap items-center gap-2 bg-slate-900 px-3 py-1.5 rounded-lg border border-amber-500/30">
                   <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                  <span className="text-xs text-slate-300">Delivery POD PIN:</span>
+                  <span className="text-xs text-slate-300">Delivery OTP:</span>
                   <span className="text-sm font-mono tabular-nums font-black text-amber-400 tracking-widest">
                     {podPin}
                   </span>
@@ -448,7 +456,7 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                     className="ml-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
                   >
                     <MessageSquare className="w-3 h-3" />
-                    <span>Share PIN on WhatsApp</span>
+                    <span>Share OTP on WhatsApp</span>
                   </a>
                   <button
                     type="button"
@@ -456,7 +464,7 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                     disabled={resendingPin}
                     className="px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-[11px] font-bold transition cursor-pointer"
                   >
-                    {resendingPin ? 'Sending...' : 'Resend PIN'}
+                    {resendingPin ? 'Sending...' : 'Send Delivery OTP to Receiver'}
                   </button>
                 </div>
               );
@@ -537,8 +545,8 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[10px]">Pickup Date</span>
-                <span className="text-slate-200 font-bold text-xs">{new Date(load.pickupDateTime).toLocaleDateString('en-IN')}</span>
+                <span className="text-slate-400 block text-[10px]">Pickup Schedule</span>
+                <span className="text-slate-200 font-bold text-xs font-mono">{formatIstDateTime(load.pickupDateTime)}</span>
               </div>
             </div>
           </div>
@@ -586,9 +594,9 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
               <div className="space-y-3 text-xs">
                 {/* Driver Live Selfie + Verified Identity Card */}
                 <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-950 border border-slate-800">
-                  {assignedDriverUser?.selfieUrl ? (
+                  {assignedDriverSelfieUrl ? (
                     <img
-                      src={assignedDriverUser.selfieUrl}
+                      src={assignedDriverSelfieUrl}
                       alt={assignedDriverName}
                       referrerPolicy="no-referrer"
                       className="w-14 h-14 rounded-xl object-cover border border-emerald-500/40 shrink-0"
@@ -609,6 +617,9 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                       {assignedDriverPhone || 'Phone verified'}
                     </div>
                     <div className="text-xs font-mono font-bold text-amber-400">{assignedVehicleReg}</div>
+                    <div className="text-[10px] text-slate-500 font-mono">
+                      Assigned: {formatIstDateTime(booking.createdAt)}
+                    </div>
                   </div>
                 </div>
 
@@ -617,18 +628,18 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                   <span className="font-semibold text-slate-100">{assignedTransporterName}</span>
                 </div>
 
-                {/* Delivery POD PIN Box with Share PIN on WhatsApp + Resend PIN */}
-                {(load.deliveryPodPin || load.deliveryOtp) && (() => {
-                  const podPin = load.deliveryPodPin || load.deliveryOtp || '';
+                {/* Delivery Completion OTP Box with Share on WhatsApp + Send Delivery OTP to Receiver */}
+                {(load.deliveryPodPin || load.deliveryOtp || booking.deliveryOtp || booking.deliveryPodPin) && (() => {
+                  const podPin = load.deliveryOtp || load.deliveryPodPin || booking.deliveryOtp || booking.deliveryPodPin || '';
                   const rawReceiverPhone = (load.receiverPhone || load.delivery.contactPhone || '').replace(/\D/g, '').slice(-10);
                   const receiverName = load.receiverName || load.delivery.contactName || 'Receiver';
-                  const waMessage = `Namaste ${receiverName}, your Zuggi freight delivery (Trip/Load ID: ${booking.id} / ${load.id}, ${load.pickup.city} to ${load.delivery.city}) is assigned. Please share this 4-digit Delivery POD PIN with the driver upon unloading: ${podPin}`;
+                  const waMessage = `Namaste ${receiverName}, your Zuggi freight delivery (Trip/Load ID: ${booking.id} / ${load.id}, ${load.pickup.city} to ${load.delivery.city}) is assigned. Please share this Delivery OTP with the driver ONLY upon unloading: ${podPin}`;
                   const waHref = `https://wa.me/${rawReceiverPhone.length === 10 ? `91${rawReceiverPhone}` : ''}?text=${encodeURIComponent(waMessage)}`;
                   return (
                     <div className="p-3 rounded-xl bg-slate-950 border border-amber-500/30 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <span className="text-[11px] text-slate-400 block">4-Digit Delivery POD PIN</span>
+                          <span className="text-[11px] text-slate-400 block">Receiver Delivery Completion OTP</span>
                           <span className="text-lg font-mono tabular-nums font-black text-amber-400 tracking-widest">
                             {podPin}
                           </span>
@@ -641,7 +652,7 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                             className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
                           >
                             <MessageSquare className="w-3.5 h-3.5" />
-                            <span>Share PIN on WhatsApp</span>
+                            <span>Share OTP on WhatsApp</span>
                           </a>
                           <button
                             type="button"
@@ -649,7 +660,7 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                             disabled={resendingPin}
                             className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-[11px] font-bold transition cursor-pointer"
                           >
-                            {resendingPin ? 'Sending...' : 'Resend PIN'}
+                            {resendingPin ? 'Sending...' : 'Send Delivery OTP to Receiver'}
                           </button>
                         </div>
                       </div>
@@ -900,6 +911,10 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                             <span className="flex items-center text-amber-400">
                               <Star className="w-3 h-3 fill-current" /> {quote.driverRating}
                             </span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-mono mt-0.5 flex items-center gap-1">
+                            <Clock className="w-3 h-3" />
+                            <span>Bid at: {formatIstDateTime(quote.createdAt)}</span>
                           </div>
                         </div>
 

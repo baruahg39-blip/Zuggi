@@ -41,6 +41,7 @@ import {
   type PartnerBadgeInfo
 } from '../../services/trustClient';
 import type { RebookTripPrefill } from '../../services/businessClient';
+import { formatIstDateTime } from '../../utils/dateTime';
 
 interface CustomerHomeProps {
   currentUser: User;
@@ -567,8 +568,13 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
-                    <span className="font-mono text-xs text-[#E83E83] font-bold block">#{load.id}</span>
-                    <span className="font-bold text-base text-[#171318]">{load.goodsDescription}</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs text-[#E83E83] font-bold">#{load.id}</span>
+                      <span className="font-mono text-[11px] text-[#77717A]">
+                        • Posted: {formatIstDateTime(load.createdAt)}
+                      </span>
+                    </div>
+                    <span className="font-bold text-base text-[#171318] block mt-0.5">{load.goodsDescription}</span>
                   </div>
                   <span className={`text-[11px] px-3 py-1 rounded-full font-bold uppercase tracking-wider self-start sm:self-auto ${
                     load.status === 'posted' || load.status === 'bidding'
@@ -775,6 +781,11 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
                     </div>
                     <span className="font-bold text-base text-[#171318] block mt-0.5">
                       {b.pickup?.city || 'Guwahati'} → {b.delivery?.city || 'Dibrugarh'}
+                    </span>
+                    <span className="font-mono text-[11px] text-[#77717A] block mt-0.5">
+                      {b.completedAt
+                        ? `Completed: ${formatIstDateTime(b.completedAt)}`
+                        : `Booked: ${formatIstDateTime(b.createdAt)}`}
                     </span>
                   </div>
                   <span className="text-xs px-3 py-1 rounded-full font-bold uppercase bg-emerald-50 text-[#16A36A] self-start sm:self-auto">

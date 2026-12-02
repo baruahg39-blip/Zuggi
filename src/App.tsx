@@ -70,7 +70,7 @@ function isCreatorRoute(pathname: string): boolean {
 
 function isAdminRoute(pathname: string): boolean {
   const clean = (pathname || '/').replace(/\/+$/, '').toLowerCase();
-  return clean === '/admin';
+  return clean === '/admin' || clean === '/admin-login';
 }
 
 function isPublicCatalogRoute(pathname: string): boolean {
@@ -519,6 +519,32 @@ export default function App() {
               onSwitchPortal={(mode) => navigateToPortal(mode)}
             />
           )
+        ) : isAdminRoute(currentPath) && currentUser.role !== 'admin' ? (
+          <div className="min-h-[55vh] flex flex-col items-center justify-center text-center p-8 space-y-4 bg-white rounded-3xl border border-rose-200 shadow-lg max-w-lg mx-auto my-10">
+            <div className="w-14 h-14 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">
+              <ShieldAlert className="w-7 h-7" />
+            </div>
+            <h2 className="text-xl font-black text-[#171318]">Admin Access Restricted</h2>
+            <p className="text-xs sm:text-sm text-[#77717A] leading-relaxed">
+              You are currently signed in as <strong className="text-[#171318] uppercase">{currentUser.role}</strong>. This hidden operations route requires strict <span className="font-mono font-bold text-[#171318]">role === &apos;admin&apos;</span> verification.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => navigateSpa('/')}
+                className="px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#171318] text-xs font-bold transition cursor-pointer"
+              >
+                Return to Portal
+              </button>
+              <button
+                type="button"
+                onClick={() => authService.logout()}
+                className="px-5 py-2.5 rounded-xl bg-[#171318] hover:bg-black text-white text-xs font-bold transition cursor-pointer"
+              >
+                Sign Out &amp; Login as Admin
+              </button>
+            </div>
+          </div>
         ) : currentUser.isBlocked && currentUser.role !== 'admin' ? (
           <div className="min-h-[55vh] flex flex-col items-center justify-center text-center p-8 space-y-4 bg-white rounded-3xl border border-rose-200 shadow-lg max-w-xl mx-auto my-8">
             <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">

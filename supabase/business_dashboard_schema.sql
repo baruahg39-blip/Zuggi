@@ -67,28 +67,20 @@ CREATE INDEX IF NOT EXISTS idx_saved_addresses_external_user_id
   ON public.saved_addresses (external_user_id, created_at DESC);
 
 -- ------------------------------------------------------------------------------
--- 3. Additive Document Vault Columns on Existing trips / vs_bookings Tables
+-- 3. Additive Document Vault Columns on Existing zuggi_trips / zuggi_bookings Tables
 -- ------------------------------------------------------------------------------
 DO $$
 BEGIN
-  IF to_regclass('public.trips') IS NOT NULL THEN
-    ALTER TABLE public.trips
+  IF to_regclass('public.zuggi_trips') IS NOT NULL THEN
+    ALTER TABLE public.zuggi_trips
       ADD COLUMN IF NOT EXISTS lr_document_url text,
       ADD COLUMN IF NOT EXISTS gst_invoice_url text,
       ADD COLUMN IF NOT EXISTS pod_document_url text,
       ADD COLUMN IF NOT EXISTS pod_storage_path text;
   END IF;
 
-  IF to_regclass('public.vs_trips') IS NOT NULL THEN
-    ALTER TABLE public.vs_trips
-      ADD COLUMN IF NOT EXISTS lr_document_url text,
-      ADD COLUMN IF NOT EXISTS gst_invoice_url text,
-      ADD COLUMN IF NOT EXISTS pod_document_url text,
-      ADD COLUMN IF NOT EXISTS pod_storage_path text;
-  END IF;
-
-  IF to_regclass('public.vs_bookings') IS NOT NULL THEN
-    ALTER TABLE public.vs_bookings
+  IF to_regclass('public.zuggi_bookings') IS NOT NULL THEN
+    ALTER TABLE public.zuggi_bookings
       ADD COLUMN IF NOT EXISTS lr_document_url text,
       ADD COLUMN IF NOT EXISTS gst_invoice_url text,
       ADD COLUMN IF NOT EXISTS pod_document_url text,

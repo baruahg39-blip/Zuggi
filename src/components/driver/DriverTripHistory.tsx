@@ -30,6 +30,7 @@ import {
 import { Booking, Settlement, TripFeedback, User } from '../../types';
 import { logisticsStore } from '../../services/store';
 import { exportTripHistoryToCsv } from '../../utils/csvExport';
+import { formatIstDateTime } from '../../utils/dateTime';
 
 interface DriverTripHistoryProps {
   currentUser: User;
@@ -408,17 +409,7 @@ export const DriverTripHistory: React.FC<DriverTripHistoryProps> = ({
             {filteredTrips.map((booking) => {
               const fb = getFeedbackForBooking(booking.id);
               const tripSettlements = getSettlementsForBooking(booking.id);
-              const completedDateFormatted = booking.completedAt
-                ? new Date(booking.completedAt).toLocaleDateString('en-IN', {
-                    day: 'numeric',
-                    month: 'short',
-                    year: 'numeric'
-                  })
-                : new Date(booking.createdAt).toLocaleDateString('en-IN', {
-                    day: 'numeric',
-                    month: 'short',
-                    year: 'numeric'
-                  });
+              const completedDateFormatted = formatIstDateTime(booking.completedAt || booking.createdAt);
 
               return (
                 <div

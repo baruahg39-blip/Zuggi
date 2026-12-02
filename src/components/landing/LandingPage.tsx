@@ -363,7 +363,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
           </div>
 
-          {/* Primary Portal Cards: Shipper & Admin */}
+          {/* Primary Portal Cards: Shippers & Drivers/Fleets (Admin login hidden on dedicated /admin route) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto items-stretch">
             {/* Card 1: Book a Truck */}
             <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 hover:border-[#E83E83]/50 transition-colors flex flex-col justify-between shadow-sm">
@@ -378,14 +378,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <div>
                   <h2 className="text-xl font-extrabold text-[#171318]">Book a Truck</h2>
                   <p className="text-sm text-[#5E5861] mt-2 leading-relaxed">
-                    Post commercial loads in 30 seconds, compare competitive fleet quotes, track live truck GPS & geofence arrivals, and download GST invoices.
+                    Post commercial loads in 30 seconds, compare competitive fleet quotes, track live truck GPS &amp; geofence arrivals, and download GST invoices.
                   </p>
                 </div>
 
                 <ul className="space-y-2 pt-3 border-t border-gray-100 text-xs sm:text-sm text-[#4A454D]">
-                  <li>Direct access to 5,000+ verified trucks & pickups</li>
-                  <li>Transparent 90/10 escrow payment protection</li>
-                  <li>Real-time live GPS route & delivery OTP verification</li>
+                  <li>Direct access to 5,000+ verified trucks &amp; pickups</li>
+                  <li>0% hidden charges &amp; direct driver payment on POD</li>
+                  <li>Real-time live GPS route &amp; delivery OTP verification</li>
                 </ul>
               </div>
 
@@ -401,37 +401,37 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
             </div>
 
-            {/* Card 2: Platform Admin Console */}
-            <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 hover:border-gray-400 transition-colors flex flex-col justify-between shadow-sm">
+            {/* Card 2: Attach Truck / Driver & Fleet Partner */}
+            <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 hover:border-[#171318]/40 transition-colors flex flex-col justify-between shadow-sm">
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <div className="w-12 h-12 rounded-2xl bg-gray-100 text-[#171318] flex items-center justify-center">
-                    <ShieldAlert className="w-6 h-6" />
+                  <div className="w-12 h-12 rounded-2xl bg-[#171318] text-white flex items-center justify-center">
+                    <Truck className="w-6 h-6" />
                   </div>
-                  <span className="text-xs font-medium text-[#77717A] font-mono">Owner Governance</span>
+                  <span className="text-xs font-semibold text-[#5E5861]">Daily Verified Loads</span>
                 </div>
 
                 <div>
-                  <h2 className="text-xl font-extrabold text-[#171318]">Admin Console</h2>
+                  <h2 className="text-xl font-extrabold text-[#171318]">Attach Your Truck</h2>
                   <p className="text-sm text-[#5E5861] mt-2 leading-relaxed">
-                    Centralized dispatch governance, transporter KYC & RC approval, active highway corridor telemetry, escrow reconciliation, and 24/7 support desk.
+                    Join 5,000+ drivers and fleet owners across Guwahati, Assam &amp; Northeast India. Bid directly on shipper loads with zero middleman cuts.
                   </p>
                 </div>
 
                 <ul className="space-y-2 pt-3 border-t border-gray-100 text-xs sm:text-sm text-[#4A454D]">
-                  <li>KYC, RC, commercial permit & DL verification</li>
-                  <li>Corridor volume, fleet analytics & geofence monitoring</li>
-                  <li>Escrow payout reconciliation & GST audit exports</li>
+                  <li>Direct shipper payment on Proof of Delivery (POD)</li>
+                  <li>Instant load push alerts across all NE corridors</li>
+                  <li>Tata Ace, Bolero Pickup, Eicher 14ft–17ft &amp; 32ft</li>
                 </ul>
               </div>
 
               <div className="pt-6">
                 <button
                   type="button"
-                  onClick={() => onOpenAuth('admin')}
+                  onClick={() => onSwitchPortal?.('partner')}
                   className="w-full py-3.5 px-5 rounded-xl bg-[#171318] hover:bg-black active:scale-[0.99] text-white font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
                 >
-                  <span>Admin Sign In</span>
+                  <span>Open Driver &amp; Fleet Portal</span>
                   <ArrowRight className="w-4 h-4 shrink-0" />
                 </button>
               </div>
@@ -1017,15 +1017,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     className="hover:text-white transition-colors cursor-pointer"
                   >
                     Zuggi Partner App (Drivers & Fleets)
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => onOpenAuth('admin')}
-                    className="hover:text-white transition-colors cursor-pointer"
-                  >
-                    Admin Governance Console
                   </button>
                 </li>
                 {onOpenInstall && (

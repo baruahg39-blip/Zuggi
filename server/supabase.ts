@@ -6,7 +6,7 @@ export type SupabaseSyncTable =
   | 'zuggi_users'
   | 'zuggi_vehicles'
   | 'zuggi_loads'
-  | 'zuggi_quotations'
+  | 'zuggi_bids'
   | 'zuggi_bookings'
   | 'zuggi_support_tickets';
 
@@ -14,7 +14,7 @@ const ALLOWED_SYNC_TABLES = new Set<SupabaseSyncTable>([
   'zuggi_users',
   'zuggi_vehicles',
   'zuggi_loads',
-  'zuggi_quotations',
+  'zuggi_bids',
   'zuggi_bookings',
   'zuggi_support_tickets'
 ]);
@@ -809,20 +809,24 @@ function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string,
         drop_lng: Number.isFinite(Number(record.delivery?.lng)) ? Number(record.delivery.lng) : null,
         receiver_name: record.receiverName || record.delivery?.contactName || null,
         receiver_phone: record.receiverPhone || record.delivery?.contactPhone || null,
+        delivery_otp: record.deliveryOtp || record.deliveryPodPin || null,
         delivery_pod_pin: record.deliveryPodPin || record.deliveryOtp || null,
         referral_code: record.referralCode || null,
         weight_kg: Number(record.weightKg || 0),
         data: record,
+        created_at: record.createdAt || now,
         updated_at: now
       };
-    case 'zuggi_quotations':
+    case 'zuggi_bids':
       return {
         id: String(record.id),
         load_id: String(record.loadId || ''),
         transporter_id: String(record.transporterId || ''),
+        driver_id: record.driverId || null,
         status: String(record.status || 'submitted'),
         quote_amount_inr: Number(record.quoteAmountInr || 0),
         data: record,
+        created_at: record.createdAt || now,
         updated_at: now
       };
     case 'zuggi_bookings':
@@ -835,6 +839,8 @@ function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string,
         vehicle_id: record.vehicleId || null,
         status: String(record.status || 'assigned'),
         total_agreed_amount_inr: Number(record.totalAgreedAmountInr || 0),
+        delivery_otp: record.deliveryOtp || record.deliveryPodPin || null,
+        delivery_pod_pin: record.deliveryPodPin || record.deliveryOtp || null,
         pod_photo_url: record.podPhotoUrl || record.podDocumentUrl || null,
         pod_verified: Boolean(record.podVerified),
         partner_commission_amount: Number(record.partnerCommissionAmount || record.platformCommissionInr || 0),
@@ -842,6 +848,7 @@ function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string,
         commission_utr: record.commissionUtr || record.driverCommissionUtr || null,
         commission_settled_at: record.commissionSettledAt || null,
         data: record,
+        created_at: record.createdAt || now,
         updated_at: now
       };
     case 'zuggi_support_tickets':
@@ -891,7 +898,7 @@ function buildMinimalRowForTable(table: SupabaseSyncTable, record: any): Record<
         data: record,
         updated_at: now
       };
-    case 'zuggi_quotations':
+    case 'zuggi_bids':
       return {
         id: String(record.id),
         load_id: String(record.loadId || ''),
@@ -1422,13 +1429,13 @@ supabaseRouter.get('/bootstrap', async (req, res) => {
       needsPrivateTables ? fetchBootstrapTableRows(client, 'zuggi_users', false) : emptyTableResult,
       fetchBootstrapTableRows(client, 'zuggi_vehicles', false),
       fetchBootstrapTableRows(client, 'zuggi_loads', true),
-      needsPrivateTables ? fetchBootstrapTableRows(client, 'zuggi_quotations', false) : emptyTableResult,
+      needsPrivateTables ? fetchBootstrapTableRows(client, 'zuggi_bids', false) : emptyTableResult,
       needsPrivateTables ? fetchBootstrapTableRows(client, 'zuggi_bookings', true) : emptyTableResult,
       needsPrivateTables ? fetchBootstrapTableRows(client, 'zuggi_support_tickets', false) : emptyTableResult
     ]);
 
-    const allResults = [usersRes, vehRes, loadsRes, quotesRes, bookingsRes, ticketsRes];
-    if (allResults.some((r) => r.schemaMissing)) {
+    const coreResults = [vehRes, loadsRes];
+    if (coreResults.every((r) => r.schemaMissing)) {
       return res.json({
         success: true,
         configured: true,
@@ -1543,7 +1550,8 @@ supabaseRouter.post('/sync', async (req, res) => {
     });
   }
 
-  const { table, record, records } = req.body || {};
+  const { table: rawTable, record, records } = req.body || {};
+  const table = rawTable as SupabaseSyncTable;
   if (!table || !ALLOWED_SYNC_TABLES.has(table)) {
     return res.status(400).json({ success: false, message: 'Invalid or unsupported table name.' });
   }
@@ -1624,9 +1632,9 @@ supabaseRouter.post('/sync', async (req, res) => {
           }
           item.customerId = callerId;
         }
-      } else if (table === 'zuggi_quotations') {
+      } else if (table === 'zuggi_bids') {
         const isPartnerOwner = callerId && (String(item.transporterId || '') === callerId || String(item.driverId || '') === callerId);
-        // Allow shipper who owns the target load to update quotation acceptance status
+        // Allow shipper who owns the target load to update bid acceptance status
         let isLoadShipper = false;
         if (!isPartnerOwner && item.loadId) {
           const loadRow = await findSupabaseLoadById(String(item.loadId));
@@ -1637,7 +1645,7 @@ supabaseRouter.post('/sync', async (req, res) => {
         if (!isPartnerOwner && !isLoadShipper) {
           return res.status(403).json({
             success: false,
-            message: 'Forbidden: You do not have permission to modify this quotation.'
+            message: 'Forbidden: You do not have permission to modify this bid.'
           });
         }
       } else if (table === 'zuggi_bookings') {
@@ -1665,8 +1673,8 @@ supabaseRouter.post('/sync', async (req, res) => {
     }
   }
 
-  // Backend enforcement: block unverified or unpaid-commission drivers/owners from submitting quotes or accepting loads
-  if (!isAdmin && (table === 'zuggi_quotations' || table === 'zuggi_bookings')) {
+  // Backend enforcement: block unverified or unpaid-commission drivers/owners from submitting bids or accepting loads
+  if (!isAdmin && (table === 'zuggi_bids' || table === 'zuggi_bookings')) {
     for (const item of list) {
       if (!item) continue;
       const partnerId = String(item.transporterId || item.driverId || '').trim();
@@ -1686,7 +1694,7 @@ supabaseRouter.post('/sync', async (req, res) => {
           message: `Account suspended: ${dbUser.blockedReason || 'Blocked by Admin'}.`
         });
       }
-      if (table === 'zuggi_quotations' && dbUser?.hasUnpaidCommission === true) {
+      if (table === 'zuggi_bids' && dbUser?.hasUnpaidCommission === true) {
         return res.status(403).json({
           success: false,
           code: 'COMMISSION_UNPAID_LOCK',

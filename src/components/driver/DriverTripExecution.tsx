@@ -18,7 +18,8 @@ import {
   RefreshCw,
   Image as ImageIcon,
   Bell,
-  BellOff
+  BellOff,
+  Send
 } from 'lucide-react';
 import {
   Booking,
@@ -49,6 +50,7 @@ import { showToast } from '../shared/Toast';
 import { TripOtpPanel } from '../trust/TripOtpPanel';
 import { commissionClient } from '../../services/commissionClient';
 import { zuggiOpsClient } from '../../services/zuggiOpsClient';
+import { formatIstDateTime } from '../../utils/dateTime';
 
 interface DriverTripExecutionProps {
   bookingId: string | null;
@@ -125,6 +127,7 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
   const [autoGpsEnabled, setAutoGpsEnabled] = useState<boolean>(true);
   const [lastGpsPingTime, setLastGpsPingTime] = useState<string | null>(null);
   const [submittingPod, setSubmittingPod] = useState<boolean>(false);
+  const [sendingReceiverOtp, setSendingReceiverOtp] = useState<boolean>(false);
   const [geofenceConfig, setGeofenceConfig] = useState<GeofenceZoneConfig>(() =>
     logisticsStore.getGeofenceConfig(bookingId || 'none')
   );
@@ -817,6 +820,36 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
   };
 
   // Complete trip via 4-digit Receiver Delivery PIN + Signed POD photo (requires <= 400m geofence or Admin Override)
+  const handleSendDeliveryOtpToReceiver = async () => {
+    if (!booking || !load || sendingReceiverOtp) return;
+    const receiverName = (load.receiverName || booking.delivery.contactName || 'Receiver').trim();
+    const receiverPhone = (load.receiverPhone || booking.delivery.contactPhone || '').trim();
+    setSendingReceiverOtp(true);
+    try {
+      const res = await zuggiOpsClient.resendDeliveryPin(load.id, {
+        receiverName,
+        receiverPhone: receiverPhone || undefined
+      });
+      if (!res.success) {
+        const err = res.message || 'Could not dispatch Delivery OTP to receiver.';
+        setStatusFeedback({ text: err, error: true });
+        showToast(err, 'error');
+        return;
+      }
+      const msg = receiverPhone
+        ? `Delivery OTP sent to receiver ${receiverName} (${receiverPhone}). Ask receiver for the code at handover.`
+        : `Delivery OTP dispatched to receiver ${receiverName}. Ask receiver for the code at handover.`;
+      setStatusFeedback({ text: msg });
+      showToast(msg, 'success');
+    } catch {
+      const err = 'Failed to send Delivery OTP to receiver. Please retry.';
+      setStatusFeedback({ text: err, error: true });
+      showToast(err, 'error');
+    } finally {
+      setSendingReceiverOtp(false);
+    }
+  };
+
   const handleVerifyOtpAndComplete = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submittingPod) return;
@@ -835,8 +868,9 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
       return;
     }
 
-    if (deliveryOtpInput.trim().length !== 4) {
-      const err = 'Enter the Receiver’s 4-digit Delivery PIN.';
+    const trimmedOtp = deliveryOtpInput.trim();
+    if (trimmedOtp.length < 4 || trimmedOtp.length > 6) {
+      const err = 'Enter the Receiver’s 4 or 6-digit Delivery OTP.';
       setStatusFeedback({ text: err, error: true });
       showToast(err, 'error');
       return;
@@ -847,11 +881,11 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
       // Server-authoritative POD + Delivery PIN verification & partner commission lock
       const opsRes = await zuggiOpsClient.completePodAndPin(
         booking.id,
-        deliveryOtpInput.trim(),
+        trimmedOtp,
         podPhotoDataUrl
       );
       if (!opsRes.success) {
-        const err = opsRes.message || 'Invalid 4-digit Delivery PIN or POD verification failed.';
+        const err = opsRes.message || 'Invalid Delivery OTP or POD verification failed.';
         setStatusFeedback({ text: err, error: true });
         showToast(err, 'error');
         return;
@@ -942,7 +976,10 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
           <span>Back to Desk</span>
         </button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-mono text-[#77717A] bg-white px-2.5 py-1 rounded-full border border-gray-200">
+            Assigned: {formatIstDateTime(booking.createdAt)}
+          </span>
           <span className="text-xs font-semibold text-[#77717A]">Stage:</span>
           <span className="text-xs font-black uppercase px-3 py-1 rounded-full bg-[#E83E83] text-white shadow-sm">
             {booking.status.replace(/_/g, ' ')}
@@ -982,7 +1019,7 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
                 {proximity500m.lastAlert.body}
               </p>
               <span className="block text-[10px] font-mono tabular-nums text-emerald-400/80 mt-1">
-                Triggered at {new Date(proximity500m.lastAlert.timestamp).toLocaleTimeString('en-IN')}
+                Triggered at {formatIstDateTime(proximity500m.lastAlert.timestamp)}
               </span>
             </div>
           </div>
@@ -1094,10 +1131,7 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
             </span>
             <span className="font-mono tabular-nums">
               {liveEta?.calculatedAt
-                ? `Updated ${new Date(liveEta.calculatedAt).toLocaleTimeString('en-IN', {
-                    hour: '2-digit',
-                    minute: '2-digit'
-                  })}`
+                ? `Updated ${formatIstDateTime(liveEta.calculatedAt)}`
                 : 'Awaiting GPS fix'}
             </span>
           </div>
@@ -1404,6 +1438,15 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
                   <ExternalLink className="w-3.5 h-3.5" />
                   <span>Navigate in Google Maps</span>
                 </a>
+                <button
+                  type="button"
+                  onClick={handleSendDeliveryOtpToReceiver}
+                  disabled={sendingReceiverOtp}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#E83E83]/20 hover:bg-[#E83E83]/30 border border-[#E83E83]/40 text-[#FF85B7] font-bold text-xs transition cursor-pointer disabled:opacity-60"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{sendingReceiverOtp ? 'Sending OTP...' : 'Send Delivery OTP to Receiver'}</span>
+                </button>
               </div>
             </div>
 
@@ -1481,25 +1524,40 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
                 </button>
               </div>
 
-              {/* Consignee 4-Digit OTP Input */}
-              <div className="pt-2">
-                <label className="text-gray-200 block mb-1.5 font-semibold">
-                  Enter Receiver&apos;s 4-Digit Delivery Confirmation OTP
-                </label>
+              {/* Consignee 4 or 6-Digit Delivery OTP Verification */}
+              <div className="pt-2 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-gray-200 font-semibold">
+                    Enter Receiver&apos;s Delivery Confirmation OTP (4 or 6 digits)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleSendDeliveryOtpToReceiver}
+                    disabled={sendingReceiverOtp}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#E83E83]/20 hover:bg-[#E83E83]/30 border border-[#E83E83]/40 text-[#FF85B7] font-bold text-[11px] transition cursor-pointer disabled:opacity-60"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{sendingReceiverOtp ? 'Sending OTP...' : 'Send Delivery OTP to Receiver'}</span>
+                  </button>
+                </div>
                 <div className="relative">
                   <KeyRound className="w-4 h-4 absolute left-3.5 top-3.5 text-gray-500" />
                   <input
                     type="text"
                     inputMode="numeric"
-                    maxLength={4}
+                    maxLength={6}
                     value={deliveryOtpInput}
-                    onChange={(e) => setDeliveryOtpInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                    placeholder="4-digit OTP"
+                    onChange={(e) => setDeliveryOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="Enter 4 or 6-digit Receiver OTP"
                     className="w-full bg-gray-900 border border-gray-700 rounded-xl pl-10 pr-3 py-3 text-center text-lg font-mono font-black tracking-widest text-[#FF85B7] focus:outline-none focus:border-[#E83E83]"
                   />
                 </div>
-                <p className="text-[11px] text-amber-300/90 mt-1.5">
-                  Ask the consignee / receiver at the drop point for their secret 4-digit Zuggi Delivery OTP to confirm handover and release your final payout.
+                <p className="text-[11px] text-amber-300/90">
+                  Receiver: <strong className="text-white">{load.receiverName || booking.delivery.contactName}</strong>
+                  {(load.receiverPhone || booking.delivery.contactPhone) && (
+                    <span className="font-mono text-gray-300"> ({load.receiverPhone || booking.delivery.contactPhone})</span>
+                  )}
+                  . Tap &ldquo;Send Delivery OTP to Receiver&rdquo; if needed, then verify the receiver&apos;s secret OTP to mark this trip Delivered / Completed.
                 </p>
               </div>
             </div>
@@ -1515,11 +1573,11 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
 
             <button
               type="submit"
-              disabled={deliveryGeofenceBlocked || submittingPod || !podPhotoDataUrl || deliveryOtpInput.trim().length !== 4}
+              disabled={deliveryGeofenceBlocked || submittingPod || !podPhotoDataUrl || deliveryOtpInput.trim().length < 4}
               className="w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed active:scale-98 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl shadow-emerald-500/20 flex items-center justify-center gap-2 transition cursor-pointer"
             >
               <CheckCircle2 className="w-5 h-5" />
-              <span>{submittingPod ? 'Verifying POD & Delivery PIN...' : 'Verify PIN, Upload POD & Complete Delivery'}</span>
+              <span>{submittingPod ? 'Verifying POD & Delivery OTP...' : 'Verify Receiver OTP, Upload POD & Complete Delivery'}</span>
             </button>
           </form>
         )}

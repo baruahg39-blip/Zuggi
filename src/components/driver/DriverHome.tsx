@@ -39,6 +39,7 @@ import {
   areCoreDriverPermissionsGranted,
   getDevicePermissionsSnapshot
 } from '../../utils/devicePermissions';
+import { formatIstDateTime } from '../../utils/dateTime';
 
 interface DriverHomeProps {
   currentUser: User;
@@ -325,10 +326,21 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
       <div className="bg-[#171318] text-white rounded-3xl p-5 sm:p-7 shadow-xl border border-gray-800">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
+            {(() => {
+              const selfie = liveUser.selfieUrl || logisticsStore.getPartnerApplicationByUserId(liveUser.id)?.profilePhotoUrl;
+              return selfie ? (
+                <img
+                  src={selfie}
+                  alt={liveUser.name}
+                  referrerPolicy="no-referrer"
+                  className="w-14 h-14 rounded-2xl object-cover border-2 border-[#E83E83] shadow-lg shrink-0"
+                />
+              ) : null;
+            })()}
             <button
               onClick={handleToggleOnline}
               disabled={!primaryVehicle}
-              className={`w-14 h-14 rounded-2xl flex items-center justify-center transition shadow-lg cursor-pointer ${
+              className={`w-14 h-14 rounded-2xl flex items-center justify-center transition shadow-lg cursor-pointer shrink-0 ${
                 !primaryVehicle
                   ? 'bg-gray-800 text-gray-500'
                   : isOnline
@@ -597,6 +609,9 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
                   <h3 className="text-lg font-black text-[#171318] mt-2">
                     {activeBooking.pickup?.city || 'Dibrugarh'} → {activeBooking.delivery?.city || 'Guwahati'}
                   </h3>
+                  <span className="text-[11px] font-mono text-[#77717A] block mt-0.5">
+                    Assigned: {formatIstDateTime(activeBooking.createdAt)}
+                  </span>
                 </div>
 
                 <div className="text-left sm:text-right">
@@ -733,6 +748,9 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
                       <p className="text-xs text-[#77717A]">
                         {load.goodsDescription} • {(load.weightKg / 1000).toFixed(1)} MT • {load.requiredVehicleCategory.replace('_', ' ')}
                       </p>
+                      <span className="text-[10px] font-mono text-[#77717A] block">
+                        Posted: {formatIstDateTime(load.createdAt)}
+                      </span>
                     </div>
 
                     <div className="flex items-center gap-3 shrink-0">

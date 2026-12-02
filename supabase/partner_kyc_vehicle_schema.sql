@@ -5,10 +5,10 @@
 -- Paste and run once in Supabase Dashboard -> SQL Editor.
 -- =============================================================================
 
--- 1. Partner KYC Profiles (links to existing public.vs_users via user_id)
+-- 1. Partner KYC Profiles (links to existing public.zuggi_users via user_id)
 create table if not exists public.partner_kyc_profiles (
   id uuid primary key default gen_random_uuid(),
-  user_id text not null unique references public.vs_users(id) on delete restrict,
+  user_id text not null unique references public.zuggi_users(id) on delete restrict,
   partner_type text not null check (partner_type in ('individual_driver', 'vehicle_owner', 'fleet_partner')),
 
   -- Common Identity / Contact
@@ -81,7 +81,7 @@ create index if not exists idx_partner_kyc_profiles_type_status
 create table if not exists public.partner_kyc_documents (
   id uuid primary key default gen_random_uuid(),
   profile_id uuid not null references public.partner_kyc_profiles(id) on delete cascade,
-  user_id text not null references public.vs_users(id) on delete restrict,
+  user_id text not null references public.zuggi_users(id) on delete restrict,
   doc_type text not null check (
     doc_type in (
       'profile_photo',
@@ -130,12 +130,12 @@ create index if not exists idx_partner_kyc_documents_user on public.partner_kyc_
 create index if not exists idx_partner_kyc_documents_expiry on public.partner_kyc_documents (expiry_date)
   where expiry_date is not null;
 
--- 3. Independent Multi-Vehicle KYC Registry (links to vs_users & optionally existing vs_vehicles)
+-- 3. Independent Multi-Vehicle KYC Registry (links to zuggi_users & optionally existing zuggi_vehicles)
 create table if not exists public.partner_vehicles (
   id uuid primary key default gen_random_uuid(),
-  user_id text not null references public.vs_users(id) on delete restrict,
+  user_id text not null references public.zuggi_users(id) on delete restrict,
   profile_id uuid references public.partner_kyc_profiles(id) on delete set null,
-  legacy_vehicle_id text references public.vs_vehicles(id) on delete set null,
+  legacy_vehicle_id text references public.zuggi_vehicles(id) on delete set null,
   registration_number text not null,
   vehicle_category text not null,
   model_name text,
@@ -172,7 +172,7 @@ create index if not exists idx_partner_vehicles_user_status
 create table if not exists public.vehicle_documents (
   id uuid primary key default gen_random_uuid(),
   vehicle_id uuid not null references public.partner_vehicles(id) on delete cascade,
-  user_id text not null references public.vs_users(id) on delete restrict,
+  user_id text not null references public.zuggi_users(id) on delete restrict,
   doc_type text not null check (
     doc_type in ('rc', 'insurance', 'fitness', 'permit', 'puc', 'ownership_authorisation')
   ),

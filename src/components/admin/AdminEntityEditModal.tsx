@@ -8,7 +8,8 @@ export type EditableEntityTable =
   | 'zuggi_users'
   | 'zuggi_vehicles'
   | 'zuggi_loads'
-  | 'zuggi_bookings';
+  | 'zuggi_bookings'
+  | 'zuggi_bids';
 
 interface AdminEntityEditModalProps {
   table: EditableEntityTable;
@@ -81,7 +82,8 @@ export const AdminEntityEditModal: React.FC<AdminEntityEditModalProps> = ({
         updates.status = form.status;
         updates.receiverName = form.receiverName || '';
         updates.receiverPhone = form.receiverPhone || '';
-        updates.deliveryPodPin = form.deliveryPodPin || '';
+        updates.deliveryPodPin = form.deliveryPodPin || form.deliveryOtp || '';
+        updates.deliveryOtp = updates.deliveryPodPin;
         updates.referralCode = form.referralCode?.trim().toUpperCase() || null;
         if (form.pickup) updates.pickup = form.pickup;
         if (form.delivery) updates.delivery = form.delivery;
@@ -97,6 +99,11 @@ export const AdminEntityEditModal: React.FC<AdminEntityEditModalProps> = ({
         updates.geofenceOverridden = Boolean(form.geofenceOverridden);
         updates.geofenceOverrideReason = form.geofenceOverrideReason || '';
         updates.referralCode = form.referralCode?.trim().toUpperCase() || null;
+      } else if (table === 'zuggi_bids') {
+        updates.quoteAmountInr = Number(form.quoteAmountInr) || 0;
+        updates.status = form.status || 'submitted';
+        updates.estimatedPickupTime = form.estimatedPickupTime || '';
+        updates.notes = form.notes || '';
       }
 
       const res = await zuggiOpsClient.patchAdminEntity(table, record.id, updates);
@@ -449,12 +456,16 @@ export const AdminEntityEditModal: React.FC<AdminEntityEditModalProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="font-bold text-[#171318] block mb-1">4-Digit Delivery PIN</label>
+                  <label className="font-bold text-[#171318] block mb-1">Delivery OTP (4–6 Digits)</label>
                   <input
                     type="text"
-                    maxLength={4}
-                    value={form.deliveryPodPin || ''}
-                    onChange={(e) => setField('deliveryPodPin', e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    maxLength={6}
+                    value={form.deliveryPodPin || form.deliveryOtp || ''}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                      setField('deliveryPodPin', val);
+                      setField('deliveryOtp', val);
+                    }}
                     className="w-full px-3 py-2 rounded-xl border border-[#E6DCE4] bg-[#F8F6F8] font-mono"
                   />
                 </div>
@@ -532,12 +543,16 @@ export const AdminEntityEditModal: React.FC<AdminEntityEditModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-[#171318] block mb-1">4-Digit Delivery PIN</label>
+                  <label className="font-bold text-[#171318] block mb-1">Delivery OTP (4–6 Digits)</label>
                   <input
                     type="text"
-                    maxLength={4}
+                    maxLength={6}
                     value={form.deliveryPodPin || form.deliveryOtp || ''}
-                    onChange={(e) => setField('deliveryPodPin', e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                      setField('deliveryPodPin', val);
+                      setField('deliveryOtp', val);
+                    }}
                     className="w-full px-3 py-2 rounded-xl border border-[#E6DCE4] bg-[#F8F6F8] font-mono"
                   />
                 </div>
@@ -593,6 +608,55 @@ export const AdminEntityEditModal: React.FC<AdminEntityEditModalProps> = ({
                   />
                 </div>
               )}
+            </>
+          )}
+
+          {table === 'zuggi_bids' && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-[#171318] block mb-1">Quoted Amount (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={form.quoteAmountInr ?? 0}
+                    onChange={(e) => setField('quoteAmountInr', Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E6DCE4] bg-[#F8F6F8] font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-[#171318] block mb-1">Bid Status</label>
+                  <select
+                    value={form.status || 'submitted'}
+                    onChange={(e) => setField('status', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E6DCE4] bg-[#F8F6F8]"
+                  >
+                    <option value="submitted">submitted</option>
+                    <option value="countered">countered</option>
+                    <option value="accepted">accepted</option>
+                    <option value="rejected">rejected</option>
+                    <option value="withdrawn">withdrawn</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="font-bold text-[#171318] block mb-1">Pickup Readiness</label>
+                  <input
+                    type="text"
+                    value={form.estimatedPickupTime || ''}
+                    onChange={(e) => setField('estimatedPickupTime', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E6DCE4] bg-[#F8F6F8]"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="font-bold text-[#171318] block mb-1">Transporter Notes</label>
+                  <textarea
+                    rows={3}
+                    value={form.notes || ''}
+                    onChange={(e) => setField('notes', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E6DCE4] bg-[#F8F6F8]"
+                  />
+                </div>
+              </div>
             </>
           )}
         </div>

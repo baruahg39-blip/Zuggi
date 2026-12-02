@@ -110,8 +110,20 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
   };
 
   const isShipper = currentUser.role === 'customer';
-  const isDriver = currentUser.role === 'driver' || currentUser.role === 'transporter';
+  const isDriver =
+    currentUser.role === 'driver' ||
+    currentUser.role === 'transporter' ||
+    currentUser.role === 'vehicle_owner' ||
+    currentUser.role === 'fleet_partner';
   const isAdmin = currentUser.role === 'admin';
+  const partnerApp = isDriver ? logisticsStore.getPartnerApplicationByUserId(currentUser.id) : undefined;
+  const driverSelfieUrl = currentUser.selfieUrl || partnerApp?.profilePhotoUrl || '';
+  const driverVehicles = isDriver
+    ? logisticsStore
+        .getVehicles()
+        .filter((v) => v.ownerId === currentUser.id || v.assignedDriverId === currentUser.id)
+    : [];
+  const driverKycStatus = currentUser.kycStatus || (currentUser.isVerified ? 'APPROVED' : 'PENDING');
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs overflow-y-auto">
@@ -119,11 +131,20 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
         {/* Modal Header */}
         <div className="p-4 sm:p-5 bg-[#171318] text-white flex items-center justify-between border-b border-gray-800">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#E83E83] flex items-center justify-center text-white font-bold shrink-0 shadow-md">
-              {isShipper && <Building2 className="w-5 h-5 text-white" />}
-              {isDriver && <Truck className="w-5 h-5 text-white" />}
-              {isAdmin && <ShieldAlert className="w-5 h-5 text-white" />}
-            </div>
+            {isDriver && driverSelfieUrl ? (
+              <img
+                src={driverSelfieUrl}
+                alt={currentUser.name}
+                referrerPolicy="no-referrer"
+                className="w-11 h-11 rounded-2xl object-cover border-2 border-[#E83E83] shrink-0 shadow-md"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-2xl bg-[#E83E83] flex items-center justify-center text-white font-bold shrink-0 shadow-md">
+                {isShipper && <Building2 className="w-5 h-5 text-white" />}
+                {isDriver && <Truck className="w-5 h-5 text-white" />}
+                {isAdmin && <ShieldAlert className="w-5 h-5 text-white" />}
+              </div>
+            )}
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-sm sm:text-base font-extrabold text-white">
@@ -327,14 +348,43 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
           {/* VIEW B: DRIVER / FLEET OWNER FORM */}
           {isDriver && (
             <form onSubmit={handleSave} className="space-y-4">
-              {/* Verification Audit Notice */}
-              <div className="p-3.5 rounded-2xl bg-[#FFF0F6] border border-[#E83E83]/20 text-[#171318] text-xs flex items-start gap-2.5">
-                <Clock className="w-4 h-4 text-[#E83E83] shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-extrabold block text-[#171318]">Document Compliance Audit</span>
-                  <p className="text-[11px] text-[#77717A] mt-0.5">
-                    Vehicles and drivers are verified by official Parivahan RTO document inspection.
-                  </p>
+              {/* Driver Live Selfie & KYC Verification Card */}
+              <div className="p-4 rounded-2xl bg-[#FFF0F6] border border-[#E83E83]/25 flex items-center gap-4">
+                {driverSelfieUrl ? (
+                  <img
+                    src={driverSelfieUrl}
+                    alt={`${currentUser.name} live selfie`}
+                    referrerPolicy="no-referrer"
+                    className="w-16 h-16 rounded-2xl object-cover border-2 border-[#E83E83] shadow-sm shrink-0"
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-2xl bg-[#171318] text-white flex items-center justify-center font-black text-lg shrink-0">
+                    {(currentUser.name || 'DR').slice(0, 2).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-extrabold text-sm text-[#171318] truncate">{currentUser.name}</span>
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded-full font-black uppercase ${
+                        driverKycStatus === 'APPROVED'
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : driverKycStatus === 'REJECTED'
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      KYC: {driverKycStatus}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[#77717A] font-mono">
+                    Selfie: {driverSelfieUrl ? 'Uploaded' : 'Missing'} · DL: {currentUser.dlUrl || partnerApp?.documents?.some((d) => d.category === 'dl') ? 'Uploaded' : 'Pending'} · PAN: {currentUser.panUrl || partnerApp?.documents?.some((d) => d.category === 'pan') ? 'Uploaded' : 'Pending'} · RC: {driverVehicles.some((v) => v.rcUrl || v.documents?.some((d) => d.type === 'rc')) ? 'Uploaded' : 'Pending'}
+                  </div>
+                  {currentUser.kycRejectionReason && (
+                    <p className="text-[11px] font-semibold text-rose-700">
+                      Rejection Note: {currentUser.kycRejectionReason}
+                    </p>
+                  )}
                 </div>
               </div>
 

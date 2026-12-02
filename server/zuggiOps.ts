@@ -500,20 +500,69 @@ zuggiOpsRouter.post('/ops/loads/:loadId/resend-pin', async (req, res) => {
   const loadId = sanitizeText(req.params.loadId, 80);
   const dbLoad = await findSupabaseLoadById(loadId);
   const load = dbLoad?.data;
+  const allBookings = load ? await listSupabaseTableData('zuggi_bookings', 500) : [];
+  const linkedBooking = allBookings.find((b: any) => String(b.loadId) === loadId);
+
   const receiverPhone = normalizeTenDigitPhone(
-    req.body?.receiverPhone || load?.receiverPhone || load?.delivery?.contactPhone
+    req.body?.receiverPhone ||
+      load?.receiverPhone ||
+      load?.delivery?.contactPhone ||
+      linkedBooking?.delivery?.contactPhone
   );
-  const receiverName = sanitizeText(req.body?.receiverName || load?.receiverName || load?.delivery?.contactName || 'Receiver', 80);
-  const pin = sanitizeText(load?.deliveryPodPin || load?.deliveryOtp || req.body?.pin || '', 6);
+  const receiverName = sanitizeText(
+    req.body?.receiverName ||
+      load?.receiverName ||
+      load?.delivery?.contactName ||
+      linkedBooking?.delivery?.contactName ||
+      'Receiver',
+    80
+  );
 
-  if (load && !isAdmin && caller && load.customerId !== caller.userId) {
-    return res.status(403).json({ success: false, message: 'Forbidden: Only the shipper can resend the delivery PIN.' });
+  // Verify caller is Admin, the Shipper who owns the load, OR the Assigned Driver/Transporter
+  if (!isAdmin && caller) {
+    const isShipperOwner = Boolean(load && load.customerId === caller.userId);
+    const isAssignedPartner = Boolean(
+      linkedBooking &&
+        (linkedBooking.driverId === caller.userId || linkedBooking.transporterId === caller.userId)
+    );
+    if (load && !isShipperOwner && !isAssignedPartner) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: Only the shipper, assigned driver, or admin can send the Delivery OTP to the receiver.'
+      });
+    }
   }
+
+  let pin = sanitizeText(
+    load?.deliveryOtp ||
+      load?.deliveryPodPin ||
+      linkedBooking?.deliveryOtp ||
+      linkedBooking?.deliveryPodPin ||
+      req.body?.pin ||
+      '',
+    6
+  );
+
+  // Auto-generate a 4-digit Delivery OTP if none existed yet and persist it to zuggi_loads & zuggi_bookings
+  if (!pin && (load || linkedBooking)) {
+    pin = String(crypto.randomInt(1000, 10000));
+    if (load) {
+      await upsertSupabaseRecords('zuggi_loads', [{ ...load, deliveryOtp: pin, deliveryPodPin: pin }], { isAdmin: true });
+    }
+    if (linkedBooking) {
+      await upsertSupabaseRecords(
+        'zuggi_bookings',
+        [{ ...linkedBooking, deliveryOtp: pin, deliveryPodPin: pin }],
+        { isAdmin: true }
+      );
+    }
+  }
+
   if (!receiverPhone || receiverPhone.length !== 10 || !pin) {
-    return res.status(400).json({ success: false, message: 'Valid receiver 10-digit phone and 4-digit PIN are required.' });
+    return res.status(400).json({ success: false, message: 'Valid receiver 10-digit phone and Delivery OTP are required.' });
   }
 
-  const smsMsg = `Zuggi Delivery PIN: Hello ${receiverName}, share 4-digit PIN ${pin} with the driver ONLY after inspecting and receiving your shipment (#${loadId.slice(-6).toUpperCase()}).`;
+  const smsMsg = `Zuggi Delivery OTP: Hello ${receiverName}, share Delivery OTP ${pin} with the driver ONLY after inspecting and receiving your shipment (#${loadId.slice(-6).toUpperCase()}).`;
   const smsRes = await dispatchSmsViaGateway(receiverPhone, smsMsg);
 
   return res.json({
@@ -521,7 +570,7 @@ zuggiOpsRouter.post('/ops/loads/:loadId/resend-pin', async (req, res) => {
     sent: smsRes.sent,
     gateway: smsRes.gateway,
     receiverPhone: `+91 ${receiverPhone}`,
-    message: `Delivery POD PIN resent to ${receiverName} (+91 ${receiverPhone}).`
+    message: `Delivery OTP sent to receiver ${receiverName} (+91 ${receiverPhone}).`
   });
 });
 
@@ -543,8 +592,8 @@ zuggiOpsRouter.post('/ops/bookings/:bookingId/complete-pod', async (req, res) =>
   const providedPin = sanitizeText(req.body?.pin, 6);
   const podPhotoUrl = typeof req.body?.podPhotoUrl === 'string' ? req.body.podPhotoUrl.trim() : '';
 
-  if (!/^\d{4}$/.test(providedPin)) {
-    return res.status(400).json({ success: false, message: 'Valid 4-digit Delivery POD PIN is required.' });
+  if (!/^\d{4,6}$/.test(providedPin)) {
+    return res.status(400).json({ success: false, message: 'Valid 4-digit or 6-digit Delivery OTP is required.' });
   }
   if (!podPhotoUrl) {
     return res.status(400).json({ success: false, message: 'Proof of Delivery (POD) photo is mandatory.' });
@@ -558,9 +607,16 @@ zuggiOpsRouter.post('/ops/bookings/:bookingId/complete-pod', async (req, res) =>
     if (!isAdmin && caller && booking.driverId !== caller.userId && booking.transporterId !== caller.userId) {
       return res.status(403).json({ success: false, message: 'Forbidden: Only the assigned driver/transporter can complete POD.' });
     }
-    const expectedPin = String(booking.deliveryPodPin || booking.deliveryOtp || '').trim();
+    const loadForPin = booking.loadId ? await findSupabaseLoadById(String(booking.loadId)) : null;
+    const expectedPin = String(
+      booking.deliveryOtp ||
+        booking.deliveryPodPin ||
+        loadForPin?.data?.deliveryOtp ||
+        loadForPin?.data?.deliveryPodPin ||
+        ''
+    ).trim();
     if (expectedPin && providedPin !== expectedPin) {
-      return res.status(400).json({ success: false, message: 'Incorrect 4-digit Receiver Delivery PIN.' });
+      return res.status(400).json({ success: false, message: 'Incorrect Receiver Delivery OTP. Please check with the receiver.' });
     }
     const now = new Date().toISOString();
     const totalAgreed = Number(booking.totalAgreedAmountInr || 0);
@@ -1025,7 +1081,9 @@ const ADMIN_EDITABLE_TABLES = new Set<SupabaseSyncTable>([
   'zuggi_users',
   'zuggi_vehicles',
   'zuggi_loads',
-  'zuggi_bookings'
+  'zuggi_bids',
+  'zuggi_bookings',
+  'zuggi_support_tickets'
 ]);
 
 zuggiOpsRouter.patch('/ops/admin/entity/:table/:id', async (req, res) => {

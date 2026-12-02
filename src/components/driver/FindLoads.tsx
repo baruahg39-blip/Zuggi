@@ -32,6 +32,7 @@ import {
   buildClientFreightDirectoryJsonLd,
   loadItemToPublicFreight
 } from '../../utils/seo';
+import { formatIstDateTime } from '../../utils/dateTime';
 
 interface FindLoadsProps {
   currentUser: User;
@@ -558,6 +559,9 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
                       <p className="text-xs text-slate-400 mt-0.5">
                         {load.goodsDescription} • {(load.weightKg / 1000).toFixed(1)} MT ({load.goodsCategory})
                       </p>
+                      <span className="text-[11px] font-mono text-slate-400 block mt-0.5">
+                        Posted: {formatIstDateTime(load.createdAt)}
+                      </span>
                     </div>
 
                     <div className="text-left sm:text-right">
@@ -703,7 +707,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
 
                       </div>
                       <p className="text-xs text-slate-400 mt-0.5">
-                        Vehicle: {bid.vehicleRegNumber} ({bid.vehicleCategory}) • Quoted {new Date(bid.createdAt).toLocaleDateString('en-IN')}
+                        Vehicle: {bid.vehicleRegNumber} ({bid.vehicleCategory}) • Quoted: <span className="font-mono text-slate-300">{formatIstDateTime(bid.createdAt)}</span>
                       </p>
                     </div>
 

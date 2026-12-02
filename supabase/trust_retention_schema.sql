@@ -20,18 +20,18 @@ END;
 $$ LANGUAGE plpgsql;
 
 -- -----------------------------------------------------------------------------
--- 0. Additive non-destructive booking_reference column on vs_bookings (if table exists)
+-- 0. Additive non-destructive booking_reference column on zuggi_bookings (if table exists)
 -- -----------------------------------------------------------------------------
 DO $$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM information_schema.tables
-    WHERE table_schema = 'public' AND table_name = 'vs_bookings'
+    WHERE table_schema = 'public' AND table_name = 'zuggi_bookings'
   ) THEN
-    ALTER TABLE public.vs_bookings
+    ALTER TABLE public.zuggi_bookings
       ADD COLUMN IF NOT EXISTS booking_reference TEXT;
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_vs_bookings_booking_reference
-      ON public.vs_bookings (booking_reference)
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_zuggi_bookings_booking_reference
+      ON public.zuggi_bookings (booking_reference)
       WHERE booking_reference IS NOT NULL;
   END IF;
 END $$;

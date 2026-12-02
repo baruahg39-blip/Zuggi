@@ -259,7 +259,7 @@ const STORAGE_KEYS = {
   USERS: 'zuggi_users',
   VEHICLES: 'zuggi_vehicles',
   LOADS: 'zuggi_loads',
-  QUOTATIONS: 'zuggi_quotations',
+  QUOTATIONS: 'zuggi_bids',
   BOOKINGS: 'zuggi_bookings',
   LOCATION_PINGS: 'zuggi_location_pings',
   INVOICES: 'zuggi_invoices',
@@ -741,7 +741,7 @@ class LogisticsStore {
   }
 
   private syncToSupabase(
-    table: 'zuggi_users' | 'zuggi_vehicles' | 'zuggi_loads' | 'zuggi_quotations' | 'zuggi_bookings' | 'zuggi_support_tickets',
+    table: 'zuggi_users' | 'zuggi_vehicles' | 'zuggi_loads' | 'zuggi_bids' | 'zuggi_bookings' | 'zuggi_support_tickets',
     payload: any | any[]
   ) {
     if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
@@ -1545,7 +1545,7 @@ class LogisticsStore {
     }).catch((err) => {
       console.warn('Firestore bid save notice:', err?.message);
     });
-    this.syncToSupabase('zuggi_quotations', newQuote);
+    this.syncToSupabase('zuggi_bids', newQuote);
 
     // Mark load as bidding
     if (load && load.status === 'posted') {
@@ -1594,7 +1594,7 @@ class LogisticsStore {
         status: 'countered',
         updatedAt: new Date().toISOString()
       }).catch(() => {});
-      this.syncToSupabase('zuggi_quotations', q);
+      this.syncToSupabase('zuggi_bids', q);
 
       this.addNotification({
         recipientRole: 'driver',
@@ -1636,7 +1636,7 @@ class LogisticsStore {
       status: 'submitted',
       updatedAt: new Date().toISOString()
     }).catch(() => {});
-    this.syncToSupabase('zuggi_quotations', q);
+    this.syncToSupabase('zuggi_bids', q);
 
     if (load) {
       const revTitle = `Revised Bid: ₹${newAmount.toLocaleString('en-IN')}`;
@@ -1675,7 +1675,7 @@ class LogisticsStore {
       status: 'withdrawn',
       updatedAt: new Date().toISOString()
     }).catch(() => {});
-    this.syncToSupabase('zuggi_quotations', q);
+    this.syncToSupabase('zuggi_bids', q);
     this.triggerChange();
     return { success: true, message: 'Bid withdrawn successfully.' };
   }
@@ -1695,7 +1695,7 @@ class LogisticsStore {
       rejectionReason: reason,
       rejectedAt: new Date().toISOString()
     }).catch(() => {});
-    this.syncToSupabase('zuggi_quotations', quote);
+    this.syncToSupabase('zuggi_bids', quote);
 
     const load = this.getLoadById(quote.loadId);
     this.addNotification({
@@ -1818,7 +1818,7 @@ class LogisticsStore {
 
     this.syncToSupabase('zuggi_bookings', newBooking);
     this.syncToSupabase('zuggi_loads', load);
-    this.syncToSupabase('zuggi_quotations', quotes.filter((qItem) => qItem.loadId === load.id));
+    this.syncToSupabase('zuggi_bids', quotes.filter((qItem) => qItem.loadId === load.id));
 
     // Atomic Mutual Exclusion in Firestore
     runTransaction(db, async (transaction: any) => {
@@ -2677,8 +2677,12 @@ class LogisticsStore {
     const booking = this.getBookingById(bookingId);
     if (!booking) return { success: false, message: 'Booking not found.' };
 
-    if (booking.deliveryOtp !== inputOtp.trim()) {
-      return { success: false, message: 'Invalid Delivery Confirmation OTP. Please ask consignee for the correct 4-digit code.' };
+    const load = this.getLoadById(booking.loadId);
+    const expectedOtp = String(
+      booking.deliveryOtp || booking.deliveryPodPin || load?.deliveryOtp || load?.deliveryPodPin || ''
+    ).trim();
+    if (expectedOtp && expectedOtp !== inputOtp.trim()) {
+      return { success: false, message: 'Invalid Delivery Confirmation OTP. Please ask consignee for the correct code.' };
     }
 
     return this.updateBookingMilestone(bookingId, 'completed', {
@@ -4626,7 +4630,7 @@ class LogisticsStore {
         }
       });
       localStorage.setItem(STORAGE_KEYS.QUOTATIONS, JSON.stringify(quotes));
-      if (updatedQuotes.length > 0) this.syncToSupabase('zuggi_quotations', updatedQuotes);
+      if (updatedQuotes.length > 0) this.syncToSupabase('zuggi_bids', updatedQuotes);
     }
 
     // Send high-priority notification to driver with shipper's review

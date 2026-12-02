@@ -12,7 +12,8 @@ import {
   User as UserIcon,
   X,
   Download,
-  ChevronDown
+  ChevronDown,
+  ShieldCheck
 } from 'lucide-react';
 import { User, UserRole, AppNotification } from '../../types';
 import { logisticsStore } from '../../services/store';
@@ -82,7 +83,13 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-      <header className="no-print print:hidden sticky top-0 z-40 bg-[#171318] text-white border-b border-gray-800 shadow-lg">
+      <header
+        className={`no-print print:hidden sticky top-0 z-40 text-white border-b shadow-lg ${
+          portalMode === 'partner'
+            ? 'bg-[#0f172a] border-slate-800'
+            : 'bg-[#171318] border-gray-800'
+        }`}
+      >
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
           {/* Zone 1: Brand Logo & Name */}
           {!currentUser && portalMode === 'web' ? (
@@ -107,11 +114,17 @@ export const Header: React.FC<HeaderProps> = ({
             </a>
           ) : (
             <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#060309] border border-white/10 overflow-hidden flex items-center justify-center shadow-md shadow-[#E83E83]/25 shrink-0">
+              <div
+                className={`w-10 h-10 sm:w-11 sm:h-11 rounded-2xl overflow-hidden flex items-center justify-center shadow-md shrink-0 ${
+                  portalMode === 'partner'
+                    ? 'bg-slate-950 border border-orange-500/35 shadow-orange-500/15'
+                    : 'bg-[#060309] border border-white/10 shadow-[#E83E83]/25'
+                }`}
+              >
                 <img
-                  src="/assets/aistudio/Zuggi_Pink_Delivery_Logo_bf3220a3.png"
-                  alt="Zuggi Logo"
-                  className="w-full h-full object-contain p-0.5"
+                  src={portalMode === 'partner' ? '/pwa-192x192.png' : '/assets/aistudio/Zuggi_Pink_Delivery_Logo_bf3220a3.png'}
+                  alt={portalMode === 'partner' ? 'Zuggi Partner Logo' : 'Zuggi Logo'}
+                  className={portalMode === 'partner' ? 'w-full h-full object-cover' : 'w-full h-full object-contain p-0.5'}
                 />
               </div>
               <div>
@@ -119,12 +132,18 @@ export const Header: React.FC<HeaderProps> = ({
                   <span className="text-base sm:text-lg font-black tracking-tight text-white whitespace-nowrap shrink-0">
                     {portalMode === 'partner' ? 'Zuggi Partner' : 'Zuggi'}
                   </span>
-                  <span className="text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-[#FFF0F6] text-[#E83E83] font-black uppercase tracking-wider">
-                    {portalMode === 'partner' ? 'Driver App' : 'Freight'}
+                  <span
+                    className={`text-[10px] sm:text-xs px-2 py-0.5 rounded-full font-black uppercase tracking-wider ${
+                      portalMode === 'partner'
+                        ? 'bg-[#f97316]/20 text-orange-300 border border-[#f97316]/40'
+                        : 'bg-[#FFF0F6] text-[#E83E83]'
+                    }`}
+                  >
+                    {portalMode === 'partner' ? 'Driver & Fleet' : 'Freight'}
                   </span>
                 </div>
                 <p className="text-[10px] text-gray-400 hidden sm:block">
-                  {portalMode === 'partner' ? 'Driver & Fleet Owner Mobile Portal' : 'Book a Truck & Freight Dispatch'}
+                  {portalMode === 'partner' ? 'Driver & Fleet Owner Mobile App' : 'Book a Truck & Freight Dispatch'}
                 </p>
               </div>
             </div>
@@ -388,11 +407,23 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             )}
 
+            {/* Partner Quick KYC Access (when signed in on /partner) */}
+            {portalMode === 'partner' && currentUser && onOpenKyc && (
+              <button
+                onClick={onOpenKyc}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-slate-200 text-xs font-bold transition cursor-pointer active:scale-95"
+                title="KYC & Selfie Documents"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="hidden sm:inline">KYC</span>
+              </button>
+            )}
+
             {/* Install Partner App Trigger on /partner when not already installed */}
             {portalMode === 'partner' && !isInstalled && (
               <button
                 onClick={() => (isInstallable ? void install() : onOpenInstall?.())}
-                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#E83E83]/20 hover:bg-[#E83E83]/30 border border-[#E83E83]/40 text-[#FF85B7] text-xs font-bold transition cursor-pointer active:scale-95"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#f97316]/20 hover:bg-[#f97316]/30 border border-[#f97316]/45 text-orange-300 text-xs font-bold transition cursor-pointer active:scale-95"
                 title="Install Zuggi Partner App"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -492,10 +523,14 @@ export const Header: React.FC<HeaderProps> = ({
             ) : (
               <button
                 onClick={onOpenAuth}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E83E83] hover:bg-[#d62e73] text-white text-xs font-bold transition cursor-pointer shadow-md shadow-[#E83E83]/30 shrink-0"
+                className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs font-bold transition cursor-pointer shadow-md shrink-0 ${
+                  portalMode === 'partner'
+                    ? 'bg-[#f97316] hover:bg-orange-600 shadow-orange-600/30'
+                    : 'bg-[#E83E83] hover:bg-[#d62e73] shadow-[#E83E83]/30'
+                }`}
               >
                 <LogIn className="w-4 h-4" />
-                <span>Log In</span>
+                <span>{portalMode === 'partner' ? 'Partner Login' : 'Log In'}</span>
               </button>
             )}
           </div>

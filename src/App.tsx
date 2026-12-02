@@ -49,6 +49,7 @@ import { MobileBottomNav } from './components/mobile/MobileBottomNav';
 import { ToastContainer, showToast } from './components/shared/Toast';
 import { DriverWebTrackingPage } from './components/tracking/DriverWebTrackingPage';
 import { PartnerPermissionsModal } from './components/partner/PartnerPermissionsModal';
+import { PartnerAppEntry } from './components/partner/PartnerAppEntry';
 import { ShieldAlert, LogIn, Lock, Truck, Building2, ArrowRight, ShieldCheck } from 'lucide-react';
 import { AppPortalMode, detectPortalMode, isPartnerRole, navigateToPortal } from './utils/portalMode';
 import {
@@ -87,7 +88,14 @@ function isPublicCatalogRoute(pathname: string): boolean {
 
 function isLegalRoute(pathname: string): boolean {
   const clean = (pathname || '/').replace(/\/+$/, '').toLowerCase();
-  return clean === '/privacy' || clean === '/terms' || clean === '/refund-policy' || clean === '/delete-account';
+  return (
+    clean === '/privacy' ||
+    clean === '/privacy-policy' ||
+    clean === '/terms' ||
+    clean === '/refund-policy' ||
+    clean === '/delete-account' ||
+    clean === '/account-deletion'
+  );
 }
 
 function isFreeToolRoute(pathname: string): boolean {
@@ -106,6 +114,7 @@ function isKnownSignedOutRoute(pathname: string): boolean {
     clean === '/about' ||
     clean === '/contact' ||
     clean === '/partner' ||
+    clean === '/driver-app' ||
     isBusinessDashboardRoute(clean) ||
     isCreatorRoute(clean) ||
     isAdminRoute(clean) ||
@@ -141,6 +150,7 @@ export default function App() {
   // Authentication Modal State (strictly connected with isAuthOpen and initialRole state flags)
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [initialRole, setInitialRole] = useState<'customer' | 'driver' | 'admin'>('customer');
+  const [initialLoginMethod, setInitialLoginMethod] = useState<'passcode' | 'otp'>('passcode');
 
   // Mobile App / APK Install Modal State
   const [showInstallModal, setShowInstallModal] = useState(false);
@@ -275,9 +285,21 @@ export default function App() {
     return unsub;
   }, []);
 
-  // Sync portal mode and pathname on browser back/forward + swap PWA manifest & page SEO dynamically
+  // Redirect /driver-app to canonical /partner entry route cleanly on mount & navigation
   useEffect(() => {
+    const normalizeDriverAppAlias = () => {
+      if (typeof window === 'undefined') return;
+      const clean = (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase();
+      if (clean === '/driver-app' || clean.startsWith('/driver-app/')) {
+        const search = window.location.search || '';
+        window.history.replaceState({}, '', `/partner${search}`);
+        setCurrentPath('/partner');
+        setPortalMode('partner');
+      }
+    };
+    normalizeDriverAppAlias();
     const syncPortalAndRoute = () => {
+      normalizeDriverAppAlias();
       setPortalMode(detectPortalMode());
       setCurrentPath(window.location.pathname || '/');
     };
@@ -289,7 +311,11 @@ export default function App() {
     if (typeof document === 'undefined') return;
     const manifestLink = document.querySelector('link[rel="manifest"]');
     if (manifestLink) {
-      manifestLink.setAttribute('href', portalMode === 'partner' ? '/manifest-partner.json' : '/manifest.json');
+      manifestLink.setAttribute('href', portalMode === 'partner' ? '/driver-manifest.json' : '/manifest.json');
+    }
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', portalMode === 'partner' ? '#f97316' : '#060309');
     }
 
     // Dynamic catalog, SEO landing, city hub, guides, free tools, 404, and legal routes manage their own route-specific title, meta & JSON-LD
@@ -369,9 +395,10 @@ export default function App() {
     }
   }, [currentUser?.id, currentUser?.role, portalMode]);
 
-  const handleOpenAuthModal = (role?: 'customer' | 'driver' | 'admin') => {
+  const handleOpenAuthModal = (role?: 'customer' | 'driver' | 'admin', method?: 'passcode' | 'otp') => {
     const resolvedRole = portalMode === 'partner' ? 'driver' : (role === 'driver' ? 'customer' : (role || 'customer'));
     setInitialRole(resolvedRole);
+    setInitialLoginMethod(method || (portalMode === 'partner' ? 'otp' : 'passcode'));
     setIsAuthOpen(true);
   };
 
@@ -511,6 +538,11 @@ export default function App() {
             />
           ) : !isKnownSignedOutRoute(currentPath) ? (
             <NotFoundView pathname={currentPath} />
+          ) : portalMode === 'partner' ? (
+            <PartnerAppEntry
+              onOpenAuth={(role, method) => handleOpenAuthModal(role, method)}
+              onOpenInstall={() => setShowInstallModal(true)}
+            />
           ) : (
             <LandingPage
               portalMode={portalMode}
@@ -920,6 +952,7 @@ export default function App() {
       <AuthModal
         isOpen={isAuthOpen}
         initialRole={initialRole}
+        initialLoginMethod={initialLoginMethod}
         portalMode={portalMode}
         onClose={() => setIsAuthOpen(false)}
         onLoginSuccess={(user) => {

@@ -34,7 +34,7 @@ export const MobileAppInstallModal: React.FC<MobileAppInstallModalProps> = ({
   // Partner Mobile App URL (/partner) for Drivers & Fleet Owners (Play Store / Android WebAPK)
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://ais-pre-3lhuvg5pct5dqbiwvwz2n7-107520742274.asia-southeast1.run.app';
   const appUrl = `${origin}/partner`;
-  const manifestUrl = `${origin}/manifest-partner.json`;
+  const manifestUrl = `${origin}/driver-manifest.json`;
 
   if (!isOpen) return null;
 
@@ -302,12 +302,12 @@ export const MobileAppInstallModal: React.FC<MobileAppInstallModalProps> = ({
                   </a>
 
                   <a
-                    href="/manifest-partner.json"
+                    href={manifestUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 font-semibold rounded-lg text-xs transition border border-gray-700"
                   >
-                    <span>View /manifest-partner.json</span>
+                    <span>View /driver-manifest.json</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 </div>
@@ -322,11 +322,11 @@ export const MobileAppInstallModal: React.FC<MobileAppInstallModalProps> = ({
                   </span>
                 </div>
                 <p className="text-gray-400 text-[11px]">
-                  After building, copy your signing SHA-256 fingerprint into Render env var <code className="text-[#FF85B7] font-mono">ANDROID_TWA_SHA256_FINGERPRINT</code> to remove the browser bar completely:
+                  After building, copy your signing SHA-256 fingerprint into Render env var <code className="text-[#FF85B7] font-mono">ANDROID_TWA_SHA256_FINGERPRINT</code> or <code className="text-[#FF85B7] font-mono">public/.well-known/assetlinks.json</code> to remove the browser URL bar completely:
                 </p>
                 <div className="bg-gray-900 p-2.5 rounded-lg border border-gray-800 font-mono text-[11px] text-[#FF85B7] space-y-1 select-all">
                   <div>npm i -g @bubblewrap/cli</div>
-                  <div>bubblewrap init --manifest=https://zuggi.in/manifest-partner.json</div>
+                  <div>bubblewrap init --manifest=https://zuggi.in/driver-manifest.json</div>
                   <div>bubblewrap build</div>
                 </div>
               </div>

@@ -414,6 +414,7 @@ export function strictCorsMiddleware(
     req.method === 'GET' &&
     (req.path === '/manifest.json' ||
       req.path === '/manifest.webmanifest' ||
+      req.path === '/driver-manifest.json' ||
       req.path === '/manifest-partner.json' ||
       req.path === '/.well-known/assetlinks.json' ||
       req.path === '/robots.txt' ||

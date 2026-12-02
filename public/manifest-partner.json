@@ -1,17 +1,17 @@
 {
   "id": "/partner",
-  "name": "Zuggi Partner - Driver & Fleet App",
-  "short_name": "Zuggi App",
-  "description": "Dedicated mobile app for commercial truck drivers, vehicle owners, and fleet partners. Browse daily loads, submit bids, dispatch fleet, capture e-POD, and track GPS earnings.",
+  "name": "Zuggi Partner - Driver & Fleet",
+  "short_name": "Zuggi Partner",
+  "description": "Dedicated mobile app for commercial truck drivers, vehicle owners, and fleet partners. Browse live loads, submit bids, manage trips with Delivery OTP & e-POD, upload KYC, and track commissions.",
   "start_url": "/partner",
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait",
-  "theme_color": "#060309",
-  "background_color": "#060309",
+  "background_color": "#0f172a",
+  "theme_color": "#f97316",
   "categories": ["logistics", "business", "navigation"],
-  "lang": "en",
+  "lang": "en-IN",
   "dir": "ltr",
   "prefer_related_applications": false,
   "launch_handler": {
@@ -50,22 +50,36 @@
       "sizes": "1280x720",
       "type": "image/png",
       "form_factor": "wide",
-      "label": "Zuggi Partner Fleet Dispatch & Freight Exchange"
+      "label": "Zuggi Partner Live Load Board & Fleet Dispatch"
     }
   ],
   "shortcuts": [
     {
-      "name": "Find Highway Loads",
-      "short_name": "Find Loads",
-      "description": "Browse open commercial freight loads across Assam and India corridors",
+      "name": "Live Load Board",
+      "short_name": "Loads",
+      "description": "Browse open commercial freight loads and submit instant bids",
       "url": "/partner?view=find_loads",
       "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "My Active Trip",
       "short_name": "Active Trip",
-      "description": "Manage live dispatched trip, GPS tracking, and e-POD delivery",
+      "description": "Track live trip, verify receiver Delivery OTP, and upload POD",
       "url": "/partner?view=trips",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Fleet & Vehicles",
+      "short_name": "My Fleet",
+      "description": "Manage commercial trucks, KYC documents, and availability",
+      "url": "/partner?view=fleet",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Commission Ledger",
+      "short_name": "Earnings",
+      "description": "View freight payouts and Zuggi platform commission ledger",
+      "url": "/partner?view=earnings",
       "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]

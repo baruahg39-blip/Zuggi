@@ -26,10 +26,10 @@ interface LegalPagesViewProps {
 const EFFECTIVE_DATE = 'November 20, 2026';
 
 function resolveSlug(pathname: string): LegalPageSlug {
-  const clean = (pathname || '/privacy').replace(/\/+$/, '').toLowerCase();
+  const clean = (pathname || '/privacy-policy').replace(/\/+$/, '').toLowerCase();
   if (clean === '/terms') return 'terms';
   if (clean === '/refund-policy') return 'refund-policy';
-  if (clean === '/delete-account') return 'delete-account';
+  if (clean === '/delete-account' || clean === '/account-deletion') return 'delete-account';
   return 'privacy';
 }
 
@@ -38,6 +38,7 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
   const currentUser = logisticsStore.getCurrentUser();
   const [delPhone, setDelPhone] = useState('');
   const [delOtp, setDelOtp] = useState('');
+  const [delOtpRequestId, setDelOtpRequestId] = useState('');
   const [delOtpSent, setDelOtpSent] = useState(false);
   const [delReason, setDelReason] = useState('');
   const [delSubmitting, setDelSubmitting] = useState(false);
@@ -60,6 +61,7 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
+        setDelOtpRequestId(String(data.request_id || ''));
         setDelOtpSent(true);
         setDelResult({
           ok: true,
@@ -114,7 +116,12 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
       const verifyRes = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: digits.slice(-10), otp: cleanOtp })
+        body: JSON.stringify({
+          phone: digits.slice(-10),
+          request_id: delOtpRequestId,
+          code: cleanOtp,
+          otp: cleanOtp
+        })
       });
       const verifyData = await verifyRes.json().catch(() => ({}));
       if (!verifyRes.ok || !verifyData.success) {
@@ -131,8 +138,8 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
         body: JSON.stringify({
           phone: digits.slice(-10),
           resetToken: verifyData.resetToken,
-          reason: delReason.trim() || 'Requested via zuggi.in/delete-account',
-          source: 'web_delete_account'
+          reason: delReason.trim() || 'Requested via zuggi.in/account-deletion',
+          source: 'web_account_deletion'
         })
       });
       const data = await res.json().catch(() => ({}));
@@ -163,10 +170,10 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
   useEffect(() => {
     if (activeTab === 'privacy') {
       applyClientSeo({
-        title: 'Privacy Policy | Zuggi Commercial Freight & Partner App',
+        title: 'Privacy Policy | Zuggi & Zuggi Partner - Driver & Fleet App',
         description:
-          'Read Zuggi Freight Privacy Policy covering mobile OTP, passcode security, Parivahan KYC, live trip GPS tracking, Cashfree escrow payments, and data deletion.',
-        canonicalPath: '/privacy',
+          'Read Zuggi Privacy Policy covering active-trip GPS location tracking, driver KYC & selfie storage, FCM push alerts, and account deletion rights.',
+        canonicalPath: '/privacy-policy',
         robots: 'index, follow'
       });
     } else if (activeTab === 'terms') {
@@ -179,10 +186,10 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
       });
     } else if (activeTab === 'delete-account') {
       applyClientSeo({
-        title: 'Delete Account & Data | Zuggi & Zuggi Partner App',
+        title: 'Account & Data Deletion | Zuggi & Zuggi Partner App',
         description:
-          'Request permanent deletion of your Zuggi or Zuggi Partner App (in.zuggi.partner) account, profile, KYC documents, and personal data.',
-        canonicalPath: '/delete-account',
+          'Request permanent deletion of your Zuggi or Zuggi Partner - Driver & Fleet App (in.zuggi.partner) account, profile, KYC documents, selfie, and personal data.',
+        canonicalPath: '/account-deletion',
         robots: 'index, follow'
       });
     } else {
@@ -211,10 +218,10 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
 
         <div className="inline-flex flex-wrap gap-1.5 bg-white p-1.5 rounded-2xl border border-gray-200 shadow-xs">
           <a
-            href="/privacy"
+            href="/privacy-policy"
             onClick={(e) => {
               e.preventDefault();
-              navigateSpa('/privacy');
+              navigateSpa('/privacy-policy');
             }}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
               activeTab === 'privacy'
@@ -253,10 +260,10 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
             Cancellation &amp; Refund
           </a>
           <a
-            href="/delete-account"
+            href="/account-deletion"
             onClick={(e) => {
               e.preventDefault();
-              navigateSpa('/delete-account');
+              navigateSpa('/account-deletion');
             }}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
               activeTab === 'delete-account'
@@ -264,7 +271,7 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
                 : 'text-[#77717A] hover:text-rose-600'
             }`}
           >
-            Delete Account
+            Account Deletion
           </a>
         </div>
       </div>
@@ -375,18 +382,28 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
               <section className="space-y-2">
                 <h2 className="text-lg font-extrabold text-[#171318]">6. Account &amp; Data Deletion Rights</h2>
                 <p>
-                  You may request correction of your profile or permanent deletion of your Zuggi account and personal
-                  data at any time by emailing{' '}
+                  You may permanently delete your Zuggi or Zuggi Partner account, uploaded KYC/Selfie files, vehicle records,
+                  and FCM notification token at any time directly through our{' '}
+                  <a
+                    href="/account-deletion"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateSpa('/account-deletion');
+                    }}
+                    className="text-[#E83E83] font-bold hover:underline"
+                  >
+                    Account &amp; Data Deletion page (/account-deletion)
+                  </a>
+                  , inside the app under <strong>Profile &rarr; Delete My Account</strong>, or by emailing{' '}
                   <a href="mailto:support@zuggi.in" className="text-[#E83E83] font-bold hover:underline">
                     support@zuggi.in
                   </a>{' '}
-                  from your registered email or calling{' '}
+                  or calling{' '}
                   <a href="tel:+919678944132" className="text-[#E83E83] font-bold hover:underline">
                     +91 96789 44132
-                  </a>{' '}
-                  with your registered mobile number. Account deletion requests are completed within{' '}
-                  <strong>7 working days</strong> (excluding statutory GST/escrow accounting records mandated by Indian
-                  law).
+                  </a>
+                  . Self-service deletion executes immediately, and email requests are completed within{' '}
+                  <strong>7 working days</strong> (excluding statutory GST/tax invoice records mandated by Indian law).
                 </p>
               </section>
             </div>
@@ -615,12 +632,12 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
 
               <section className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 space-y-1.5">
-                  <h3 className="font-extrabold text-rose-900">Data Permanently Deleted (Within 7 Days)</h3>
+                  <h3 className="font-extrabold text-rose-900">Data Permanently Deleted (Immediate / Within 7 Days)</h3>
                   <ul className="list-disc pl-4 space-y-1 text-rose-800">
                     <li>Registered mobile number login &amp; encrypted passcode hash</li>
-                    <li>Name, business profile, email &amp; vehicle listings</li>
-                    <li>Uploaded Driving License, RC, Insurance &amp; KYC photos</li>
-                    <li>Live GPS location coordinates &amp; notification preferences</li>
+                    <li>Name, business profile, live driver selfie &amp; vehicle listings</li>
+                    <li>Uploaded Driving License, RC, PAN, Insurance &amp; KYC photos</li>
+                    <li>Live GPS location coordinates &amp; FCM push notification tokens</li>
                   </ul>
                 </div>
 

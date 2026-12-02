@@ -2164,29 +2164,29 @@ export function resolveRouteSeo(
   }
 
   // 9b. Legal Policy Pages (pre-rendered so Cashfree KYC & Google Play crawlers read full policy HTML)
-  if (pathname === '/privacy') {
+  if (pathname === '/privacy' || pathname === '/privacy-policy') {
     const bodyHtml = `<article style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;line-height:1.7;">
-      <h2>1. Data Collected &amp; Purpose</h2>
-      <p>Zuggi Freight (zuggi.in, partner.zuggi.in, Android app in.zuggi.partner) collects mobile number (OTP verified), hashed login passcode, KYC documents (GSTIN, PAN, Driving License, Vehicle RC, Insurance, Permit), shipment pickup/delivery details, and Cashfree payment references strictly to operate commercial truck bookings and escrow settlements.</p>
-      <h2>2. Live Trip GPS Location Disclosure</h2>
-      <p>For assigned drivers during active trips only, Zuggi collects foreground/background GPS coordinates to provide live vehicle tracking and geofence notifications to the shipper. Tracking stops once delivery is verified via e-POD and Delivery OTP. Location data is never sold to third parties.</p>
+      <h2>1. Data Collected &amp; KYC Storage</h2>
+      <p>Zuggi Freight (zuggi.in and the Zuggi Partner Android App in.zuggi.partner) collects mobile number (OTP verified), salted scrypt hashed login passcode, driver live selfie, KYC &amp; vehicle compliance documents (Driving License, Vehicle RC, PAN, Bank/UPI details, GSTIN, Insurance, Permit), shipment pickup/delivery details, and Firebase Cloud Messaging (FCM) push tokens strictly to verify partners, dispatch commercial loads, and process settlements.</p>
+      <h2>2. Active-Trip GPS Location Tracking Disclosure (Google Play)</h2>
+      <p>For assigned drivers and fleet vehicles during active trips only, the Zuggi Partner App collects foreground and background GPS coordinates to share live highway route tracking, ETAs, and 400m/500m pickup-delivery geofence alerts with the shipper. Location tracking starts only when a trip is active and stops automatically once delivery is verified via Receiver Delivery OTP and e-POD upload. Location history is never sold to advertisers or third parties.</p>
       <h2>3. Payments &amp; Data Security</h2>
-      <p>Online payments and two-stage escrow settlements are processed by Cashfree Payments India Private Limited. Zuggi never stores raw card numbers or UPI PINs. Passcodes are stored using salted scrypt cryptographic hashes.</p>
-      <h2>4. Account Deletion &amp; Grievance Officer</h2>
-      <p>To request account/data deletion (processed within 7 working days) or raise privacy grievances, email <a href="mailto:support@zuggi.in">support@zuggi.in</a> or <a href="mailto:nodal.officer@zuggi.in">nodal.officer@zuggi.in</a>, call <a href="tel:+919678944132">+91 96789 44132</a>. Office: Beltola, GS Road, Guwahati, Assam 781028, India.</p>
+      <p>All data is transmitted over HTTPS/TLS encryption and stored securely with role-based access controls. Online settlements are processed by RBI-compliant payment partners; Zuggi never stores raw card numbers or UPI PINs.</p>
+      <h2>4. Account &amp; Data Deletion</h2>
+      <p>Drivers, fleet owners, and shippers can permanently delete their account, profile, uploaded KYC/selfie documents, and FCM push token anytime via <a href="${cleanBase}/account-deletion">${cleanBase}/account-deletion</a>, inside the app under Profile &rarr; Delete My Account, or by emailing <a href="mailto:support@zuggi.in">support@zuggi.in</a> or calling <a href="tel:+919678944132">+91 96789 44132</a>. Office: Beltola, GS Road, Guwahati, Assam 781028, India.</p>
     </article>`;
     return {
-      title: 'Privacy Policy | Zuggi Commercial Freight & Partner App',
+      title: 'Privacy Policy | Zuggi & Zuggi Partner - Driver & Fleet App',
       description:
-        'Read Zuggi Freight Privacy Policy covering mobile OTP, passcode security, Parivahan KYC, live trip GPS tracking, Cashfree escrow payments, and data deletion.',
-      canonicalUrl: `${cleanBase}/privacy`,
+        'Zuggi Privacy Policy covering active-trip GPS location tracking, driver KYC and selfie document storage, FCM push alerts, and account deletion rights.',
+      canonicalUrl: `${cleanBase}/privacy-policy`,
       ogType: 'website',
       ogImage: defaultImage,
       robots: 'index, follow',
       jsonLd: null,
       prerenderHtml: renderPrerenderShell(
-        'Zuggi Freight — Privacy Policy',
-        'How Zuggi protects shipper, driver, and fleet partner data across zuggi.in, partner.zuggi.in, and the Zuggi Partner Android App.',
+        'Zuggi — Privacy Policy',
+        'How Zuggi protects driver, fleet owner, and shipper data across zuggi.in and the Zuggi Partner Android App (in.zuggi.partner).',
         bodyHtml,
         cleanBase
       )
@@ -2247,20 +2247,20 @@ export function resolveRouteSeo(
     };
   }
 
-  if (pathname === '/delete-account') {
+  if (pathname === '/delete-account' || pathname === '/account-deletion') {
     const bodyHtml = `<article style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;line-height:1.7;">
       <h2>Delete Your Zuggi / Zuggi Partner Account &amp; Data</h2>
-      <p>This page allows registered shippers, commercial truck drivers, vehicle owners, and fleet partners of <strong>Zuggi</strong> and the <strong>Zuggi Partner Android App (in.zuggi.partner)</strong> to permanently delete their account and associated personal data.</p>
-      <h2>How to Request Deletion</h2>
-      <p>1. Open the Zuggi Partner App → tap <strong>Profile</strong> → scroll down and tap <strong>Delete My Account</strong>; OR<br/>2. Submit your registered 10-digit mobile number on this page or email <a href="mailto:support@zuggi.in">support@zuggi.in</a> with subject &ldquo;Account Deletion Request&rdquo;.</p>
+      <p>This page allows registered commercial truck drivers, vehicle owners, fleet partners, and shippers of <strong>Zuggi</strong> and the <strong>Zuggi Partner Android App (in.zuggi.partner)</strong> to permanently delete their account and associated personal data.</p>
+      <h2>How to Request Account &amp; Data Deletion</h2>
+      <p>1. Open the <strong>Zuggi Partner App</strong> &rarr; tap <strong>Profile</strong> &rarr; tap <strong>Delete My Account</strong>; OR<br/>2. Verify your registered 10-digit mobile number via OTP using the form on this page to immediately revoke sessions and erase your account; OR<br/>3. Email <a href="mailto:support@zuggi.in">support@zuggi.in</a> with subject &ldquo;Account Deletion Request&rdquo; and your registered mobile number.</p>
       <h2>Data Deleted vs. Retained</h2>
-      <p><strong>Deleted permanently within 7 working days:</strong> Mobile login credentials, passcode hashes, profile details, uploaded driver license/RC/KYC images, and active GPS pings.<br/><strong>Retained strictly as required by Indian law:</strong> Completed GST freight invoices, e-Way bill audit logs, and Cashfree financial settlement records retained for statutory tax compliance.</p>
+      <p><strong>Deleted permanently (immediately online / within 7 working days via email):</strong> Mobile login credentials, passcode hash, name, live driver selfie, uploaded Driving License / RC / PAN KYC documents, vehicle listings, FCM push notification token, and active GPS location records.<br/><strong>Retained strictly as required by Indian law:</strong> Completed GST freight invoices, e-Way bill audit logs, and statutory tax/commission settlement records retained per Indian accounting statutes.</p>
     </article>`;
     return {
-      title: 'Delete Account & Data | Zuggi & Zuggi Partner App',
+      title: 'Account & Data Deletion | Zuggi & Zuggi Partner App',
       description:
-        'Request permanent deletion of your Zuggi or Zuggi Partner App (in.zuggi.partner) account, profile, KYC documents, and personal data.',
-      canonicalUrl: `${cleanBase}/delete-account`,
+        'Request permanent deletion of your Zuggi or Zuggi Partner - Driver & Fleet App (in.zuggi.partner) account, KYC documents, selfie, and personal data.',
+      canonicalUrl: `${cleanBase}/account-deletion`,
       ogType: 'website',
       ogImage: defaultImage,
       robots: 'index, follow',

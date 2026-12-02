@@ -34,6 +34,7 @@ interface AuthModalProps {
   onClose: () => void;
   onLoginSuccess: (user: User) => void;
   initialRole?: 'customer' | 'driver' | 'admin';
+  initialLoginMethod?: 'passcode' | 'otp';
   portalMode?: AppPortalMode;
 }
 
@@ -42,6 +43,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onLoginSuccess,
   initialRole = 'customer',
+  initialLoginMethod = 'passcode',
   portalMode = 'web'
 }) => {
   // Target Portal: 'customer' | 'driver' | 'admin'
@@ -53,7 +55,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [authView, setAuthView] = useState<'phone_otp' | 'onboarding' | 'setup_passcode' | 'reset_passcode' | 'owner_portal'>('phone_otp');
 
   // Login Mode inside phone view: 'passcode' (returning user, no OTP) | 'otp' (first-time registration or reset)
-  const [loginMethod, setLoginMethod] = useState<'passcode' | 'otp'>('passcode');
+  const [loginMethod, setLoginMethod] = useState<'passcode' | 'otp'>(initialLoginMethod);
   const [isResettingPasscode, setIsResettingPasscode] = useState(false);
 
   // Dedicated 3-Step Forgot / Reset Passcode via OTP state
@@ -126,7 +128,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           : initialRole || 'customer';
       setTargetPortal(activeRole);
       setAuthView(activeRole === 'admin' ? 'owner_portal' : 'phone_otp');
-      setLoginMethod('passcode');
+      setLoginMethod(initialLoginMethod || 'passcode');
       setIsResettingPasscode(false);
       setResetStep(1);
       setResetToken('');
@@ -143,7 +145,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setIsOtpSent(false);
       setOtpRequestId('');
     }
-  }, [isOpen, initialRole, portalMode]);
+  }, [isOpen, initialRole, initialLoginMethod, portalMode]);
 
   // Auto-detect whether a 10-digit phone already has a Passcode configured
   useEffect(() => {

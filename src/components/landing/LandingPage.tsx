@@ -1234,14 +1234,24 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <p>© {new Date().getFullYear()} Zuggi Freight. All rights reserved.</p>
             <div className="flex flex-wrap items-center justify-center gap-4 text-gray-400">
               <a
-                href="/privacy"
+                href="/privacy-policy"
                 onClick={(e) => {
                   e.preventDefault();
-                  navigateSpa('/privacy');
+                  navigateSpa('/privacy-policy');
                 }}
                 className="hover:text-white transition-colors"
               >
                 Privacy Policy
+              </a>
+              <a
+                href="/account-deletion"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateSpa('/account-deletion');
+                }}
+                className="hover:text-white transition-colors"
+              >
+                Account Deletion
               </a>
               <a
                 href="/terms"

@@ -1,0 +1,86 @@
+{
+  "id": "/partner",
+  "name": "Zuggi Partner - Driver & Fleet",
+  "short_name": "Zuggi Partner",
+  "description": "Dedicated mobile app for commercial truck drivers, vehicle owners, and fleet partners. Browse live loads, submit bids, manage trips with Delivery OTP & e-POD, upload KYC, and track commissions.",
+  "start_url": "/partner",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#0f172a",
+  "theme_color": "#f97316",
+  "categories": ["logistics", "business", "navigation"],
+  "lang": "en-IN",
+  "dir": "ltr",
+  "prefer_related_applications": false,
+  "launch_handler": {
+    "client_mode": ["navigate-existing", "auto"]
+  },
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/playstore-screenshot-mobile.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Zuggi Partner Driver & Fleet Mobile App"
+    },
+    {
+      "src": "/playstore-screenshot-wide.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Zuggi Partner Live Load Board & Fleet Dispatch"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Live Load Board",
+      "short_name": "Loads",
+      "description": "Browse open commercial freight loads and submit instant bids",
+      "url": "/partner?view=find_loads",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "My Active Trip",
+      "short_name": "Active Trip",
+      "description": "Track live trip, verify receiver Delivery OTP, and upload POD",
+      "url": "/partner?view=trips",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Fleet & Vehicles",
+      "short_name": "My Fleet",
+      "description": "Manage commercial trucks, KYC documents, and availability",
+      "url": "/partner?view=fleet",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Commission Ledger",
+      "short_name": "Earnings",
+      "description": "View freight payouts and Zuggi platform commission ledger",
+      "url": "/partner?view=earnings",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

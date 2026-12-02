@@ -64,7 +64,7 @@ export async function requestWebPushFcmToken() {
     if (!messaging) return null;
 
     const swRegistration = await navigator.serviceWorker.register('/firebase-messaging-sw.js', {
-      scope: '/'
+      scope: '/firebase-cloud-messaging-push-scope'
     });
 
     const token = await getToken(messaging, {

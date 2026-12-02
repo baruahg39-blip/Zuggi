@@ -99,7 +99,7 @@ app.use(express.json({
 const serveManifest = (fileName: string) => (req: express.Request, res: express.Response) => {
   const host = (req.headers.host || '').toLowerCase();
   const isPartnerHost = host.startsWith('partner.') || host.startsWith('driver.');
-  const resolvedFile = fileName === 'manifest.json' && isPartnerHost ? 'manifest-partner.json' : fileName;
+  const resolvedFile = fileName === 'manifest.json' && isPartnerHost ? 'driver-manifest.json' : fileName;
   res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -108,7 +108,13 @@ const serveManifest = (fileName: string) => (req: express.Request, res: express.
 
 app.get('/manifest.json', serveManifest('manifest.json'));
 app.get('/manifest.webmanifest', serveManifest('manifest.json'));
-app.get('/manifest-partner.json', serveManifest('manifest-partner.json'));
+app.get('/driver-manifest.json', serveManifest('driver-manifest.json'));
+app.get('/manifest-partner.json', serveManifest('driver-manifest.json'));
+
+// Dedicated Driver & Fleet App alias route redirecting cleanly to /partner
+app.get(['/driver-app', '/driver-app/*'], (_req, res) => {
+  return res.redirect(302, '/partner');
+});
 
 // Serve Firebase Cloud Messaging background Service Worker with exact JS MIME and no-cache headers
 app.get('/firebase-messaging-sw.js', (_req, res) => {
@@ -123,22 +129,41 @@ app.use('/api/notify', fcmRouter);
 
 // Google Play Store Trusted Web Activity (TWA) Digital Asset Links for zuggi.in
 app.get('/.well-known/assetlinks.json', (_req, res) => {
-  const packageName = process.env.ANDROID_TWA_PACKAGE_NAME || 'in.zuggi.partner';
-  const fingerprintsRaw = process.env.ANDROID_TWA_SHA256_FINGERPRINT || '';
-  const fingerprints = fingerprintsRaw
-    .split(',')
-    .map((f) => f.trim())
-    .filter(Boolean);
-
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cache-Control', 'public, max-age=300');
-  res.json([
+
+  const envFingerprintsRaw = String(process.env.ANDROID_TWA_SHA256_FINGERPRINT || '').trim();
+  if (envFingerprintsRaw) {
+    const packageName = process.env.ANDROID_TWA_PACKAGE_NAME || 'in.zuggi.partner';
+    const fingerprints = envFingerprintsRaw
+      .split(',')
+      .map((f) => f.trim())
+      .filter(Boolean);
+    return res.json([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: packageName,
+          sha256_cert_fingerprints: fingerprints
+        }
+      }
+    ]);
+  }
+
+  const staticAssetLinksPath = path.resolve(__dirname, 'public', '.well-known', 'assetlinks.json');
+  if (fs.existsSync(staticAssetLinksPath)) {
+    return res.sendFile(staticAssetLinksPath);
+  }
+
+  return res.json([
     {
       relation: ['delegate_permission/common.handle_all_urls'],
       target: {
         namespace: 'android_app',
-        package_name: packageName,
-        sha256_cert_fingerprints: fingerprints
+        package_name: process.env.ANDROID_TWA_PACKAGE_NAME || 'in.zuggi.partner',
+        sha256_cert_fingerprints: []
       }
     }
   ]);
@@ -154,8 +179,12 @@ app.get('/sw.js', (_req, res) => {
 
 // Serve public static assets (PWA icons, apple touch icon, SVG) while allowing dynamic /robots.txt and /sitemap*.xml routes
 const publicStaticMiddleware = express.static(path.resolve(__dirname, 'public'), {
+  dotfiles: 'allow',
   setHeaders: (res, filePath) => {
-    if (filePath.endsWith('.json') || filePath.endsWith('.webmanifest')) {
+    const base = path.basename(filePath).toLowerCase();
+    if (base === 'assetlinks.json') {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    } else if (base.includes('manifest') || filePath.endsWith('.webmanifest')) {
       res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
     }
   }
@@ -2186,8 +2215,10 @@ app.get('/robots.txt', (_req, res) => {
       'Allow: /about',
       'Allow: /contact',
       'Allow: /partner',
+      'Allow: /privacy-policy',
+      'Allow: /account-deletion',
+      'Allow: /.well-known/assetlinks.json',
       'Disallow: /freight/load_',
-      'Disallow: /delete-account',
       'Disallow: /api/',
       'Disallow: /trips/',
       'Disallow: /track/',
@@ -2244,11 +2275,13 @@ function isHtmlPageRequest(req: express.Request): boolean {
 }
 
 function applyPartnerManifestIfNeeded(req: express.Request, html: string): string {
-  const pathname = getRequestPathname(req);
+  const pathname = getRequestPathname(req).toLowerCase();
   const host = (req.headers.host || '').toLowerCase();
   const isPartnerRequest =
     pathname === '/partner' ||
     pathname.startsWith('/partner/') ||
+    pathname === '/driver-app' ||
+    pathname.startsWith('/driver-app/') ||
     host.startsWith('partner.') ||
     host.startsWith('driver.');
 
@@ -2257,7 +2290,11 @@ function applyPartnerManifestIfNeeded(req: express.Request, html: string): strin
   return html
     .replace(
       /<link\s+rel=["']manifest["']\s+href=["']\/manifest\.json["']\s*\/?>/i,
-      '<link rel="manifest" href="/manifest-partner.json" />'
+      '<link rel="manifest" href="/driver-manifest.json" />'
+    )
+    .replace(
+      /<meta\s+name=["']theme-color["']\s+content=["'][^"']*["']\s*\/?>/i,
+      '<meta name="theme-color" content="#f97316" />'
     )
     .replace(
       /<meta\s+name=["']apple-mobile-web-app-title["']\s+content=["'][^"']*["']\s*\/?>/i,

@@ -1,8 +1,10 @@
-const CACHE_NAME = 'zuggi-pwa-v6';
+const CACHE_NAME = 'zuggi-pwa-v7';
 const PRECACHE_ASSETS = [
   '/',
+  '/partner',
   '/index.html',
   '/manifest.json',
+  '/driver-manifest.json',
   '/manifest-partner.json',
   '/favicon.ico',
   '/favicon.png',
@@ -49,12 +51,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never intercept cross-origin requests, non-GET requests, API/telemetry endpoints, SW script itself, or Vite dev modules
+  // Never intercept cross-origin requests, non-GET requests, API/telemetry endpoints, assetlinks, SW scripts, or Vite dev modules
   if (
     request.method !== 'GET' ||
     url.origin !== self.location.origin ||
     url.pathname === '/sw.js' ||
     url.pathname === '/firebase-messaging-sw.js' ||
+    url.pathname.startsWith('/.well-known/') ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/trips/') ||
     url.pathname.startsWith('/src/') ||

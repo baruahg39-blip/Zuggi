@@ -15,11 +15,12 @@ export function isPartnerHostname(hostname: string): boolean {
 export function detectPortalMode(): AppPortalMode {
   if (typeof window === 'undefined') return 'web';
   const hostname = window.location.hostname || '';
-  const pathname = window.location.pathname || '/';
+  const pathname = (window.location.pathname || '/').toLowerCase();
   const params = new URLSearchParams(window.location.search || '');
   if (
     isPartnerHostname(hostname) ||
     pathname.startsWith('/partner') ||
+    pathname.startsWith('/driver-app') ||
     params.get('app') === 'partner'
   ) {
     return 'partner';

@@ -740,18 +740,29 @@ class LogisticsStore {
     return headers;
   }
 
-  private syncToSupabase(
+  private async syncToSupabase(
     table: 'zuggi_users' | 'zuggi_vehicles' | 'zuggi_loads' | 'zuggi_bids' | 'zuggi_bookings' | 'zuggi_support_tickets',
     payload: any | any[]
   ) {
     if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
     const body = Array.isArray(payload) ? { table, records: payload } : { table, record: payload };
-    fetch('/api/db/sync', {
-      method: 'POST',
-      credentials: 'include',
-      headers: this.buildAuthHeaders(true),
-      body: JSON.stringify(body)
-    }).catch(() => {});
+    try {
+      const res = await fetch('/api/db/sync', {
+        method: 'POST',
+        credentials: 'include',
+        headers: this.buildAuthHeaders(true),
+        body: JSON.stringify(body)
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        const msg = errData?.error || errData?.message || `HTTP ${res.status}`;
+        console.error(`[Supabase Sync Failed] ${table}:`, msg, errData);
+        alert(`Database sync error (${table}): ${msg}`);
+      }
+    } catch (err: any) {
+      console.error(`[Supabase Sync Network Error] ${table}:`, err);
+      alert(`Database network error (${table}): ${err?.message || 'Failed to connect'}`);
+    }
   }
 
   private updateLocalLoadOwner(load: LoadItem, owner: User): LoadItem {
@@ -900,7 +911,45 @@ class LogisticsStore {
       let changed = false;
 
       if (Array.isArray(remote.users) && remote.users.length > 0) {
-        const cleanRemoteUsers = remote.users.filter((u: User) => !isBotUserRecord(u));
+        const normalizeRemoteUser = (raw: any): User => {
+          const nested = raw?.data && typeof raw.data === 'object' ? raw.data : {};
+          const rawKyc = String(raw?.kycStatus ?? raw?.kyc_status ?? nested.kycStatus ?? nested.kyc_status ?? '')
+            .trim()
+            .toUpperCase();
+          const kycUpper: 'PENDING' | 'APPROVED' | 'REJECTED' =
+            rawKyc === 'APPROVED' || rawKyc === 'VERIFIED'
+              ? 'APPROVED'
+              : rawKyc === 'REJECTED'
+              ? 'REJECTED'
+              : rawKyc === 'PENDING'
+              ? 'PENDING'
+              : raw?.isVerified || nested.isVerified
+              ? 'APPROVED'
+              : 'PENDING';
+          const createdIso = String(
+            raw?.createdAt || raw?.created_at || nested.createdAt || nested.created_at || new Date().toISOString()
+          );
+          return {
+            ...nested,
+            ...raw,
+            id: String(raw?.id || nested.id || ''),
+            name: typeof raw?.name === 'string' ? raw.name : typeof nested.name === 'string' ? nested.name : '',
+            phone: String(raw?.phone || nested.phone || ''),
+            email: String(raw?.email || nested.email || ''),
+            role: (raw?.role || nested.role || 'shipper') as UserRole,
+            kycStatus: kycUpper,
+            kyc_status: kycUpper.toLowerCase(),
+            city: String(raw?.city || nested.city || 'Guwahati'),
+            state: String(raw?.state || nested.state || 'Assam'),
+            isVerified: Boolean(raw?.isVerified ?? nested.isVerified ?? kycUpper === 'APPROVED'),
+            isBlocked: Boolean(raw?.isBlocked ?? raw?.is_blocked ?? nested.isBlocked ?? nested.is_blocked ?? false),
+            createdAt: createdIso,
+            created_at: createdIso
+          };
+        };
+        const cleanRemoteUsers = remote.users
+          .map(normalizeRemoteUser)
+          .filter((u: User) => Boolean(u.id) && !isBotUserRecord(u));
         const cleanRemoteVehicles = Array.isArray(remote.vehicles)
           ? remote.vehicles.filter((v: CommercialVehicle) => !isBotVehicleRecord(v))
           : [];

@@ -8,11 +8,36 @@ const __dirname = path.dirname(__filename);
 const projectRoot = path.resolve(__dirname, '..');
 
 function stripSurroundingQuotes(raw: string): string {
-  return raw.trim().replace(/^['"]+|['"]+$/g, '').trim();
+  return raw
+    .replace(/[\r\n\u200B-\u200D\uFEFF]/g, '')
+    .trim()
+    .replace(/^['"`]+|['"`]+$/g, '')
+    .trim();
+}
+
+function normalizeCandidateSupabaseUrl(raw: string | undefined): string {
+  let cleaned = stripSurroundingQuotes(raw || '');
+  if (!cleaned) return '';
+
+  // Strip accidental "SUPABASE_URL=" prefix if pasted directly into a secret value
+  if (/^supabase_url\s*=/i.test(cleaned)) {
+    cleaned = stripSurroundingQuotes(cleaned.replace(/^supabase_url\s*=/i, ''));
+  }
+
+  // Auto-prepend https:// when a bare Supabase project host (e.g. abcxyz.supabase.co) is provided
+  if (
+    !/^https?:\/\//i.test(cleaned) &&
+    /^[a-z0-9-]+(\.[a-z0-9-]+)*\.supabase\.(co|in|net)(\/.*)?$/i.test(cleaned)
+  ) {
+    cleaned = `https://${cleaned}`;
+  }
+
+  return cleaned;
 }
 
 function isUsableEnvValue(key: string, raw: string | undefined): boolean {
-  const cleaned = stripSurroundingQuotes(raw || '');
+  const cleaned =
+    key === 'SUPABASE_URL' ? normalizeCandidateSupabaseUrl(raw) : stripSurroundingQuotes(raw || '');
   if (!cleaned) return false;
   const lower = cleaned.toLowerCase();
   if (
@@ -31,7 +56,7 @@ function isUsableEnvValue(key: string, raw: string | undefined): boolean {
   if (key === 'SUPABASE_URL') {
     try {
       const parsed = new URL(cleaned);
-      return parsed.protocol === 'https:';
+      return parsed.protocol === 'https:' && Boolean(parsed.hostname);
     } catch {
       return false;
     }
@@ -39,9 +64,10 @@ function isUsableEnvValue(key: string, raw: string | undefined): boolean {
   return true;
 }
 
-// Sanitize literal surrounding quotes from injected runtime env vars
+// Sanitize literal surrounding quotes and accidental formatting from injected runtime env vars
 for (const key of [
   'SUPABASE_URL',
+  'VITE_SUPABASE_URL',
   'SUPABASE_SERVICE_ROLE_KEY',
   'SUPABASE_SECRET_KEY',
   'DIOTP_API_KEY',
@@ -54,7 +80,10 @@ for (const key of [
   'FIREBASE_PRIVATE_KEY'
 ]) {
   if (typeof process.env[key] === 'string') {
-    process.env[key] = stripSurroundingQuotes(process.env[key]!);
+    process.env[key] =
+      key === 'SUPABASE_URL' || key === 'VITE_SUPABASE_URL'
+        ? normalizeCandidateSupabaseUrl(process.env[key])
+        : stripSurroundingQuotes(process.env[key]!);
   }
 }
 
@@ -63,7 +92,10 @@ function loadEnvFileIntoEmptyVars(filePath: string): void {
   try {
     const parsed = dotenv.parse(fs.readFileSync(filePath));
     for (const [key, value] of Object.entries(parsed)) {
-      const cleanedFileVal = stripSurroundingQuotes(value || '');
+      const cleanedFileVal =
+        key === 'SUPABASE_URL' || key === 'VITE_SUPABASE_URL'
+          ? normalizeCandidateSupabaseUrl(value)
+          : stripSurroundingQuotes(value || '');
       if (!cleanedFileVal) continue;
       if (!isUsableEnvValue(key, process.env[key]) && isUsableEnvValue(key, cleanedFileVal)) {
         process.env[key] = cleanedFileVal;
@@ -77,3 +109,11 @@ function loadEnvFileIntoEmptyVars(filePath: string): void {
 // Load .env.local first, then .env (imported at the very top of server.ts before other modules)
 loadEnvFileIntoEmptyVars(path.join(projectRoot, '.env.local'));
 loadEnvFileIntoEmptyVars(path.join(projectRoot, '.env'));
+
+// Fallback to VITE_SUPABASE_URL if SUPABASE_URL is missing/malformed
+if (!isUsableEnvValue('SUPABASE_URL', process.env.SUPABASE_URL)) {
+  const viteCandidate = normalizeCandidateSupabaseUrl(process.env.VITE_SUPABASE_URL);
+  if (isUsableEnvValue('SUPABASE_URL', viteCandidate)) {
+    process.env.SUPABASE_URL = viteCandidate;
+  }
+}

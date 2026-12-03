@@ -2285,12 +2285,17 @@ function applyPartnerManifestIfNeeded(req: express.Request, html: string): strin
     host.startsWith('partner.') ||
     host.startsWith('driver.');
 
-  if (!isPartnerRequest) return html;
+  // Always strip any pre-existing manifest link first so public shipper pages remain pure web pages
+  const withoutManifest = html.replace(/<link\s+[^>]*rel=["']manifest["'][^>]*\/?>\s*/gi, '');
 
-  return html
+  if (!isPartnerRequest) {
+    return withoutManifest;
+  }
+
+  return withoutManifest
     .replace(
-      /<link\s+rel=["']manifest["']\s+href=["']\/manifest\.json["']\s*\/?>/i,
-      '<link rel="manifest" href="/driver-manifest.json" />'
+      /<\/head>/i,
+      '    <link rel="manifest" href="/driver-manifest.json" />\n  </head>'
     )
     .replace(
       /<meta\s+name=["']theme-color["']\s+content=["'][^"']*["']\s*\/?>/i,

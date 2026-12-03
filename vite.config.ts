@@ -22,39 +22,8 @@ export default defineConfig(() => {
           'driver-manifest.json',
           'manifest-partner.json'
         ],
-        manifest: {
-          id: '/',
-          name: 'Zuggi - Commercial Goods Transportation',
-          short_name: 'Zuggi',
-          description: 'India Commercial Goods Transport & Freight Exchange. Book trucks, dispatch cargo, bid on freights & live tracking.',
-          theme_color: '#060309',
-          background_color: '#060309',
-          display: 'standalone',
-          orientation: 'portrait',
-          start_url: '/',
-          scope: '/',
-          categories: ['logistics', 'business', 'transportation'],
-          icons: [
-            {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any'
-            },
-            {
-              src: '/pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any'
-            },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable'
-            }
-          ]
-        },
+        // Keep public website manifest-free; /driver-manifest.json is dynamically injected ONLY on /partner
+        manifest: false,
         workbox: {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],

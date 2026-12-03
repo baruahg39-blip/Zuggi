@@ -309,10 +309,22 @@ export default function App() {
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    const manifestLink = document.querySelector('link[rel="manifest"]');
-    if (manifestLink) {
-      manifestLink.setAttribute('href', portalMode === 'partner' ? '/driver-manifest.json' : '/manifest.json');
+    const existingManifestLinks = Array.from(document.querySelectorAll('link[rel="manifest"]'));
+
+    if (portalMode === 'partner') {
+      if (existingManifestLinks.length > 0) {
+        existingManifestLinks[0].setAttribute('href', '/driver-manifest.json');
+        existingManifestLinks.slice(1).forEach((el) => el.remove());
+      } else {
+        const link = document.createElement('link');
+        link.rel = 'manifest';
+        link.href = '/driver-manifest.json';
+        document.head.appendChild(link);
+      }
+    } else {
+      existingManifestLinks.forEach((el) => el.remove());
     }
+
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
       themeMeta.setAttribute('content', portalMode === 'partner' ? '#f97316' : '#060309');

@@ -430,33 +430,118 @@ function maskAccountNumber(acct?: string): string | undefined {
   return clean.length <= 4 ? '****' : `${'*'.repeat(Math.max(4, clean.length - 4))}${clean.slice(-4)}`;
 }
 
+function normalizeKycStatusUpper(raw: unknown, isVerified?: boolean): 'PENDING' | 'APPROVED' | 'REJECTED' {
+  const val = String(raw || '').trim().toUpperCase();
+  if (val === 'APPROVED' || val === 'VERIFIED') return 'APPROVED';
+  if (val === 'REJECTED') return 'REJECTED';
+  if (val === 'PENDING') return 'PENDING';
+  return isVerified ? 'APPROVED' : 'PENDING';
+}
+
+function normalizeKycStatusLower(raw: unknown, isVerified?: boolean): 'pending' | 'approved' | 'rejected' {
+  return normalizeKycStatusUpper(raw, isVerified).toLowerCase() as 'pending' | 'approved' | 'rejected';
+}
+
+/**
+ * Merges a raw Supabase `zuggi_users` row (which may store fields in top-level SQL columns,
+ * inside `row.data` JSONB, or both — using camelCase or snake_case) into one unified User object.
+ */
+export function mergeUserRowFromSupabase(row: any): Record<string, any> | null {
+  if (!row || typeof row !== 'object') return null;
+  const jsonb = row.data && typeof row.data === 'object' ? row.data : {};
+  const id = String(jsonb.id || row.id || '').trim();
+  if (!id) return null;
+
+  const hasExplicitJsonbName = Object.prototype.hasOwnProperty.call(jsonb, 'name');
+  const rawJsonbName = typeof jsonb.name === 'string' ? jsonb.name : '';
+  const rawTopName = typeof row.name === 'string' ? row.name : '';
+  // Preserve explicit empty string on brand-new OTP users whose SQL NOT NULL column defaulted to 'User'
+  const resolvedName =
+    rawJsonbName.trim().length > 0
+      ? rawJsonbName
+      : hasExplicitJsonbName && rawJsonbName === '' && (!rawTopName || rawTopName === 'User')
+      ? ''
+      : rawTopName || rawJsonbName || '';
+
+  const resolvedPhone = String(jsonb.phone || row.phone || '').trim();
+  const resolvedEmail = String(jsonb.email || row.email || '').trim();
+  const resolvedRole = String(jsonb.role || row.role || 'shipper').trim() || 'shipper';
+  const rawKyc = jsonb.kycStatus ?? jsonb.kyc_status ?? row.kyc_status;
+  const resolvedIsVerified =
+    typeof jsonb.isVerified === 'boolean'
+      ? jsonb.isVerified
+      : typeof jsonb.is_verified === 'boolean'
+      ? jsonb.is_verified
+      : normalizeKycStatusUpper(rawKyc, false) === 'APPROVED';
+  const kycUpper = normalizeKycStatusUpper(rawKyc, resolvedIsVerified);
+  const kycLower = kycUpper.toLowerCase() as 'pending' | 'approved' | 'rejected';
+  const resolvedCreatedAt = String(
+    jsonb.createdAt || jsonb.created_at || row.created_at || row.updated_at || new Date().toISOString()
+  );
+  const resolvedUpdatedAt = String(row.updated_at || jsonb.updatedAt || jsonb.updated_at || resolvedCreatedAt);
+
+  return {
+    ...jsonb,
+    id,
+    name: resolvedName,
+    phone: resolvedPhone,
+    email: resolvedEmail,
+    role: resolvedRole,
+    selfieUrl: jsonb.selfieUrl || jsonb.selfie_url || row.selfie_url || undefined,
+    dlUrl: jsonb.dlUrl || jsonb.dl_url || row.dl_url || undefined,
+    panUrl: jsonb.panUrl || jsonb.pan_url || row.pan_url || undefined,
+    aadhaarUrl: jsonb.aadhaarUrl || jsonb.aadhaar_url || row.aadhaar_url || undefined,
+    kycStatus: kycUpper,
+    kyc_status: kycLower,
+    kycRejectionReason: jsonb.kycRejectionReason ?? jsonb.kyc_rejection_reason ?? row.kyc_rejection_reason ?? undefined,
+    hasUnpaidCommission: Boolean(
+      jsonb.hasUnpaidCommission ?? jsonb.has_unpaid_commission ?? row.has_unpaid_commission ?? false
+    ),
+    pendingCommissionAmount: Number(
+      jsonb.pendingCommissionAmount ?? jsonb.pending_commission_amount ?? row.pending_commission_amount ?? 0
+    ),
+    fcmToken: jsonb.fcmToken || jsonb.fcm_token || row.fcm_token || undefined,
+    isBlocked: Boolean(jsonb.isBlocked ?? jsonb.is_blocked ?? row.is_blocked ?? false),
+    isVerified: resolvedIsVerified,
+    city: jsonb.city || row.city || 'Guwahati',
+    state: jsonb.state || row.state || 'Assam',
+    createdAt: resolvedCreatedAt,
+    created_at: resolvedCreatedAt,
+    updatedAt: resolvedUpdatedAt
+  };
+}
+
 // Strict field-level allowlist for the signed-in user's own profile (zero password hashes or internal fields)
 export function filterSelfUserFields(user: any) {
   if (!user || typeof user !== 'object') return null;
+  const kycUpper = normalizeKycStatusUpper(user.kycStatus ?? user.kyc_status, Boolean(user.isVerified));
+  const kycLower = kycUpper.toLowerCase() as 'pending' | 'approved' | 'rejected';
+  const createdIso = user.createdAt || user.created_at || new Date().toISOString();
   return {
     id: user.id,
     name: user.name || '',
     phone: user.phone || '',
     email: user.email || '',
     role: user.role || 'customer',
-    avatarUrl: user.avatarUrl,
-    selfieUrl: user.selfieUrl,
-    dlUrl: user.dlUrl,
-    panUrl: user.panUrl,
-    aadhaarUrl: user.aadhaarUrl,
-    kycStatus: user.kycStatus || (user.isVerified ? 'APPROVED' : 'PENDING'),
-    kycRejectionReason: user.kycRejectionReason,
-    hasUnpaidCommission: Boolean(user.hasUnpaidCommission),
-    pendingCommissionAmount: Number(user.pendingCommissionAmount || 0),
-    businessName: user.businessName,
+    avatarUrl: user.avatarUrl || user.avatar_url,
+    selfieUrl: user.selfieUrl || user.selfie_url,
+    dlUrl: user.dlUrl || user.dl_url,
+    panUrl: user.panUrl || user.pan_url,
+    aadhaarUrl: user.aadhaarUrl || user.aadhaar_url,
+    kycStatus: kycUpper,
+    kyc_status: kycLower,
+    kycRejectionReason: user.kycRejectionReason ?? user.kyc_rejection_reason,
+    hasUnpaidCommission: Boolean(user.hasUnpaidCommission ?? user.has_unpaid_commission),
+    pendingCommissionAmount: Number(user.pendingCommissionAmount ?? user.pending_commission_amount ?? 0),
+    businessName: user.businessName || user.business_name,
     gstin: user.gstin,
     pan: user.pan,
     address: user.address,
     state: user.state || 'Assam',
     city: user.city || 'Guwahati',
     isVerified: Boolean(user.isVerified),
-    isBlocked: Boolean(user.isBlocked),
-    blockedReason: user.blockedReason,
+    isBlocked: Boolean(user.isBlocked ?? user.is_blocked),
+    blockedReason: user.blockedReason ?? user.blocked_reason,
     hasPasscode: Boolean(user.passcodeHash || user.hasPasscode),
     passcodeUpdatedAt: user.passcodeUpdatedAt,
     bankDetails: user.bankDetails
@@ -470,7 +555,8 @@ export function filterSelfUserFields(user: any) {
           updatedAt: user.bankDetails.updatedAt
         }
       : undefined,
-    createdAt: user.createdAt
+    createdAt: createdIso,
+    created_at: createdIso
   };
 }
 
@@ -482,19 +568,23 @@ function filterAdminUserFields(user: any) {
 // Minimal non-PII public display stub for other users referenced in marketplace items (includes driver live selfie for assigned shipper view)
 function filterPublicPeerUserFields(user: any) {
   if (!user || typeof user !== 'object') return null;
+  const kycUpper = normalizeKycStatusUpper(user.kycStatus ?? user.kyc_status, Boolean(user.isVerified));
+  const createdIso = user.createdAt || user.created_at || new Date().toISOString();
   return {
     id: user.id,
     name: user.name || 'Zuggi Member',
     phone: '',
     email: '',
     role: user.role || 'customer',
-    selfieUrl: user.selfieUrl,
-    kycStatus: user.kycStatus || (user.isVerified ? 'APPROVED' : 'PENDING'),
-    businessName: user.businessName,
+    selfieUrl: user.selfieUrl || user.selfie_url,
+    kycStatus: kycUpper,
+    kyc_status: kycUpper.toLowerCase(),
+    businessName: user.businessName || user.business_name,
     state: user.state || 'Assam',
     city: user.city || 'Guwahati',
     isVerified: Boolean(user.isVerified),
-    createdAt: user.createdAt
+    createdAt: createdIso,
+    created_at: createdIso
   };
 }
 
@@ -698,52 +788,142 @@ export function isLegacyBotRecord(rec: any): boolean {
   );
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(value: unknown): boolean {
+  return typeof value === 'string' && UUID_REGEX.test(value.trim());
+}
+
+/**
+ * Deterministically converts any non-UUID string (e.g. `usr_9876543210` or `load_1733...`)
+ * into a valid RFC-4122 v4-formatted UUID so inserts succeed whether live Supabase tables
+ * use `uuid` or `text` primary keys.
+ */
+export function toDeterministicUuid(seed: string): string {
+  const clean = String(seed || '').trim();
+  if (isValidUuid(clean)) return clean.toLowerCase();
+  const hash = crypto.createHash('sha256').update(`zuggi-uuid-v1:${clean || crypto.randomUUID()}`).digest('hex');
+  return [
+    hash.slice(0, 8),
+    hash.slice(8, 12),
+    `4${hash.slice(13, 16)}`,
+    `${((parseInt(hash.slice(16, 18), 16) & 0x3f) | 0x80).toString(16).padStart(2, '0')}${hash.slice(18, 20)}`,
+    hash.slice(20, 32)
+  ].join('-');
+}
+
+export function generateEntityUuid(): string {
+  return crypto.randomUUID();
+}
+
 function normalizeSupabaseUrl(rawUrl: string): string {
   return rawUrl
     .trim()
-    .replace(/^['"]+|['"]+$/g, '')
+    .replace(/^['"`]+|['"`]+$/g, '')
     .trim()
     .replace(/\/rest\/v1\/?$/i, '')
     .replace(/\/+$/, '');
 }
 
-export function isSupabaseConfigured(): boolean {
-  const url = normalizeSupabaseUrl(process.env.SUPABASE_URL || '');
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '')
+function cleanEnvSecret(raw: string | undefined): string {
+  return String(raw || '')
     .trim()
-    .replace(/^['"]+|['"]+$/g, '')
+    .replace(/^['"`]+|['"`]+$/g, '')
     .trim();
-  if (!url || !key) return false;
-  try {
-    const parsed = new URL(url);
-    // Enforce TLS/HTTPS exclusively; reject embedded credentials and localhost in production
-    if (parsed.protocol !== 'https:') return false;
-    if (parsed.username || parsed.password) return false;
-    const host = parsed.hostname.toLowerCase();
-    if (process.env.NODE_ENV === 'production' && (host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0')) {
-      return false;
-    }
-  } catch {
-    return false;
-  }
-  const lowerUrl = url.toLowerCase();
-  const lowerKey = key.toLowerCase();
-  return !(
-    lowerUrl.includes('your-project-id') ||
-    lowerKey.includes('your_supabase') ||
-    lowerKey.includes('postgres:postgres') ||
-    lowerKey.includes('changeme')
+}
+
+function isPlaceholderValue(val: string): boolean {
+  const lower = val.toLowerCase();
+  return (
+    !val ||
+    lower.includes('your-project-id') ||
+    lower.includes('your_supabase') ||
+    lower.includes('postgres:postgres') ||
+    lower.includes('changeme') ||
+    lower === 'placeholder' ||
+    lower === 'none' ||
+    lower === 'null' ||
+    lower === 'undefined'
   );
 }
 
+function resolveSupabaseCredentials(): {
+  url: string;
+  key: string;
+  anonKey: string;
+  keyMode: 'service_role' | 'anon' | 'none';
+  urlValid: boolean;
+} {
+  const url = normalizeSupabaseUrl(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '');
+  const serviceKey = cleanEnvSecret(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY);
+  const anonKey = cleanEnvSecret(process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY);
+
+  let urlValid = false;
+  if (url && !isPlaceholderValue(url)) {
+    try {
+      const parsed = new URL(url);
+      const host = parsed.hostname.toLowerCase();
+      const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0';
+      if (
+        parsed.protocol === 'https:' &&
+        !parsed.username &&
+        !parsed.password &&
+        !(process.env.NODE_ENV === 'production' && isLocal)
+      ) {
+        urlValid = true;
+      }
+    } catch {
+      urlValid = false;
+    }
+  }
+
+  const validServiceKey = !isPlaceholderValue(serviceKey) ? serviceKey : '';
+  const validAnonKey = !isPlaceholderValue(anonKey) ? anonKey : '';
+  const key = validServiceKey || validAnonKey;
+  const keyMode: 'service_role' | 'anon' | 'none' = validServiceKey
+    ? 'service_role'
+    : validAnonKey
+    ? 'anon'
+    : 'none';
+
+  return {
+    url: urlValid ? url : '',
+    key,
+    anonKey: validAnonKey,
+    keyMode,
+    urlValid
+  };
+}
+
+export function getSupabaseConfigInfo(): {
+  configured: boolean;
+  supabaseUrlConfigured: boolean;
+  keyMode: 'service_role' | 'anon' | 'none';
+  publicUrl: string;
+  publicAnonKey: string;
+} {
+  const creds = resolveSupabaseCredentials();
+  return {
+    configured: Boolean(creds.urlValid && creds.key),
+    supabaseUrlConfigured: creds.urlValid,
+    keyMode: creds.keyMode,
+    publicUrl: creds.url,
+    publicAnonKey: creds.anonKey
+  };
+}
+
+export function isSupabaseConfigured(): boolean {
+  const creds = resolveSupabaseCredentials();
+  return Boolean(creds.urlValid && creds.key);
+}
+
 export function getSupabaseClient(): SupabaseClient | null {
-  if (!isSupabaseConfigured()) return null;
-  const url = normalizeSupabaseUrl(process.env.SUPABASE_URL || '');
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
-  const configKey = `${url}:${key.slice(0, 12)}`;
+  const creds = resolveSupabaseCredentials();
+  if (!creds.urlValid || !creds.key) return null;
+  const configKey = `${creds.url}:${creds.keyMode}:${creds.key.slice(0, 12)}`;
 
   if (!cachedClient || cachedConfigKey !== configKey) {
-    cachedClient = createClient(url, key, {
+    cachedClient = createClient(creds.url, creds.key, {
       auth: {
         persistSession: false,
         autoRefreshToken: false
@@ -754,29 +934,138 @@ export function getSupabaseClient(): SupabaseClient | null {
   return cachedClient;
 }
 
+export async function runSupabaseHealthCheck(): Promise<{
+  connected: boolean;
+  supabaseUrlConfigured: boolean;
+  keyMode: 'service_role' | 'anon' | 'none';
+  counts: Record<string, number | null>;
+  tableErrors?: Record<string, string>;
+  error?: string;
+}> {
+  const info = getSupabaseConfigInfo();
+  const tables = [
+    'zuggi_users',
+    'zuggi_loads',
+    'zuggi_bookings',
+    'zuggi_bids',
+    'zuggi_vehicles',
+    'zuggi_trips'
+  ] as const;
+
+  const emptyCounts: Record<string, number | null> = {
+    zuggi_users: null,
+    zuggi_loads: null,
+    zuggi_bookings: null,
+    zuggi_bids: null,
+    zuggi_vehicles: null,
+    zuggi_trips: null
+  };
+
+  if (!info.supabaseUrlConfigured) {
+    return {
+      connected: false,
+      supabaseUrlConfigured: false,
+      keyMode: info.keyMode,
+      counts: emptyCounts,
+      error: 'SUPABASE_URL is missing or not a valid HTTPS Supabase project URL.'
+    };
+  }
+
+  const client = getSupabaseClient();
+  if (!client) {
+    return {
+      connected: false,
+      supabaseUrlConfigured: true,
+      keyMode: info.keyMode,
+      counts: emptyCounts,
+      error: 'Supabase API key is missing. Set SUPABASE_SERVICE_ROLE_KEY (recommended) or SUPABASE_ANON_KEY.'
+    };
+  }
+
+  try {
+    const results = await Promise.all(
+      tables.map(async (tableName) => {
+        const { count, error } = await client
+          .from(tableName)
+          .select('id', { count: 'exact', head: true });
+        return { tableName, count: typeof count === 'number' ? count : null, error };
+      })
+    );
+
+    const counts: Record<string, number | null> = { ...emptyCounts };
+    const tableErrors: Record<string, string> = {};
+    for (const r of results) {
+      counts[r.tableName] = r.count;
+      if (r.error) {
+        tableErrors[r.tableName] = `${r.error.code || 'ERROR'}: ${r.error.message}`;
+      }
+    }
+
+    const coreErrors = [tableErrors.zuggi_users, tableErrors.zuggi_loads].filter(Boolean);
+    const connected = coreErrors.length === 0;
+
+    return {
+      connected,
+      supabaseUrlConfigured: true,
+      keyMode: info.keyMode,
+      counts,
+      ...(Object.keys(tableErrors).length > 0 ? { tableErrors } : {}),
+      ...(!connected ? { error: coreErrors.join(' | ') } : {})
+    };
+  } catch (err: any) {
+    return {
+      connected: false,
+      supabaseUrlConfigured: true,
+      keyMode: info.keyMode,
+      counts: emptyCounts,
+      error: err?.message || 'Unexpected error querying Supabase.'
+    };
+  }
+}
+
+function normalizeUserJsonbData(record: any, now: string): Record<string, any> {
+  const kycUpper = normalizeKycStatusUpper(record.kycStatus ?? record.kyc_status, Boolean(record.isVerified));
+  const kycLower = kycUpper.toLowerCase() as 'pending' | 'approved' | 'rejected';
+  const createdIso = String(record.created_at || record.createdAt || now);
+  return {
+    ...record,
+    id: String(record.id),
+    phone: record.phone || '',
+    name: typeof record.name === 'string' ? record.name : '',
+    role: String(record.role || 'shipper'),
+    kyc_status: kycLower,
+    kycStatus: kycUpper,
+    created_at: createdIso,
+    createdAt: createdIso
+  };
+}
+
 function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string, any> {
   const now = new Date().toISOString();
   switch (table) {
-    case 'zuggi_users':
+    case 'zuggi_users': {
+      const jsonbData = normalizeUserJsonbData(record, now);
       return {
-        id: String(record.id),
-        name: String(record.name || 'User'),
-        phone: record.phone || null,
-        email: record.email || null,
-        role: String(record.role || 'customer'),
-        is_blocked: Boolean(record.isBlocked),
-        selfie_url: record.selfieUrl || null,
-        dl_url: record.dlUrl || null,
-        pan_url: record.panUrl || null,
-        aadhaar_url: record.aadhaarUrl || null,
-        kyc_status: String(record.kycStatus || (record.isVerified ? 'APPROVED' : 'PENDING')),
-        kyc_rejection_reason: record.kycRejectionReason || null,
-        has_unpaid_commission: Boolean(record.hasUnpaidCommission),
-        pending_commission_amount: Number(record.pendingCommissionAmount || 0),
-        fcm_token: record.fcmToken || record.fcm_token || null,
-        data: record,
+        id: jsonbData.id,
+        name: String(jsonbData.name || 'User'),
+        phone: jsonbData.phone || null,
+        email: jsonbData.email || null,
+        role: jsonbData.role,
+        is_blocked: Boolean(jsonbData.isBlocked ?? jsonbData.is_blocked),
+        selfie_url: jsonbData.selfieUrl || jsonbData.selfie_url || null,
+        dl_url: jsonbData.dlUrl || jsonbData.dl_url || null,
+        pan_url: jsonbData.panUrl || jsonbData.pan_url || null,
+        aadhaar_url: jsonbData.aadhaarUrl || jsonbData.aadhaar_url || null,
+        kyc_status: jsonbData.kyc_status,
+        kyc_rejection_reason: jsonbData.kycRejectionReason || jsonbData.kyc_rejection_reason || null,
+        has_unpaid_commission: Boolean(jsonbData.hasUnpaidCommission ?? jsonbData.has_unpaid_commission),
+        pending_commission_amount: Number(jsonbData.pendingCommissionAmount ?? jsonbData.pending_commission_amount ?? 0),
+        fcm_token: jsonbData.fcmToken || jsonbData.fcm_token || null,
+        data: jsonbData,
+        created_at: jsonbData.created_at,
         updated_at: now
       };
+    }
     case 'zuggi_vehicles': {
       const hasAssignedDriver = Boolean(record.assignedDriverId);
       return {
@@ -865,17 +1154,20 @@ function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string,
 function buildMinimalRowForTable(table: SupabaseSyncTable, record: any): Record<string, any> {
   const now = new Date().toISOString();
   switch (table) {
-    case 'zuggi_users':
+    case 'zuggi_users': {
+      const jsonbData = normalizeUserJsonbData(record, now);
       return {
-        id: String(record.id),
-        name: String(record.name || 'User'),
-        phone: record.phone || null,
-        email: record.email || null,
-        role: String(record.role || 'customer'),
-        is_blocked: Boolean(record.isBlocked),
-        data: record,
+        id: jsonbData.id,
+        name: String(jsonbData.name || 'User'),
+        phone: jsonbData.phone || null,
+        email: jsonbData.email || null,
+        role: jsonbData.role,
+        is_blocked: Boolean(jsonbData.isBlocked ?? jsonbData.is_blocked),
+        data: jsonbData,
+        created_at: jsonbData.created_at,
         updated_at: now
       };
+    }
     case 'zuggi_vehicles':
       return {
         id: String(record.id),
@@ -938,7 +1230,11 @@ export async function upsertSupabaseRecords(
   options?: { isAdmin?: boolean }
 ): Promise<{ ok: boolean; error?: string }> {
   const client = getSupabaseClient();
-  if (!client || records.length === 0) return { ok: false, error: 'Not configured or empty' };
+  if (!client) {
+    console.error(`[Supabase Upsert Error] table=${table} reason=client_not_configured (check SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY)`);
+    return { ok: false, error: 'Supabase client is not configured' };
+  }
+  if (records.length === 0) return { ok: false, error: 'Empty records array' };
   const isAdmin = Boolean(options?.isAdmin);
   try {
     let prepared = records.filter((r) => r && r.id);
@@ -947,17 +1243,28 @@ export async function upsertSupabaseRecords(
     // Preserve server-side passcodeHash AND prevent non-admin self-verification, privilege escalation, or self-clearing commission locks on zuggi_users
     if (table === 'zuggi_users') {
       const ids = prepared.map((r) => String(r.id));
-      const { data: existingRows } = await client
+      const { data: existingRows, error: lookupError } = await client
         .from('zuggi_users')
-        .select('id, data')
+        .select('*')
         .in('id', ids);
+      if (lookupError) {
+        console.warn(`[Supabase Pre-Upsert Lookup Warning] table=zuggi_users code=${lookupError.code || 'unknown'} message=${lookupError.message}`);
+      }
       const existingMap = new Map(
-        (Array.isArray(existingRows) ? existingRows : []).map((row: any) => [String(row.id), row.data || {}])
+        (Array.isArray(existingRows) ? existingRows : [])
+          .map((row: any) => mergeUserRowFromSupabase(row))
+          .filter((u): u is Record<string, any> => Boolean(u && u.id))
+          .map((u) => [String(u.id), u])
       );
 
       prepared = prepared.map((rec) => {
         const prev = existingMap.get(String(rec.id)) || {};
         const next: Record<string, any> = { ...rec };
+
+        // Preserve original created_at / createdAt timestamp if already persisted
+        const preservedCreatedAt = prev.created_at || prev.createdAt || next.created_at || next.createdAt || new Date().toISOString();
+        next.created_at = preservedCreatedAt;
+        next.createdAt = preservedCreatedAt;
 
         // Preserve server-side passcodeHash and adminPasscodeHash if omitted by client sync
         if (!next.passcodeHash && prev.passcodeHash) {
@@ -976,7 +1283,7 @@ export async function upsertSupabaseRecords(
         if (!isAdmin) {
           // Non-admin clients can never self-assign admin role
           if (String(next.role || '').toLowerCase() === 'admin' && String(prev.role || '').toLowerCase() !== 'admin') {
-            next.role = prev.role || 'customer';
+            next.role = prev.role || 'shipper';
           }
           // Preserve server-controlled block flags & commission lock flags
           if (typeof prev.isBlocked === 'boolean') {
@@ -990,9 +1297,22 @@ export async function upsertSupabaseRecords(
           // Strictly enforce backend Admin approval for all partner roles (drivers, owners, fleet partners)
           if (isPartnerRole(next.role)) {
             next.isVerified = prev.isVerified === true;
-            next.kycStatus = prev.kycStatus || (prev.isVerified ? 'APPROVED' : 'PENDING');
+            const prevKycUpper = normalizeKycStatusUpper(prev.kycStatus ?? prev.kyc_status, prev.isVerified === true);
+            next.kycStatus = prevKycUpper;
+            next.kyc_status = prevKycUpper.toLowerCase();
             next.kycRejectionReason = prev.kycRejectionReason;
           }
+        }
+
+        // Normalize kyc_status & kycStatus consistently on every write
+        const finalKycUpper = normalizeKycStatusUpper(next.kycStatus ?? next.kyc_status, next.isVerified === true && !isPartnerRole(next.role) ? undefined : false);
+        const explicitRawKyc = next.kycStatus ?? next.kyc_status;
+        if (explicitRawKyc !== undefined && explicitRawKyc !== null && String(explicitRawKyc).trim() !== '') {
+          next.kycStatus = normalizeKycStatusUpper(explicitRawKyc, Boolean(next.isVerified));
+          next.kyc_status = normalizeKycStatusLower(explicitRawKyc, Boolean(next.isVerified));
+        } else {
+          next.kycStatus = finalKycUpper;
+          next.kyc_status = finalKycUpper.toLowerCase();
         }
 
         return next;
@@ -1048,18 +1368,109 @@ export async function upsertSupabaseRecords(
       });
     }
 
-    const rows = prepared.map((r) => buildRowForTable(table, r));
-    let { error } = await client.from(table).upsert(rows, { onConflict: 'id' });
-    // Graceful fallback if structured upgrade columns haven't been added to the DB yet (keeps data JSONB intact)
-    if (error && (error.code === '42703' || error.code === 'PGRST204')) {
-      const minimalRows = prepared.map((r) => buildMinimalRowForTable(table, r));
-      const retry = await client.from(table).upsert(minimalRows, { onConflict: 'id' });
-      error = retry.error;
+    const isMissingColumnErr = (err: any) => err && (err.code === '42703' || err.code === 'PGRST204');
+    const isUuidSyntaxErr = (err: any) =>
+      Boolean(err && (err.code === '22P02' || /invalid input syntax for type uuid/i.test(String(err.message || ''))));
+
+    const UUID_FK_COLUMNS = new Set([
+      'id',
+      'owner_id',
+      'customer_id',
+      'load_id',
+      'transporter_id',
+      'driver_id',
+      'vehicle_id',
+      'user_id',
+      'assigned_driver_id',
+      'assigned_vehicle_id'
+    ]);
+
+    const coerceRowUuids = (row: Record<string, any>): Record<string, any> => {
+      const next: Record<string, any> = { ...row };
+      for (const col of UUID_FK_COLUMNS) {
+        if (typeof next[col] === 'string' && next[col].trim() && !isValidUuid(next[col])) {
+          next[col] = toDeterministicUuid(next[col]);
+        }
+      }
+      if (next.data && typeof next.data === 'object') {
+        next.data = {
+          ...next.data,
+          ...(next.id && next.data.id !== next.id ? { legacyId: next.data.id, id: next.id } : {})
+        };
+      }
+      return next;
+    };
+
+    const executeUpsertWithFallbacks = async (recordsToWrite: any[]) => {
+      const rows = recordsToWrite.map((r) => buildRowForTable(table, r));
+      let res = await client.from(table).upsert(rows, { onConflict: 'id' });
+
+      // If live table uses UUID primary/foreign keys and a legacy string ID was supplied, coerce to deterministic valid UUIDs and retry
+      if (isUuidSyntaxErr(res.error)) {
+        console.warn(`[Supabase Upsert UUID Coercion] table=${table} code=${res.error?.code} message=${res.error?.message}`);
+        const coercedRows = rows.map(coerceRowUuids);
+        res = await client.from(table).upsert(coercedRows, { onConflict: 'id' });
+      }
+
+      // Graceful fallback 1: minimal structured columns + data JSONB
+      if (isMissingColumnErr(res.error)) {
+        console.warn(`[Supabase Upsert Fallback 1] table=${table} code=${res.error?.code} message=${res.error?.message}`);
+        let minimalRows = recordsToWrite.map((r) => buildMinimalRowForTable(table, r));
+        res = await client.from(table).upsert(minimalRows, { onConflict: 'id' });
+        if (isUuidSyntaxErr(res.error)) {
+          minimalRows = minimalRows.map(coerceRowUuids);
+          res = await client.from(table).upsert(minimalRows, { onConflict: 'id' });
+        }
+      }
+
+      // Graceful fallback 2: bare id + data JSONB + updated_at
+      if (isMissingColumnErr(res.error)) {
+        console.warn(`[Supabase Upsert Fallback 2] table=${table} code=${res.error?.code} message=${res.error?.message}`);
+        const nowIso = new Date().toISOString();
+        let bareRows = recordsToWrite.map((r) => ({
+          id: String(r.id),
+          data: table === 'zuggi_users' ? normalizeUserJsonbData(r, nowIso) : r,
+          updated_at: nowIso
+        }));
+        res = await client.from(table).upsert(bareRows, { onConflict: 'id' });
+        if (isUuidSyntaxErr(res.error)) {
+          bareRows = bareRows.map(coerceRowUuids) as any;
+          res = await client.from(table).upsert(bareRows, { onConflict: 'id' });
+        }
+      }
+
+      // Graceful fallback 3: bare id + data JSONB only
+      if (isMissingColumnErr(res.error)) {
+        console.warn(`[Supabase Upsert Fallback 3] table=${table} code=${res.error?.code} message=${res.error?.message}`);
+        const nowIso = new Date().toISOString();
+        let ultraBareRows = recordsToWrite.map((r) => ({
+          id: String(r.id),
+          data: table === 'zuggi_users' ? normalizeUserJsonbData(r, nowIso) : r
+        }));
+        res = await client.from(table).upsert(ultraBareRows, { onConflict: 'id' });
+        if (isUuidSyntaxErr(res.error)) {
+          ultraBareRows = ultraBareRows.map(coerceRowUuids) as any;
+          res = await client.from(table).upsert(ultraBareRows, { onConflict: 'id' });
+        }
+      }
+
+      return res.error;
+    };
+
+    const error = await executeUpsertWithFallbacks(prepared);
+
+    if (error) {
+      const detailedError = `${error.code ? `[${error.code}] ` : ''}${error.message}${error.hint ? ` (${error.hint})` : ''}`;
+      console.error(`[Supabase Upsert Error] table=${table} count=${prepared.length} ids=${prepared.map((r) => r.id).join(',')} error=${detailedError}`, {
+        details: error.details || null,
+        hint: error.hint || null
+      });
+      return { ok: false, error: detailedError };
     }
-    if (error) return { ok: false, error: error.message };
     invalidateBootstrapTableCache(table);
     return { ok: true };
   } catch (err: any) {
+    console.error(`[Supabase Upsert Exception] table=${table} message=${err?.message || 'Supabase upsert failed'}`);
     return { ok: false, error: err?.message || 'Supabase upsert failed' };
   }
 }
@@ -1070,11 +1481,11 @@ export async function findSupabaseUserById(userId: string): Promise<any | null> 
   try {
     const { data, error } = await client
       .from('zuggi_users')
-      .select('data')
+      .select('*')
       .eq('id', userId)
       .limit(1);
     if (error || !Array.isArray(data) || data.length === 0) return null;
-    return data[0]?.data || null;
+    return mergeUserRowFromSupabase(data[0]);
   } catch {
     return null;
   }
@@ -1100,18 +1511,63 @@ export async function findSupabaseUserByPhone(cleanTenDigits: string): Promise<a
   const client = getSupabaseClient();
   if (!client || !cleanTenDigits || !/^\d{10}$/.test(cleanTenDigits)) return null;
   try {
-    const { data, error } = await client
-      .from('zuggi_users')
-      .select('data')
-      .ilike('phone', `%${cleanTenDigits}%`)
-      .order('updated_at', { ascending: false })
-      .limit(5);
+    const spacedPattern = `%${cleanTenDigits.slice(0, 5)}%${cleanTenDigits.slice(5)}%`;
+    const deterministicId = `usr_${cleanTenDigits}`;
+    const candidates: Array<Record<string, any>> = [];
 
-    if (error || !Array.isArray(data) || data.length === 0) return null;
-    // Prefer the record that already has a passcodeHash configured
-    const withPasscode = data.find((r: any) => r?.data?.passcodeHash);
-    return (withPasscode || data[0])?.data || null;
-  } catch {
+    // 1. Primary lookup: match top-level phone (continuous or spaced) OR deterministic ID
+    const { data: phoneRows, error: phoneErr } = await client
+      .from('zuggi_users')
+      .select('*')
+      .or(`id.eq.${deterministicId},phone.ilike.%${cleanTenDigits}%,phone.ilike.${spacedPattern}`)
+      .limit(10);
+
+    if (!phoneErr && Array.isArray(phoneRows)) {
+      for (const row of phoneRows) {
+        const merged = mergeUserRowFromSupabase(row);
+        if (merged && (merged.id === deterministicId || extractTenDigits(merged.phone) === cleanTenDigits)) {
+          candidates.push(merged);
+        }
+      }
+    } else if (phoneErr) {
+      // Fallback if top-level `phone` column does not exist yet on live schema
+      const { data: idRows } = await client
+        .from('zuggi_users')
+        .select('*')
+        .eq('id', deterministicId)
+        .limit(1);
+      if (Array.isArray(idRows)) {
+        for (const row of idRows) {
+          const merged = mergeUserRowFromSupabase(row);
+          if (merged) candidates.push(merged);
+        }
+      }
+    }
+
+    // 2. Fallback scan if phone was stored only inside `data` JSONB with unusual formatting
+    if (candidates.length === 0) {
+      const { data: recentRows } = await client
+        .from('zuggi_users')
+        .select('*')
+        .limit(500);
+      if (Array.isArray(recentRows)) {
+        for (const row of recentRows) {
+          const merged = mergeUserRowFromSupabase(row);
+          if (merged && extractTenDigits(merged.phone) === cleanTenDigits) {
+            candidates.push(merged);
+          }
+        }
+      }
+    }
+
+    if (candidates.length === 0) return null;
+    // Prefer the record that already has a passcodeHash, then non-empty name, then newest
+    const withPasscode = candidates.find((u) => Boolean(u.passcodeHash));
+    if (withPasscode) return withPasscode;
+    const withName = candidates.find((u) => typeof u.name === 'string' && u.name.trim().length > 0);
+    return withName || candidates[0];
+  } catch (err: any) {
+    console.error(`[Supabase User Lookup Error] phone_suffix=${cleanTenDigits.slice(-4)} message=${err?.message || 'lookup_failed'}`);
     return null;
   }
 }
@@ -1169,12 +1625,18 @@ export async function listSupabaseTableData(table: SupabaseSyncTable, limit = 50
   const client = getSupabaseClient();
   if (!client) return [];
   try {
+    const selectColumns = table === 'zuggi_users' ? '*' : 'data, updated_at';
     const { data, error } = await client
       .from(table)
-      .select('data, updated_at')
+      .select(selectColumns)
       .order('updated_at', { ascending: false })
       .limit(limit);
     if (error || !Array.isArray(data)) return [];
+    if (table === 'zuggi_users') {
+      return data
+        .map((row: any) => mergeUserRowFromSupabase(row))
+        .filter((item: any) => item && typeof item === 'object' && item.id);
+    }
     return data
       .map((row: any) => row?.data)
       .filter((item: any) => item && typeof item === 'object' && item.id);
@@ -1194,32 +1656,64 @@ export async function persistTripToSupabase(trip: {
   geofence_overridden?: boolean;
   geofence_override_reason?: string;
   [key: string]: any;
-}): Promise<void> {
+}): Promise<{ ok: boolean; id?: string; error?: string }> {
   const client = getSupabaseClient();
-  if (!client) return;
+  if (!client) {
+    const errMsg = 'Supabase client is not configured (check SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY/SUPABASE_ANON_KEY).';
+    console.error('[Supabase Trip Persist Error]', errMsg);
+    return { ok: false, error: errMsg };
+  }
   try {
+    const nowIso = new Date().toISOString();
+    const tripId = String(trip.id || generateEntityUuid());
+    const tripData = { ...trip, id: tripId, updated_at: nowIso };
     const payload: Record<string, any> = {
-      id: trip.id,
-      load_id: trip.load_id,
-      assigned_vehicle_id: trip.assigned_vehicle_id,
-      assigned_driver_id: trip.assigned_driver_id,
-      status: trip.status,
-      tracking_token: trip.tracking_token,
+      id: tripId,
+      load_id: trip.load_id || '',
+      assigned_vehicle_id: trip.assigned_vehicle_id || '',
+      assigned_driver_id: trip.assigned_driver_id || '',
+      status: trip.status || 'ASSIGNED',
+      tracking_token: trip.tracking_token || '',
       latest_lat: trip.latest_ping?.lat ?? null,
       latest_lng: trip.latest_ping?.lng ?? null,
       geofence_overridden: Boolean(trip.geofence_overridden),
       geofence_override_reason: trip.geofence_override_reason || null,
-      data: trip,
-      updated_at: new Date().toISOString()
+      data: tripData,
+      updated_at: nowIso
     };
-    const { error } = await client.from('zuggi_trips').upsert(payload, { onConflict: 'id' });
-    if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+    const isMissingCol = (e: any) => e && (e.code === '42703' || e.code === 'PGRST204');
+    const isUuidErr = (e: any) => e && (e.code === '22P02' || /invalid input syntax for type uuid/i.test(String(e.message || '')));
+
+    let { error } = await client.from('zuggi_trips').upsert(payload, { onConflict: 'id' });
+    if (isUuidErr(error)) {
+      payload.id = toDeterministicUuid(payload.id);
+      if (payload.load_id) payload.load_id = toDeterministicUuid(payload.load_id);
+      if (payload.assigned_vehicle_id) payload.assigned_vehicle_id = toDeterministicUuid(payload.assigned_vehicle_id);
+      if (payload.assigned_driver_id) payload.assigned_driver_id = toDeterministicUuid(payload.assigned_driver_id);
+      payload.data = { ...tripData, legacyId: tripId, id: payload.id };
+      const retryUuid = await client.from('zuggi_trips').upsert(payload, { onConflict: 'id' });
+      error = retryUuid.error;
+    }
+    if (isMissingCol(error)) {
       delete payload.geofence_overridden;
       delete payload.geofence_override_reason;
-      await client.from('zuggi_trips').upsert(payload, { onConflict: 'id' });
+      const retry1 = await client.from('zuggi_trips').upsert(payload, { onConflict: 'id' });
+      error = retry1.error;
     }
-  } catch {
-    // Non-blocking if schema not yet initialized
+    if (isMissingCol(error)) {
+      const retry2 = await client.from('zuggi_trips').upsert({ id: payload.id, data: payload.data }, { onConflict: 'id' });
+      error = retry2.error;
+    }
+    if (error) {
+      const msg = `${error.code ? `[${error.code}] ` : ''}${error.message}`;
+      console.error(`[Supabase Trip Persist Error] tripId=${tripId} error=${msg}`);
+      return { ok: false, id: payload.id, error: msg };
+    }
+    return { ok: true, id: payload.id };
+  } catch (err: any) {
+    const msg = err?.message || 'Trip persist failed';
+    console.error(`[Supabase Trip Persist Exception] tripId=${trip?.id} error=${msg}`);
+    return { ok: false, error: msg };
   }
 }
 
@@ -1366,7 +1860,8 @@ async function fetchBootstrapTableRows(
 
   const runFetch = (async () => {
     const executeQuery = async () => {
-      const q = client.from(table).select('data');
+      const selectColumns = table === 'zuggi_users' ? '*' : 'data';
+      const q = client.from(table).select(selectColumns);
       return orderByUpdatedAt
         ? q.order('updated_at', { ascending: false }).limit(500)
         : q.limit(500);
@@ -1392,7 +1887,7 @@ async function fetchBootstrapTableRows(
       }
 
       const cleaned = (res.data || [])
-        .map((r: any) => r?.data)
+        .map((r: any) => (table === 'zuggi_users' ? mergeUserRowFromSupabase(r) : r?.data))
         .filter((r: any) => r && !isLegacyBotRecord(r));
       bootstrapTableCache.set(table, { rows: cleaned, fetchedAt: Date.now() });
       return { rows: cleaned, schemaMissing: false, transientError: false };
@@ -1542,8 +2037,11 @@ supabaseRouter.post('/sync', async (req, res) => {
 
   const isAdmin = verifyAdminTokenFromReq(req);
   const callerSession = !isAdmin ? verifyUserTokenFromReq(req) : null;
+  const requestedTable = String(req.body?.table || '') as SupabaseSyncTable;
+  const isPublicSignupOrLoad =
+    requestedTable === 'zuggi_users' || requestedTable === 'zuggi_loads';
 
-  if (!isAdmin && !callerSession) {
+  if (!isAdmin && !callerSession && !isPublicSignupOrLoad) {
     return res.status(401).json({
       success: false,
       message: 'Authentication required to sync records.'
@@ -1706,10 +2204,16 @@ supabaseRouter.post('/sync', async (req, res) => {
 
   const result = await upsertSupabaseRecords(table, list, { isAdmin });
   if (!result.ok) {
-    console.warn(`[Supabase Sync Notice] Deferred sync for ${table}.`);
-    return res.status(202).json({ success: false, deferred: true, message: 'Sync deferred; data saved locally.' });
+    const statusCode = isSupabaseConfigured() ? 500 : 503;
+    console.error(`[Supabase Sync Error] table=${table} status=${statusCode} error=${result.error || 'unknown_error'}`);
+    return res.status(statusCode).json({
+      success: false,
+      ok: false,
+      error: result.error || 'Failed to save record to Supabase.',
+      message: `Supabase save failed (${table}): ${result.error || 'Unknown database error'}`
+    });
   }
-  return res.json({ success: true, syncedCount: list.length });
+  return res.json({ success: true, ok: true, syncedCount: list.length });
 });
 
 // ============================================================================

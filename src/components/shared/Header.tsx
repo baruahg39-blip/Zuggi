@@ -26,6 +26,7 @@ import { navigateSpa } from '../../utils/seo';
 import { SEO_LOCATIONS } from '../../data/seoLocations';
 import { SEO_GUIDES } from '../../data/seoGuides';
 import { formatIstDateTime } from '../../utils/dateTime';
+import { isSuperAdminUser } from '../../utils/adminRbac';
 
 interface HeaderProps {
   currentUser: User | null;
@@ -399,9 +400,15 @@ export const Header: React.FC<HeaderProps> = ({
                   </span>
                 )}
                 {currentUser.role === 'admin' && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-purple-950/80 text-purple-300 border border-purple-800/80 text-[11px] font-bold">
-                    <ShieldAlert className="w-3.5 h-3.5 text-[#E83E83]" />
-                    <span>Super Admin</span>
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-purple-950/80 text-purple-100 border border-purple-800/80 text-[11px] font-semibold max-w-[320px] truncate">
+                    <ShieldAlert className="w-3.5 h-3.5 text-[#E83E83] shrink-0" />
+                    <span className="truncate">
+                      Logged in as: {currentUser.name || 'Admin'} (
+                      {isSuperAdminUser(currentUser)
+                        ? 'Super Admin'
+                        : currentUser.designation || 'Admin Staff'}
+                      )
+                    </span>
                   </span>
                 )}
               </div>
@@ -431,8 +438,8 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             )}
 
-            {/* Admin Portal Preview Switcher (Web Portal Admin Only) */}
-            {portalMode === 'web' && currentUser?.role === 'admin' && (
+            {/* Admin Portal Preview Switcher (Super Admin Only) */}
+            {portalMode === 'web' && isSuperAdminUser(currentUser) && (
               <button
                 onClick={() => {
                   const switched = authService.switchRole('customer');

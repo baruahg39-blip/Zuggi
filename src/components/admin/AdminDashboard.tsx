@@ -30,6 +30,7 @@ import {
   ZuggiCreatorEarning
 } from '../../types';
 import { logisticsStore } from '../../services/store';
+import { authService } from '../../services/authService';
 import {
   zuggiOpsClient,
   type AdminCommissionRow,
@@ -327,6 +328,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [creators, setCreators] = useState<ZuggiCreator[]>([]);
   const [creatorEarnings, setCreatorEarnings] = useState<ZuggiCreatorEarning[]>([]);
   const [appSettings, setAppSettings] = useState<ZuggiAppSettings | null>(null);
+  const [staffDirectory, setStaffDirectory] = useState<User[]>([]);
 
   // Module 1 (Zuggi Dashboard) filters & controls
   const [loadSearch, setLoadSearch] = useState('');
@@ -368,7 +370,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const fetchOpsData = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [tripsRes, commRes, creatorsRes, settingsRes] = await Promise.all([
+      const [tripsRes, commRes, creatorsRes, settingsRes, staffRes] = await Promise.all([
         zuggiOpsClient.getAdminLiveTrips().catch(() => ({ success: false, trips: [] })),
         zuggiOpsClient.getAdminPendingCommissions().catch(() => ({ success: false, settlements: [] })),
         zuggiOpsClient.getAdminCreators().catch(() => ({
@@ -377,7 +379,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           earnings: [],
           settings: null as any
         })),
-        zuggiOpsClient.getAppSettings().catch(() => null)
+        zuggiOpsClient.getAppSettings().catch(() => null),
+        zuggiOpsClient.getAdminStaff().catch(() => ({
+          success: false,
+          staff: [] as User[],
+          message: undefined as string | undefined
+        }))
       ]);
 
       if (tripsRes.success) setLiveTrips(tripsRes.trips || []);
@@ -385,6 +392,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       if (creatorsRes.success) {
         setCreators(creatorsRes.creators || []);
         setCreatorEarnings(creatorsRes.earnings || []);
+      }
+      if (staffRes.success) {
+        setStaffDirectory(staffRes.staff || []);
+      } else if (
+        staffRes.message &&
+        (staffRes.message.toLowerCase().includes('suspended') ||
+          staffRes.message.toLowerCase().includes('revoked'))
+      ) {
+        showToast(staffRes.message, 'error');
+        void authService.logout();
       }
       const effectiveSettings = creatorsRes.settings || settingsRes;
       if (effectiveSettings) {
@@ -409,11 +426,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     syncFromStore();
   }, [fetchOpsData, syncFromStore]);
 
-  // Re-hydrate current staff permissions from live zuggi_users table
+  // Re-hydrate current staff permissions from authoritative server staff directory (then store)
   const liveCurrentUser = useMemo(() => {
+    const fromStaffApi = staffDirectory.find((u) => u.id === currentUser.id);
+    if (fromStaffApi) return { ...currentUser, ...fromStaffApi };
     const found = users.find((u) => u.id === currentUser.id);
-    return found || currentUser;
-  }, [users, currentUser]);
+    if (found) {
+      return {
+        ...found,
+        designation: found.designation || currentUser.designation,
+        permissions: found.permissions || currentUser.permissions
+      };
+    }
+    return currentUser;
+  }, [staffDirectory, users, currentUser]);
 
   const effectivePermissions = useMemo(
     () => resolveEffectivePermissions(liveCurrentUser),
@@ -898,9 +924,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <Menu className="w-4 h-4" />
             </button>
             <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">
-                {activeNavMeta.label}
-              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">
+                  {activeNavMeta.label}
+                </h1>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[11px] font-medium text-slate-700 whitespace-nowrap">
+                  Logged in as: {liveCurrentUser.name || 'Zuggi Admin'} ({staffDesignation})
+                </span>
+              </div>
               <p className="text-xs text-slate-500 truncate">{activeNavMeta.subtitle}</p>
             </div>
           </div>
@@ -1702,6 +1733,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               partners={partners}
               customers={customers}
               vehicles={vehicles}
+              canEdit={canEdit('reports')}
             />
           )}
 
@@ -1711,6 +1743,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeModule === 'staff_roles' && canView('staff_roles') && (
             <AdminStaffRolesModule
               users={users}
+              staffDirectory={staffDirectory}
               currentUser={liveCurrentUser}
               canEdit={canEdit('staff_roles')}
               onRefresh={handleRefreshAll}

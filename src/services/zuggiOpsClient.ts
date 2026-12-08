@@ -1,5 +1,5 @@
 import { logisticsStore } from './store';
-import type { ZuggiAppSettings, ZuggiCreator, ZuggiCreatorEarning } from '../types';
+import type { AdminPermissionsMap, User, ZuggiAppSettings, ZuggiCreator, ZuggiCreatorEarning } from '../types';
 
 const CREATOR_TOKEN_KEY = 'zuggi_creator_token';
 
@@ -262,6 +262,75 @@ export const zuggiOpsClient = {
       body: JSON.stringify({ updates })
     });
     return res.json();
+  },
+
+  // --- Admin Staff & Roles RBAC Management ---
+  async getAdminStaff(): Promise<{
+    success: boolean;
+    staff: User[];
+    diotpEnabled?: boolean;
+    message?: string;
+  }> {
+    const res = await fetch('/api/ops/admin/staff', {
+      credentials: 'include',
+      cache: 'no-store',
+      headers: logisticsStore.buildAuthHeaders(false)
+    });
+    const data = await res.json().catch(() => ({ success: false, staff: [] }));
+    return {
+      success: Boolean(res.ok && data?.success),
+      staff: Array.isArray(data?.staff) ? data.staff : [],
+      diotpEnabled: Boolean(data?.diotpEnabled),
+      message: data?.message
+    };
+  },
+
+  async createAdminStaff(payload: {
+    name: string;
+    phone: string;
+    email?: string;
+    designation: string;
+    pin: string;
+    permissions: AdminPermissionsMap;
+  }): Promise<{ success: boolean; staff?: User; message?: string }> {
+    const res = await fetch('/api/ops/admin/staff', {
+      method: 'POST',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify(payload)
+    });
+    return res.json().catch(() => ({ success: false, message: 'Request failed.' }));
+  },
+
+  async updateAdminStaff(
+    id: string,
+    payload: {
+      name?: string;
+      phone?: string;
+      email?: string;
+      designation?: string;
+      pin?: string;
+      permissions?: AdminPermissionsMap;
+      isBlocked?: boolean;
+      blockedReason?: string;
+    }
+  ): Promise<{ success: boolean; staff?: User; message?: string }> {
+    const res = await fetch(`/api/ops/admin/staff/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify(payload)
+    });
+    return res.json().catch(() => ({ success: false, message: 'Request failed.' }));
+  },
+
+  async revokeAdminStaff(id: string): Promise<{ success: boolean; revokedId?: string; message?: string }> {
+    const res = await fetch(`/api/ops/admin/staff/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(false)
+    });
+    return res.json().catch(() => ({ success: false, message: 'Request failed.' }));
   },
 
   async getAdminCreators(): Promise<{

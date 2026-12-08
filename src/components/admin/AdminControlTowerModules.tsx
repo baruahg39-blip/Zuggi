@@ -1,10 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  Ban,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   IndianRupee,
+  KeyRound,
   Loader2,
   Plus,
   Save,
@@ -13,9 +20,12 @@ import {
   ShieldCheck,
   ToggleLeft,
   ToggleRight,
+  Trash2,
+  UserCheck,
   UserPlus,
   X
 } from 'lucide-react';
+import { SUPER_ADMIN_EMAIL } from '../../services/firebase';
 import {
   AdminModuleKey,
   AdminPermissionsMap,
@@ -1203,6 +1213,7 @@ interface AdminReportsModuleProps {
   partners: User[];
   customers: User[];
   vehicles: CommercialVehicle[];
+  canEdit?: boolean;
 }
 
 export const AdminReportsModule: React.FC<AdminReportsModuleProps> = ({
@@ -1210,7 +1221,8 @@ export const AdminReportsModule: React.FC<AdminReportsModuleProps> = ({
   bookings,
   partners,
   customers,
-  vehicles
+  vehicles,
+  canEdit = true
 }) => {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -1518,11 +1530,13 @@ export const AdminReportsModule: React.FC<AdminReportsModuleProps> = ({
             <div>
               <button
                 type="button"
+                disabled={!canEdit}
                 onClick={card.onDownload}
-                className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-black text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+                title={canEdit ? 'Export CSV file' : 'Your role has View-only access to Reports'}
+                className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-black disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Download CSV</span>
+                <span>{canEdit ? 'Download CSV' : 'Export Restricted (View Only)'}</span>
               </button>
             </div>
           </div>
@@ -1538,21 +1552,75 @@ export const AdminReportsModule: React.FC<AdminReportsModuleProps> = ({
 
 interface AdminStaffRolesModuleProps {
   users: User[];
+  staffDirectory?: User[];
   currentUser: User;
   canEdit: boolean;
   onRefresh: () => Promise<void> | void;
 }
 
+function isPrimarySuperAdminOwner(u: User): boolean {
+  const email = String(u.email || '').trim().toLowerCase();
+  const phone10 = normalizeIndianPhone10(u.phone);
+  return (
+    u.id === 'owner_baruahg39' ||
+    u.id.toLowerCase().includes('owner') ||
+    (Boolean(email) && email === SUPER_ADMIN_EMAIL.toLowerCase()) ||
+    phone10 === '9678944132'
+  );
+}
+
+function buildStaffLoginInviteText(params: {
+  name: string;
+  phone10: string;
+  designation: string;
+  pin?: string;
+}): string {
+  const lines = [
+    `*ZUGGI ADMIN STAFF LOGIN INVITE*`,
+    ``,
+    `Hello ${params.name || 'Team Member'},`,
+    `Your Zuggi Admin Control Tower access is ready.`,
+    ``,
+    `*Admin Login URL:* https://zuggi.in/admin`,
+    `*Role / Designation:* ${params.designation || 'Operations Staff'}`,
+    `*Registered Mobile:* +91 ${params.phone10}`,
+    params.pin
+      ? `*Staff Login PIN:* ${params.pin}`
+      : `*Login Method:* Use your assigned Staff PIN (or SMS OTP)`,
+    ``,
+    `Open https://zuggi.in/admin -> select "Staff Member Login" and enter your mobile number + PIN.`
+  ];
+  return lines.join('\n');
+}
+
 export const AdminStaffRolesModule: React.FC<AdminStaffRolesModuleProps> = ({
   users,
+  staffDirectory = [],
   currentUser,
   canEdit,
   onRefresh
 }) => {
-  const adminStaff = useMemo(
-    () => users.filter((u) => u.role === 'admin'),
-    [users]
-  );
+  // Merge server staffDirectory (authoritative designation/permissions/isBlocked/hasPasscode) with store admin users
+  const adminStaff = useMemo(() => {
+    const map = new Map<string, User>();
+    for (const u of users) {
+      if (u.role === 'admin') {
+        map.set(u.id, u);
+      }
+    }
+    for (const s of staffDirectory) {
+      if (s.role === 'admin') {
+        const prev = map.get(s.id);
+        map.set(s.id, { ...(prev || {}), ...s });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      const aOwner = isPrimarySuperAdminOwner(a) ? 0 : 1;
+      const bOwner = isPrimarySuperAdminOwner(b) ? 0 : 1;
+      if (aOwner !== bOwner) return aOwner - bOwner;
+      return (a.name || '').localeCompare(b.name || '');
+    });
+  }, [users, staffDirectory]);
 
   const [selectedStaffId, setSelectedStaffId] = useState<string | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -1562,18 +1630,41 @@ export const AdminStaffRolesModule: React.FC<AdminStaffRolesModuleProps> = ({
   const [staffPhone, setStaffPhone] = useState('');
   const [staffEmail, setStaffEmail] = useState('');
   const [designation, setDesignation] = useState<string>('Operations & Dispatch');
+  const [staffPin, setStaffPin] = useState('');
+  const [showPin, setShowPin] = useState(false);
   const [permissions, setPermissions] = useState<AdminPermissionsMap>({
     ...ADMIN_ROLE_PRESETS['Operations & Dispatch'].permissions
   });
   const [saving, setSaving] = useState(false);
 
+  // Row-level busy state & confirmation modal for permanent Remove Admin Access
+  const [togglingStaffId, setTogglingStaffId] = useState<string | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<User | null>(null);
+  const [revoking, setRevoking] = useState(false);
+
+  // Last created / PIN-reset staff invite banner for 1-click Copy & WhatsApp share
+  const [lastInvite, setLastInvite] = useState<{
+    name: string;
+    phone10: string;
+    designation: string;
+    pin?: string;
+  } | null>(null);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+
+  const selectedStaffUser = useMemo(
+    () => (selectedStaffId ? adminStaff.find((u) => u.id === selectedStaffId) || null : null),
+    [selectedStaffId, adminStaff]
+  );
+
   const openEditorForStaff = (u: User) => {
     setShowCreateForm(false);
     setSelectedStaffId(u.id);
     setStaffName(u.name || '');
-    setStaffPhone(u.phone || '');
+    setStaffPhone(normalizeIndianPhone10(u.phone) || u.phone || '');
     setStaffEmail(u.email || '');
     setDesignation(u.designation || (isSuperAdminUser(u) ? 'Super Admin' : 'Operations & Dispatch'));
+    setStaffPin('');
+    setShowPin(false);
     setPermissions(resolveEffectivePermissions(u));
   };
 
@@ -1584,7 +1675,15 @@ export const AdminStaffRolesModule: React.FC<AdminStaffRolesModuleProps> = ({
     setStaffPhone('');
     setStaffEmail('');
     setDesignation('Operations & Dispatch');
+    setStaffPin('');
+    setShowPin(true);
     setPermissions({ ...ADMIN_ROLE_PRESETS['Operations & Dispatch'].permissions });
+  };
+
+  const generateRandomPin = () => {
+    const pin = String(Math.floor(100000 + Math.random() * 900000));
+    setStaffPin(pin);
+    setShowPin(true);
   };
 
   const applyPreset = (presetName: AdminRolePresetName) => {
@@ -1615,60 +1714,103 @@ export const AdminStaffRolesModule: React.FC<AdminStaffRolesModuleProps> = ({
     });
   };
 
+  const handleCopyStaffInvite = async (payload: {
+    name: string;
+    phone10: string;
+    designation: string;
+    pin?: string;
+  }) => {
+    if (!payload.phone10 || payload.phone10.length !== 10) {
+      showToast('Enter a valid 10-digit mobile number before copying the invite.', 'error');
+      return;
+    }
+    const text = buildStaffLoginInviteText(payload);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedInvite(true);
+      showToast('Staff login invite copied to clipboard. Paste directly in WhatsApp!', 'success');
+      window.setTimeout(() => setCopiedInvite(false), 2500);
+    } catch {
+      showToast('Could not access clipboard automatically. Please copy details manually.', 'error');
+    }
+  };
+
   const handleSaveStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEdit || saving) return;
     const phone10 = normalizeIndianPhone10(staffPhone);
-    if (!staffName.trim() || (!phone10 && !staffEmail.trim())) {
-      showToast('Enter Staff Name and a valid 10-digit Phone or Email.', 'error');
+    const cleanPin = staffPin.replace(/\D/g, '');
+
+    if (!staffName.trim() || phone10.length !== 10) {
+      showToast('Enter Staff Full Name and a valid 10-digit mobile number.', 'error');
+      return;
+    }
+    if (!designation.trim()) {
+      showToast('Enter or select a Designation for this staff member.', 'error');
+      return;
+    }
+    if (showCreateForm && !/^\d{4,6}$/.test(cleanPin)) {
+      showToast('A 4 to 6-digit numeric Login PIN is required for new staff members.', 'error');
+      return;
+    }
+    if (!showCreateForm && cleanPin.length > 0 && !/^\d{4,6}$/.test(cleanPin)) {
+      showToast('Reset PIN must be 4 to 6 numeric digits (or leave blank to keep existing PIN).', 'error');
       return;
     }
 
     setSaving(true);
     try {
-      const nowIso = new Date().toISOString();
-      if (selectedStaffId) {
-        const existing = adminStaff.find((u) => u.id === selectedStaffId);
-        const updates: Record<string, any> = {
+      if (selectedStaffId && !showCreateForm) {
+        const res = await zuggiOpsClient.updateAdminStaff(selectedStaffId, {
           name: staffName.trim(),
-          phone: phone10 ? `+91 ${phone10}` : staffPhone.trim(),
-          email: staffEmail.trim() || existing?.email || `${phone10}@zuggi.in`,
-          role: 'admin',
-          designation: designation.trim() || 'Operations & Dispatch',
+          phone: phone10,
+          email: staffEmail.trim() || undefined,
+          designation: designation.trim(),
+          pin: cleanPin || undefined,
           permissions
-        };
-        const res = await zuggiOpsClient.patchAdminEntity('zuggi_users', selectedStaffId, updates);
-        if (!res.success && existing) {
-          await logisticsStore.saveUserAndSync({ ...existing, ...updates }, { silent: true });
-        }
-        showToast(`Updated role & permissions for ${staffName.trim()}.`, 'success');
-      } else {
-        const newId = `staff_${phone10 || Date.now().toString().slice(-6)}`;
-        const newStaff: User = {
-          id: newId,
-          name: staffName.trim(),
-          phone: phone10 ? `+91 ${phone10}` : staffPhone.trim(),
-          email: staffEmail.trim() || `${phone10}@zuggi.in`,
-          role: 'admin',
-          designation: designation.trim() || 'Operations & Dispatch',
-          permissions,
-          city: 'Guwahati',
-          state: 'Assam',
-          isVerified: true,
-          kycStatus: 'APPROVED',
-          kyc_status: 'approved',
-          createdAt: nowIso,
-          created_at: nowIso
-        };
-        const sync = await logisticsStore.saveUserAndSync(newStaff, { silent: true });
-        if (!sync.ok) {
-          showToast(sync.message || 'Failed to save new staff account to zuggi_users.', 'error');
-          setSaving(false);
+        });
+        if (!res.success) {
+          showToast(res.message || 'Failed to update staff account.', 'error');
           return;
         }
-        setSelectedStaffId(newId);
+        if (cleanPin) {
+          setLastInvite({
+            name: staffName.trim(),
+            phone10,
+            designation: designation.trim(),
+            pin: cleanPin
+          });
+          setStaffPin('');
+        }
+        showToast(
+          cleanPin
+            ? `Updated permissions & reset PIN for ${staffName.trim()}.`
+            : `Updated permissions for ${staffName.trim()}.`,
+          'success'
+        );
+      } else {
+        const res = await zuggiOpsClient.createAdminStaff({
+          name: staffName.trim(),
+          phone: phone10,
+          email: staffEmail.trim() || undefined,
+          designation: designation.trim(),
+          pin: cleanPin,
+          permissions
+        });
+        if (!res.success || !res.staff) {
+          showToast(res.message || 'Failed to create new staff account.', 'error');
+          return;
+        }
+        setLastInvite({
+          name: staffName.trim(),
+          phone10,
+          designation: designation.trim(),
+          pin: cleanPin
+        });
+        setSelectedStaffId(res.staff.id);
         setShowCreateForm(false);
-        showToast(`Created staff account for ${newStaff.name} (${newStaff.designation}).`, 'success');
+        setStaffPin('');
+        showToast(`Created staff account for ${staffName.trim()} (${designation.trim()}).`, 'success');
       }
       await logisticsStore.forceLiveRefresh();
       await onRefresh();
@@ -1677,213 +1819,511 @@ export const AdminStaffRolesModule: React.FC<AdminStaffRolesModuleProps> = ({
     }
   };
 
+  const handleToggleSuspend = async (staff: User) => {
+    if (!canEdit || isPrimarySuperAdminOwner(staff)) return;
+    setTogglingStaffId(staff.id);
+    try {
+      const nextBlocked = !Boolean(staff.isBlocked);
+      const res = await zuggiOpsClient.updateAdminStaff(staff.id, {
+        isBlocked: nextBlocked,
+        blockedReason: nextBlocked ? 'Suspended by Super Admin via Staff & Roles' : ''
+      });
+      if (!res.success) {
+        showToast(res.message || 'Failed to update staff status.', 'error');
+        return;
+      }
+      showToast(
+        nextBlocked
+          ? `${staff.name || staff.phone} suspended — active admin sessions revoked.`
+          : `${staff.name || staff.phone} reactivated.`,
+        'success'
+      );
+      await logisticsStore.forceLiveRefresh();
+      await onRefresh();
+    } finally {
+      setTogglingStaffId(null);
+    }
+  };
+
+  const handleConfirmRevokeAdmin = async () => {
+    if (!revokeTarget || revoking) return;
+    setRevoking(true);
+    try {
+      const res = await zuggiOpsClient.revokeAdminStaff(revokeTarget.id);
+      if (!res.success) {
+        showToast(res.message || 'Could not revoke admin access.', 'error');
+        return;
+      }
+      if (selectedStaffId === revokeTarget.id) {
+        setSelectedStaffId(null);
+      }
+      showToast(
+        `Removed admin access for ${revokeTarget.name || revokeTarget.phone}. Account demoted to shipper.`,
+        'success'
+      );
+      setRevokeTarget(null);
+      await logisticsStore.forceLiveRefresh();
+      await onRefresh();
+    } finally {
+      setRevoking(false);
+    }
+  };
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-      {/* Staff Directory Table */}
-      <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
-          <h3 className="text-xs font-bold text-slate-900">
-            Admin Staff Directory ({adminStaff.length})
-          </h3>
-          {canEdit && (
-            <button
-              type="button"
-              onClick={openCreateNew}
-              className="px-3 py-1.5 rounded-lg bg-[#E83E83] hover:bg-[#d62e73] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>Add Staff</span>
-            </button>
-          )}
-        </div>
-
-        <div className="divide-y divide-slate-100">
-          {adminStaff.map((u) => {
-            const eff = resolveEffectivePermissions(u);
-            const viewCount = ADMIN_NAV_ITEMS.filter((i) => eff[i.key]?.view).length;
-            const editCount = ADMIN_NAV_ITEMS.filter((i) => eff[i.key]?.edit).length;
-            const active = selectedStaffId === u.id && !showCreateForm;
-            return (
-              <button
-                key={u.id}
-                type="button"
-                onClick={() => openEditorForStaff(u)}
-                className={`w-full text-left px-4 py-3 hover:bg-slate-50 transition cursor-pointer flex items-center justify-between gap-3 ${
-                  active ? 'bg-[#FFF0F6]/60' : ''
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 truncate flex items-center gap-1.5">
-                    <span>{u.name || u.email || u.id}</span>
-                    {u.id === currentUser.id && (
-                      <span className="text-[10px] font-semibold text-[#E83E83]">(You)</span>
-                    )}
-                  </div>
-                  <div className="text-[11px] text-slate-500 truncate">
-                    {u.designation || (isSuperAdminUser(u) ? 'Super Admin' : 'Admin Staff')} · {u.phone || u.email}
-                  </div>
-                </div>
-                <div className="text-right shrink-0 text-[10px] font-mono tabular-nums text-slate-500">
-                  <div>{viewCount}/8 View</div>
-                  <div>{editCount}/8 Edit</div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Role Preset & Granular Permission Matrix */}
-      <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-        {!selectedStaffId && !showCreateForm ? (
-          <div className="py-12 text-center space-y-2">
-            <ShieldCheck className="w-8 h-8 text-slate-300 mx-auto" />
-            <p className="text-xs font-semibold text-slate-700">
-              Select a staff member on the left or click &quot;Add Staff&quot; to configure designation-based RBAC permissions.
-            </p>
-            <p className="text-[11px] text-slate-500">
-              Permissions are persisted directly to <span className="font-mono">zuggi_users</span>.
+    <div className="space-y-4">
+      {/* Staff Login Invite Ready Banner (shown after creating staff or resetting PIN) */}
+      {lastInvite && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5 min-w-0">
+            <div className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>Staff Login Credentials Ready · {lastInvite.name} ({lastInvite.designation})</span>
+            </div>
+            <p className="text-[11px] text-emerald-800 font-mono">
+              URL: https://zuggi.in/admin · Mobile: +91 {lastInvite.phone10}
+              {lastInvite.pin ? ` · PIN: ${lastInvite.pin}` : ''}
             </p>
           </div>
-        ) : (
-          <form onSubmit={handleSaveStaff} className="space-y-4 text-xs">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
-              <div>
-                <h4 className="text-sm font-bold text-slate-900">
-                  {showCreateForm ? 'Create New Admin Staff Member' : `Edit Permissions · ${staffName}`}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleCopyStaffInvite(lastInvite)}
+              className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {copiedInvite ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedInvite ? 'Copied!' : 'Copy Staff Login Invite'}</span>
+            </button>
+            <a
+              href={`https://wa.me/91${lastInvite.phone10}?text=${encodeURIComponent(
+                buildStaffLoginInviteText(lastInvite)
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1.5 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <WhatsAppIcon className="w-3.5 h-3.5" />
+              <span>Send on WhatsApp</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => setLastInvite(null)}
+              className="p-1.5 rounded-lg text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+              aria-label="Dismiss invite banner"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        {/* Admin Staff Directory Table */}
+        <div className="xl:col-span-6 bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold text-slate-900">
+                Admin Staff Directory ({adminStaff.length})
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Manage staff logins, temporary suspensions, and admin revocation
+              </p>
+            </div>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={openCreateNew}
+                className="px-3 py-1.5 rounded-lg bg-[#E83E83] hover:bg-[#d62e73] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Add Staff</span>
+              </button>
+            )}
+          </div>
+
+          <div className="divide-y divide-slate-100">
+            {adminStaff.map((u) => {
+              const eff = resolveEffectivePermissions(u);
+              const viewCount = ADMIN_NAV_ITEMS.filter((i) => eff[i.key]?.view).length;
+              const editCount = ADMIN_NAV_ITEMS.filter((i) => eff[i.key]?.edit).length;
+              const active = selectedStaffId === u.id && !showCreateForm;
+              const isOwner = isPrimarySuperAdminOwner(u);
+              const isSuspended = Boolean(u.isBlocked);
+              const rowBusy = togglingStaffId === u.id;
+
+              return (
+                <div
+                  key={u.id}
+                  className={`px-4 py-3 transition ${
+                    active ? 'bg-[#FFF0F6]/60' : 'hover:bg-slate-50/70'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
+                        <span className="truncate">{u.name || u.email || u.id}</span>
+                        {u.id === currentUser.id && (
+                          <span className="text-[10px] font-semibold text-[#E83E83]">(You)</span>
+                        )}
+                        {isOwner ? (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-900 text-white">
+                            Primary Owner
+                          </span>
+                        ) : isSuspended ? (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                            Suspended
+                          </span>
+                        ) : (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Active
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-600 mt-0.5 truncate">
+                        {u.designation || (isOwner ? 'Super Admin' : 'Admin Staff')} ·{' '}
+                        <span className="font-mono">{u.phone || u.email}</span>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0 text-[10px] font-mono tabular-nums text-slate-500">
+                      <div>{viewCount}/8 View · {editCount}/8 Edit</div>
+                      <div className={u.hasPasscode || isOwner ? 'text-emerald-700' : 'text-amber-700'}>
+                        {isOwner ? 'Master Key' : u.hasPasscode ? 'Staff PIN Set' : 'PIN Not Set'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Per-Row Staff Management Actions */}
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openEditorForStaff(u)}
+                      className="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:border-[#E83E83] hover:text-[#E83E83] text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <KeyRound className="w-3 h-3" />
+                      <span>{isOwner ? 'View Access' : 'Edit Permissions / Reset PIN'}</span>
+                    </button>
+
+                    {!isOwner && canEdit && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={rowBusy}
+                          onClick={() => void handleToggleSuspend(u)}
+                          className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                            isSuspended
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                              : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                          }`}
+                        >
+                          {rowBusy ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : isSuspended ? (
+                            <UserCheck className="w-3 h-3" />
+                          ) : (
+                            <Ban className="w-3 h-3" />
+                          )}
+                          <span>{isSuspended ? 'Activate' : 'Suspend'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={rowBusy}
+                          onClick={() => setRevokeTarget(u)}
+                          className="px-2.5 py-1 rounded-md border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Remove Admin Access</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Role Preset, Staff PIN & Granular Permission Matrix */}
+        <div className="xl:col-span-6 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          {!selectedStaffId && !showCreateForm ? (
+            <div className="py-12 text-center space-y-2">
+              <ShieldCheck className="w-8 h-8 text-slate-300 mx-auto" />
+              <p className="text-xs font-semibold text-slate-700">
+                Select a staff member on the left or click &quot;Add Staff&quot; to configure individual credentials and module permissions.
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Staff log in at <span className="font-mono font-semibold text-slate-700">zuggi.in/admin</span> using their 10-digit mobile number + Staff PIN (or DiOTP SMS OTP).
+              </p>
+            </div>
+          ) : (
+            <form onSubmit={handleSaveStaff} className="space-y-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">
+                    {showCreateForm
+                      ? 'Add New Admin Staff Member'
+                      : `Edit Permissions / Reset PIN · ${staffName}`}
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    PIN is hashed securely on the server and stored in <span className="font-mono">zuggi_users</span>
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopyStaffInvite({
+                        name: staffName.trim() || 'Admin Staff',
+                        phone10: normalizeIndianPhone10(staffPhone),
+                        designation: designation.trim() || 'Operations Staff',
+                        pin: staffPin.replace(/\D/g, '') || undefined
+                      })
+                    }
+                    className="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy Staff Login Invite</span>
+                  </button>
+                  {canEdit && (!selectedStaffUser || !isPrimarySuperAdminOwner(selectedStaffUser)) && (
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="px-4 py-2 rounded-lg bg-[#E83E83] hover:bg-[#d62e73] disabled:opacity-50 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                      <span>{showCreateForm ? 'Create Staff' : 'Save Changes'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Staff Full Name <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    disabled={!canEdit || Boolean(selectedStaffUser && isPrimarySuperAdminOwner(selectedStaffUser))}
+                    value={staffName}
+                    onChange={(e) => setStaffName(e.target.value)}
+                    placeholder="e.g. Ankur Das"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Registered 10-Digit Mobile <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    maxLength={14}
+                    disabled={!canEdit || Boolean(selectedStaffUser && isPrimarySuperAdminOwner(selectedStaffUser))}
+                    value={staffPhone}
+                    onChange={(e) => setStaffPhone(e.target.value)}
+                    placeholder="10-digit mobile number"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Designation <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    disabled={!canEdit || Boolean(selectedStaffUser && isPrimarySuperAdminOwner(selectedStaffUser))}
+                    value={designation}
+                    onChange={(e) => setDesignation(e.target.value)}
+                    placeholder="e.g. Operations & Dispatch"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    {showCreateForm ? (
+                      <>
+                        4–6 Digit Login PIN <span className="text-rose-600">*</span>
+                      </>
+                    ) : (
+                      'Reset 4–6 Digit Login PIN (optional)'
+                    )}
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <div className="relative flex-1">
+                      <input
+                        type={showPin ? 'text' : 'password'}
+                        inputMode="numeric"
+                        maxLength={6}
+                        required={showCreateForm}
+                        disabled={!canEdit || Boolean(selectedStaffUser && isPrimarySuperAdminOwner(selectedStaffUser))}
+                        value={staffPin}
+                        onChange={(e) => setStaffPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder={showCreateForm ? 'Enter 4–6 digit PIN' : 'Leave blank to keep current'}
+                        className="w-full pl-3 pr-9 py-2 rounded-lg border border-slate-300 font-mono tracking-widest text-slate-900 disabled:bg-slate-100"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPin((v) => !v)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                        aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
+                      >
+                        {showPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                    {canEdit && (!selectedStaffUser || !isPrimarySuperAdminOwner(selectedStaffUser)) && (
+                      <button
+                        type="button"
+                        onClick={generateRandomPin}
+                        className="px-2.5 py-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 whitespace-nowrap cursor-pointer"
+                      >
+                        Auto PIN
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Work Email (optional)
+                  </label>
+                  <input
+                    type="email"
+                    disabled={!canEdit || Boolean(selectedStaffUser && isPrimarySuperAdminOwner(selectedStaffUser))}
+                    value={staffEmail}
+                    onChange={(e) => setStaffEmail(e.target.value)}
+                    placeholder="ops@zuggi.in"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+              </div>
+
+              {/* Quick Role Presets */}
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-semibold text-slate-600">Quick Role Presets</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {(Object.keys(ADMIN_ROLE_PRESETS) as AdminRolePresetName[]).map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      disabled={!canEdit || Boolean(selectedStaffUser && isPrimarySuperAdminOwner(selectedStaffUser))}
+                      onClick={() => applyPreset(preset)}
+                      className={`px-3 py-1.5 rounded-lg border text-[11px] font-semibold transition cursor-pointer disabled:opacity-50 ${
+                        designation === preset
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Granular Per-Module View & Edit Toggles */}
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                      <th className="py-2 px-3">Admin Module</th>
+                      <th className="py-2 px-3 text-center">View Access</th>
+                      <th className="py-2 px-3 text-center">Edit / Export Access</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {ADMIN_NAV_ITEMS.map((mod) => {
+                      const p = permissions[mod.key] || { view: false, edit: false };
+                      const locked = !canEdit || Boolean(selectedStaffUser && isPrimarySuperAdminOwner(selectedStaffUser));
+                      return (
+                        <tr key={mod.key} className="hover:bg-slate-50">
+                          <td className="py-2 px-3">
+                            <div className="font-semibold text-slate-900">{mod.label}</div>
+                            <div className="text-[10px] text-slate-500">{mod.subtitle}</div>
+                          </td>
+                          <td className="py-2 px-3 text-center">
+                            <input
+                              type="checkbox"
+                              disabled={locked}
+                              checked={p.view}
+                              onChange={() => togglePerm(mod.key, 'view')}
+                              className="w-4 h-4 accent-[#E83E83] cursor-pointer"
+                            />
+                          </td>
+                          <td className="py-2 px-3 text-center">
+                            <input
+                              type="checkbox"
+                              disabled={locked}
+                              checked={p.edit}
+                              onChange={() => togglePerm(mod.key, 'edit')}
+                              className="w-4 h-4 accent-[#E83E83] cursor-pointer"
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+
+      {/* Confirmation Dialog for Permanently Removing Admin Access */}
+      {revokeTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="revoke-admin-title"
+        >
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h4 id="revoke-admin-title" className="text-sm font-bold text-slate-900">
+                  Remove Admin Access Permanently?
                 </h4>
-                <p className="text-[11px] text-slate-500">
-                  Stored in <span className="font-mono">zuggi_users</span> with role=&quot;admin&quot;
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  You are about to permanently revoke admin privileges for{' '}
+                  <strong className="text-slate-900">{revokeTarget.name || revokeTarget.phone}</strong> (
+                  {revokeTarget.designation || 'Admin Staff'}).
                 </p>
               </div>
-              {canEdit && (
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-4 py-2 rounded-lg bg-[#E83E83] hover:bg-[#d62e73] disabled:opacity-50 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                  <span>Save Access</span>
-                </button>
-              )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Staff Full Name</label>
-                <input
-                  type="text"
-                  required
-                  disabled={!canEdit}
-                  value={staffName}
-                  onChange={(e) => setStaffName(e.target.value)}
-                  placeholder="e.g. Ankur Das"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 disabled:bg-slate-100"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Mobile Number</label>
-                <input
-                  type="tel"
-                  disabled={!canEdit}
-                  value={staffPhone}
-                  onChange={(e) => setStaffPhone(e.target.value)}
-                  placeholder="10-digit phone"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-slate-900 disabled:bg-slate-100"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Work Email</label>
-                <input
-                  type="email"
-                  disabled={!canEdit}
-                  value={staffEmail}
-                  onChange={(e) => setStaffEmail(e.target.value)}
-                  placeholder="ops@zuggi.in"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 disabled:bg-slate-100"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Designation</label>
-                <input
-                  type="text"
-                  disabled={!canEdit}
-                  value={designation}
-                  onChange={(e) => setDesignation(e.target.value)}
-                  placeholder="e.g. Operations & Dispatch"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 disabled:bg-slate-100"
-                />
-              </div>
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700 space-y-1">
+              <div>• Updates <span className="font-mono font-semibold">zuggi_users</span>: <span className="font-mono">role = &apos;shipper&apos;</span>, <span className="font-mono">designation = null</span>, <span className="font-mono">permissions = {'{}'}</span>.</div>
+              <div>• Immediately signs out any active Admin sessions for this employee.</div>
+              <div>• Removes them from the Admin Staff Directory immediately.</div>
             </div>
 
-            {/* Quick Role Presets */}
-            <div className="space-y-1.5">
-              <span className="block text-[11px] font-semibold text-slate-600">Quick Role Presets</span>
-              <div className="flex flex-wrap gap-1.5">
-                {(Object.keys(ADMIN_ROLE_PRESETS) as AdminRolePresetName[]).map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    disabled={!canEdit}
-                    onClick={() => applyPreset(preset)}
-                    className={`px-3 py-1.5 rounded-lg border text-[11px] font-semibold transition cursor-pointer disabled:opacity-50 ${
-                      designation === preset
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
-                    }`}
-                  >
-                    {preset}
-                  </button>
-                ))}
-              </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={revoking}
+                onClick={() => setRevokeTarget(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={revoking}
+                onClick={() => void handleConfirmRevokeAdmin()}
+                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {revoking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                <span>Confirm Remove Access</span>
+              </button>
             </div>
-
-            {/* Granular Per-Module View & Edit Toggles */}
-            <div className="border border-slate-200 rounded-xl overflow-hidden">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
-                    <th className="py-2 px-3">Admin Module</th>
-                    <th className="py-2 px-3 text-center">View Access</th>
-                    <th className="py-2 px-3 text-center">Edit Access</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {ADMIN_NAV_ITEMS.map((mod) => {
-                    const p = permissions[mod.key] || { view: false, edit: false };
-                    return (
-                      <tr key={mod.key} className="hover:bg-slate-50">
-                        <td className="py-2 px-3">
-                          <div className="font-semibold text-slate-900">{mod.label}</div>
-                          <div className="text-[10px] text-slate-500">{mod.subtitle}</div>
-                        </td>
-                        <td className="py-2 px-3 text-center">
-                          <input
-                            type="checkbox"
-                            disabled={!canEdit}
-                            checked={p.view}
-                            onChange={() => togglePerm(mod.key, 'view')}
-                            className="w-4 h-4 accent-[#E83E83] cursor-pointer"
-                          />
-                        </td>
-                        <td className="py-2 px-3 text-center">
-                          <input
-                            type="checkbox"
-                            disabled={!canEdit}
-                            checked={p.edit}
-                            onChange={() => togglePerm(mod.key, 'edit')}
-                            className="w-4 h-4 accent-[#E83E83] cursor-pointer"
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </form>
-        )}
-      </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
+

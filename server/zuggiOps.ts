@@ -2,11 +2,15 @@ import express from 'express';
 import crypto from 'crypto';
 import {
   getSupabaseClient,
+  adminSessionTokens,
   verifyAdminTokenFromReq,
   verifyUserTokenFromReq,
   isCsrfSafeMutation,
   issueUserSessionToken,
   setUserSessionCookie,
+  setAdminSessionCookie,
+  clearSessionCookies,
+  revokeUserSessions,
   findSupabaseUserById,
   findSupabaseUserByPhone,
   findSupabaseBookingById,
@@ -16,7 +20,8 @@ import {
   type SupabaseSyncTable
 } from './supabase.js';
 import { listActiveTripsInMemory, applyAdminTripOverride, type TripStatus } from './trips.js';
-import { sendDiotpSms, verifyDiotpSms } from './diotp.js';
+import { isDiotpConfigured, sendDiotpSms, verifyDiotpSms } from './diotp.js';
+import { loginRateLimiter, authActionRateLimiter } from './security.js';
 
 export interface ZuggiAppSettingsPayload {
   platform_commission: {
@@ -1088,11 +1093,46 @@ const ADMIN_EDITABLE_TABLES = new Set<SupabaseSyncTable>([
 
 zuggiOpsRouter.patch('/ops/admin/entity/:table/:id', async (req, res) => {
   if (!requireAdmin(req, res)) return;
+  const staffState = await resolveAdminStaffFromReq(req);
+  if (staffState.isStaffToken && !staffState.valid) {
+    clearSessionCookies(req, res);
+    return res.status(403).json({ success: false, message: staffState.reason });
+  }
+
   const table = String(req.params.table || '') as SupabaseSyncTable;
   const id = sanitizeText(req.params.id, 80);
   if (!ADMIN_EDITABLE_TABLES.has(table) || !id) {
     return res.status(400).json({ success: false, message: 'Invalid entity table or ID.' });
   }
+
+  // Enforce module-level edit permissions for individual staff sessions
+  if (staffState.isStaffToken && staffState.valid) {
+    const actor = staffState.user;
+    const isSuper =
+      isPrimarySuperAdminRecord(actor) ||
+      String(actor.designation || '').trim().toLowerCase() === 'super admin';
+    if (!isSuper) {
+      const perms = actor.permissions || {};
+      const hasEdit = (mod: string) => Boolean(perms[mod]?.edit);
+      const allowed =
+        table === 'zuggi_loads' || table === 'zuggi_bids' || table === 'zuggi_bookings'
+          ? hasEdit('dashboard') || hasEdit('finance')
+          : table === 'zuggi_vehicles'
+            ? hasEdit('partners') || hasEdit('dashboard')
+            : table === 'zuggi_support_tickets'
+              ? hasEdit('supports')
+              : table === 'zuggi_users'
+                ? hasEdit('customers') || hasEdit('partners') || hasEdit('staff_roles')
+                : false;
+      if (!allowed) {
+        return res.status(403).json({
+          success: false,
+          message: 'Forbidden: Your role has view-only access for this module.'
+        });
+      }
+    }
+  }
+
   const updates = req.body?.updates;
   if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
     return res.status(400).json({ success: false, message: 'Updates object is required.' });
@@ -1104,18 +1144,35 @@ zuggiOpsRouter.patch('/ops/admin/entity/:table/:id', async (req, res) => {
     return res.status(404).json({ success: false, message: `Record ${id} not found in ${table}.` });
   }
 
-  // Strip immutable/sensitive hash fields from direct patch
+  if (table === 'zuggi_users' && isPrimarySuperAdminRecord(existing) && staffState.isStaffToken) {
+    return res.status(403).json({
+      success: false,
+      message: 'Forbidden: Only the primary Platform Owner can modify the Super Admin record.'
+    });
+  }
+
+  // Strip immutable/sensitive credential & RBAC privilege fields from generic entity patch
   const safeUpdates: Record<string, any> = { ...updates };
   delete safeUpdates.id;
   delete safeUpdates.passcodeHash;
   delete safeUpdates.adminPasscodeHash;
+  delete safeUpdates.hasPasscode;
+  if (table === 'zuggi_users') {
+    delete safeUpdates.role;
+    delete safeUpdates.designation;
+    delete safeUpdates.permissions;
+  }
 
   const merged = { ...existing, ...safeUpdates, id };
   const result = await upsertSupabaseRecords(table, [merged], { isAdmin: true });
   if (!result.ok) {
     return res.status(500).json({ success: false, message: result.error || 'Failed to update entity.' });
   }
-  return res.json({ success: true, record: merged, message: `Updated ${id} in ${table}.` });
+
+  const responseRecord: Record<string, any> = { ...merged };
+  delete responseRecord.passcodeHash;
+  delete responseRecord.adminPasscodeHash;
+  return res.json({ success: true, record: responseRecord, message: `Updated ${id} in ${table}.` });
 });
 
 // ============================================================================
@@ -1459,3 +1516,708 @@ zuggiOpsRouter.put('/creator/payout-settings', async (req, res) => {
     message: 'Payout settings saved.'
   });
 });
+
+// ============================================================================
+// 13. ADMIN STAFF AUTHENTICATION (PIN + DiOTP) & RBAC LIFECYCLE MANAGEMENT
+// ============================================================================
+
+const STAFF_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const ADMIN_COOKIE_NAME = 'zuggi_admin_session';
+
+interface StaffSessionRecord {
+  staffId: string;
+  phone10: string;
+  issuedAt: number;
+  expiresAt: number;
+}
+
+const staffAdminSessions = new Map<string, StaffSessionRecord>();
+const staffLoginAttempts = new Map<string, { count: number; lockedUntil: number }>();
+const memoryAdminUsers = new Map<string, Record<string, any>>();
+
+function hashStaffPin(pin: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(pin, salt, 32).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+function verifyStaffPinHash(pin: string, storedHash: string): boolean {
+  if (!storedHash || !storedHash.startsWith('scrypt:')) return false;
+  const parts = storedHash.split(':');
+  if (parts.length !== 3) return false;
+  const [, salt, expectedHex] = parts;
+  try {
+    const derived = crypto.scryptSync(pin, salt, 32);
+    const expected = Buffer.from(expectedHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function extractAdminCandidateTokens(req: express.Request): string[] {
+  const authHeader = String(req.headers.authorization || '').trim();
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const custom = String(req.headers['x-zuggi-admin-token'] || '').trim();
+  const cookieHeader = String(req.headers.cookie || '');
+  let cookieToken = '';
+  if (cookieHeader) {
+    for (const part of cookieHeader.split(';')) {
+      const idx = part.indexOf('=');
+      if (idx <= 0) continue;
+      const k = part.slice(0, idx).trim();
+      if (k === ADMIN_COOKIE_NAME) {
+        try {
+          cookieToken = decodeURIComponent(part.slice(idx + 1).trim());
+        } catch {
+          cookieToken = part.slice(idx + 1).trim();
+        }
+        break;
+      }
+    }
+  }
+  return [custom, bearer, cookieToken].filter(Boolean);
+}
+
+function isPrimarySuperAdminRecord(user: any): boolean {
+  if (!user) return false;
+  const ownerEmail = (process.env.SUPER_ADMIN_EMAIL || 'baruahg39@gmail.com').trim().toLowerCase();
+  const id = String(user.id || '').trim().toLowerCase();
+  const email = String(user.email || '').trim().toLowerCase();
+  const phone10 = normalizeTenDigitPhone(user.phone);
+  return id === 'owner_baruahg39' || id.includes('owner') || (email && email === ownerEmail) || phone10 === '9678944132';
+}
+
+function sanitizeAdminPermissions(raw: unknown): Record<string, { view: boolean; edit: boolean }> {
+  const allowedKeys = [
+    'dashboard',
+    'customers',
+    'partners',
+    'finance',
+    'influencer',
+    'supports',
+    'reports',
+    'staff_roles'
+  ];
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, any>) : {};
+  const result: Record<string, { view: boolean; edit: boolean }> = {};
+  for (const key of allowedKeys) {
+    const entry = src[key];
+    const edit = Boolean(entry && typeof entry === 'object' ? entry.edit : false);
+    const view = Boolean(edit || (entry && typeof entry === 'object' ? entry.view : false));
+    result[key] = { view, edit };
+  }
+  return result;
+}
+
+export function sanitizeStaffUserForClient(user: any) {
+  if (!user || typeof user !== 'object') return null;
+  const createdIso = String(user.createdAt || user.created_at || new Date().toISOString());
+  const isBlocked = Boolean(user.isBlocked ?? user.is_blocked ?? false);
+  return {
+    id: String(user.id || ''),
+    name: String(user.name || ''),
+    phone: String(user.phone || ''),
+    email: String(user.email || ''),
+    role: String(user.role || 'shipper'),
+    designation: user.designation ?? null,
+    permissions:
+      user.permissions && typeof user.permissions === 'object' ? user.permissions : undefined,
+    city: String(user.city || 'Guwahati'),
+    state: String(user.state || 'Assam'),
+    isVerified: Boolean(user.isVerified ?? true),
+    isBlocked,
+    is_blocked: isBlocked,
+    blockedReason: user.blockedReason ?? user.blocked_reason ?? undefined,
+    hasPasscode: Boolean(user.passcodeHash || user.hasPasscode),
+    passcodeUpdatedAt: user.passcodeUpdatedAt || undefined,
+    createdAt: createdIso,
+    created_at: createdIso
+  };
+}
+
+async function listAllAdminStaffRecords(): Promise<Record<string, any>[]> {
+  const byId = new Map<string, Record<string, any>>();
+  const rows = await listSupabaseTableData('zuggi_users', 1000);
+  for (const r of rows) {
+    if (!r || !r.id) continue;
+    if (String(r.role || '').toLowerCase() === 'admin') {
+      byId.set(String(r.id), r);
+    }
+  }
+  for (const [id, mem] of memoryAdminUsers.entries()) {
+    if (String(mem.role || '').toLowerCase() === 'admin') {
+      byId.set(id, { ...(byId.get(id) || {}), ...mem });
+    } else {
+      byId.delete(id);
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => {
+    const aOwner = isPrimarySuperAdminRecord(a) ? 0 : 1;
+    const bOwner = isPrimarySuperAdminRecord(b) ? 0 : 1;
+    if (aOwner !== bOwner) return aOwner - bOwner;
+    return String(a.name || '').localeCompare(String(b.name || ''));
+  });
+}
+
+async function findAdminUserByIdOrPhone(id?: string, phone10?: string): Promise<Record<string, any> | null> {
+  if (id && memoryAdminUsers.has(id)) {
+    return memoryAdminUsers.get(id) || null;
+  }
+  if (phone10) {
+    for (const mem of memoryAdminUsers.values()) {
+      if (normalizeTenDigitPhone(mem.phone) === phone10) {
+        return mem;
+      }
+    }
+  }
+  if (id) {
+    const dbById = await findSupabaseUserById(id);
+    if (dbById) return dbById;
+  }
+  if (phone10) {
+    const dbByPhone = await findSupabaseUserByPhone(phone10);
+    if (dbByPhone) return dbByPhone;
+  }
+  const allRows = await listSupabaseTableData('zuggi_users', 1000);
+  for (const r of allRows) {
+    if (id && String(r.id) === id) return r;
+    if (phone10 && normalizeTenDigitPhone(r.phone) === phone10 && String(r.role || '').toLowerCase() === 'admin') {
+      return r;
+    }
+  }
+  if (phone10) {
+    for (const r of allRows) {
+      if (normalizeTenDigitPhone(r.phone) === phone10) return r;
+    }
+  }
+  return null;
+}
+
+export function revokeAdminStaffSessionsByUserId(staffId: string): void {
+  for (const [token, sess] of staffAdminSessions.entries()) {
+    if (sess.staffId === staffId) {
+      staffAdminSessions.delete(token);
+      adminSessionTokens.delete(token);
+    }
+  }
+}
+
+export function revokeAdminStaffTokenFromReq(req: express.Request): boolean {
+  const candidates = extractAdminCandidateTokens(req);
+  let revoked = false;
+  for (const token of candidates) {
+    if (staffAdminSessions.has(token)) {
+      staffAdminSessions.delete(token);
+      adminSessionTokens.delete(token);
+      revoked = true;
+    }
+  }
+  return revoked;
+}
+
+function issueAdminStaffSessionToken(staffUser: Record<string, any>): string {
+  const token = `stf_${crypto.randomBytes(32).toString('hex')}`;
+  const now = Date.now();
+  adminSessionTokens.add(token);
+  staffAdminSessions.set(token, {
+    staffId: String(staffUser.id),
+    phone10: normalizeTenDigitPhone(staffUser.phone),
+    issuedAt: now,
+    expiresAt: now + STAFF_SESSION_TTL_MS
+  });
+  return token;
+}
+
+/**
+ * Resolves whether the incoming request is authenticated as an individual Admin Staff member.
+ * Returns:
+ * - `{ isStaffToken: false }` when the token is NOT a staff token (e.g. Master Super Admin JWT or anonymous).
+ * - `{ isStaffToken: true, valid: true, token, user }` when active and unblocked `role === 'admin'`.
+ * - `{ isStaffToken: true, valid: false, reason }` when expired, suspended, or admin role was revoked.
+ */
+export async function resolveAdminStaffFromReq(req: express.Request): Promise<
+  | { isStaffToken: false }
+  | { isStaffToken: true; valid: true; token: string; user: Record<string, any> }
+  | { isStaffToken: true; valid: false; reason: string }
+> {
+  const candidates = extractAdminCandidateTokens(req);
+  for (const token of candidates) {
+    const sess = staffAdminSessions.get(token);
+    if (!sess) continue;
+    if (sess.expiresAt <= Date.now()) {
+      staffAdminSessions.delete(token);
+      adminSessionTokens.delete(token);
+      return { isStaffToken: true, valid: false, reason: 'Admin staff session expired. Please sign in again.' };
+    }
+    const latestUser = await findAdminUserByIdOrPhone(sess.staffId, sess.phone10);
+    if (!latestUser || String(latestUser.role || '').toLowerCase() !== 'admin') {
+      staffAdminSessions.delete(token);
+      adminSessionTokens.delete(token);
+      return { isStaffToken: true, valid: false, reason: 'Admin access has been revoked for this account.' };
+    }
+    if (Boolean(latestUser.isBlocked ?? latestUser.is_blocked)) {
+      staffAdminSessions.delete(token);
+      adminSessionTokens.delete(token);
+      return {
+        isStaffToken: true,
+        valid: false,
+        reason: 'Your staff account has been temporarily suspended by Super Admin.'
+      };
+    }
+    return { isStaffToken: true, valid: true, token, user: latestUser };
+  }
+  return { isStaffToken: false };
+}
+
+async function requireStaffManagerAccess(
+  req: express.Request,
+  res: express.Response,
+  needEdit: boolean
+): Promise<{ ok: boolean; isMasterOwner: boolean; actorUser?: Record<string, any> }> {
+  if (!requireAdmin(req, res)) {
+    return { ok: false, isMasterOwner: false };
+  }
+  const staffState = await resolveAdminStaffFromReq(req);
+  if (staffState.isStaffToken) {
+    if (!staffState.valid) {
+      clearSessionCookies(req, res);
+      res.status(403).json({ success: false, message: staffState.reason });
+      return { ok: false, isMasterOwner: false };
+    }
+    const staffUser = staffState.user;
+    const isSuper =
+      isPrimarySuperAdminRecord(staffUser) ||
+      String(staffUser.designation || '').trim().toLowerCase() === 'super admin';
+    const perms = staffUser.permissions || {};
+    const perm = perms.staff_roles || { view: false, edit: false };
+    const allowed = isSuper || (needEdit ? Boolean(perm.edit) : Boolean(perm.view || perm.edit));
+    if (!allowed) {
+      res.status(403).json({
+        success: false,
+        message: 'Forbidden: You do not have permission to manage Staff & Roles.'
+      });
+      return { ok: false, isMasterOwner: false };
+    }
+    return { ok: true, isMasterOwner: isPrimarySuperAdminRecord(staffUser), actorUser: staffUser };
+  }
+  // Master Super Admin token
+  return { ok: true, isMasterOwner: true };
+}
+
+// 13A. Staff Member Login with Mobile Number + 4-6 Digit Staff PIN
+zuggiOpsRouter.post('/auth/admin-staff-login', loginRateLimiter, async (req, res) => {
+  if (!isCsrfSafeMutation(req)) {
+    return res.status(403).json({ success: false, message: 'Cross-site request blocked.' });
+  }
+  const phone10 = normalizeTenDigitPhone(req.body?.phone);
+  const pin = String(req.body?.pin || '').replace(/\D/g, '');
+  const clientIp = String(req.ip || req.headers['x-forwarded-for'] || 'local').split(',')[0].trim();
+  const attemptKey = `${clientIp}:${phone10 || 'unknown'}`;
+
+  const attempt = staffLoginAttempts.get(attemptKey);
+  if (attempt && attempt.lockedUntil > Date.now()) {
+    return res.status(429).json({
+      success: false,
+      message: 'Too many failed staff login attempts. Please wait 10 minutes before trying again.'
+    });
+  }
+
+  const recordFail = () => {
+    const prev = staffLoginAttempts.get(attemptKey) || { count: 0, lockedUntil: 0 };
+    const next = prev.count + 1;
+    staffLoginAttempts.set(attemptKey, {
+      count: next,
+      lockedUntil: next >= 5 ? Date.now() + 10 * 60 * 1000 : 0
+    });
+  };
+
+  if (phone10.length !== 10 || !/^\d{4,6}$/.test(pin)) {
+    recordFail();
+    return res.status(400).json({
+      success: false,
+      message: 'Enter a valid 10-digit registered mobile number and 4–6 digit Staff PIN.'
+    });
+  }
+
+  const staffRecord = await findAdminUserByIdOrPhone(undefined, phone10);
+  if (!staffRecord || String(staffRecord.role || '').toLowerCase() !== 'admin') {
+    recordFail();
+    return res.status(401).json({
+      success: false,
+      message: 'Invalid mobile number or Staff PIN. Contact Super Admin if you need access.'
+    });
+  }
+
+  if (Boolean(staffRecord.isBlocked ?? staffRecord.is_blocked)) {
+    return res.status(403).json({
+      success: false,
+      message: 'Your staff admin account is currently suspended. Contact Super Admin to reactivate.'
+    });
+  }
+
+  if (!staffRecord.passcodeHash || !verifyStaffPinHash(pin, String(staffRecord.passcodeHash))) {
+    recordFail();
+    return res.status(401).json({
+      success: false,
+      message: 'Invalid mobile number or Staff PIN. Ask Super Admin to reset your PIN if forgotten.'
+    });
+  }
+
+  staffLoginAttempts.delete(attemptKey);
+  const token = issueAdminStaffSessionToken(staffRecord);
+  setAdminSessionCookie(req, res, token);
+
+  return res.json({
+    success: true,
+    token,
+    user: sanitizeStaffUserForClient(staffRecord),
+    message: `Signed in as ${staffRecord.name || 'Admin Staff'} (${staffRecord.designation || 'Admin'}).`
+  });
+});
+
+// 13B. Staff Member Login via DiOTP SMS OTP (Send)
+zuggiOpsRouter.post('/auth/admin-staff-send-otp', authActionRateLimiter, async (req, res) => {
+  if (!isCsrfSafeMutation(req)) {
+    return res.status(403).json({ success: false, message: 'Cross-site request blocked.' });
+  }
+  const phone10 = normalizeTenDigitPhone(req.body?.phone);
+  if (phone10.length !== 10) {
+    return res.status(400).json({ success: false, message: 'Enter a valid 10-digit mobile number.' });
+  }
+
+  const staffRecord = await findAdminUserByIdOrPhone(undefined, phone10);
+  if (!staffRecord || String(staffRecord.role || '').toLowerCase() !== 'admin') {
+    return res.status(403).json({
+      success: false,
+      message: 'No active admin staff account found for this mobile number.'
+    });
+  }
+  if (Boolean(staffRecord.isBlocked ?? staffRecord.is_blocked)) {
+    return res.status(403).json({
+      success: false,
+      message: 'This staff account is currently suspended. Contact Super Admin.'
+    });
+  }
+
+  const otpRes = await sendDiotpSms({
+    phone: phone10,
+    correlationId: (req as any).correlationId
+  });
+  if (!otpRes.ok) {
+    return res.status(otpRes.status || 400).json({
+      success: false,
+      ...(otpRes.retryAfterSeconds ? { retry_after: otpRes.retryAfterSeconds } : {}),
+      message: otpRes.message || 'Unable to send SMS OTP right now. Use your Staff PIN instead.'
+    });
+  }
+
+  return res.json({
+    success: true,
+    request_id: otpRes.request_id,
+    expires_at: otpRes.expires_at,
+    smsGatewayConfigured: isDiotpConfigured(),
+    ...(otpRes.previewOtp ? { previewOtp: otpRes.previewOtp } : {}),
+    message: otpRes.message || 'Verification OTP sent to your registered mobile number.'
+  });
+});
+
+// 13C. Staff Member Login via DiOTP SMS OTP (Verify)
+zuggiOpsRouter.post('/auth/admin-staff-verify-otp', loginRateLimiter, async (req, res) => {
+  if (!isCsrfSafeMutation(req)) {
+    return res.status(403).json({ success: false, message: 'Cross-site request blocked.' });
+  }
+  const phone10 = normalizeTenDigitPhone(req.body?.phone);
+  const requestId = sanitizeText(req.body?.request_id || '', 120);
+  const code = String(req.body?.otp || req.body?.code || '').replace(/\D/g, '');
+
+  if (phone10.length !== 10 || !requestId || code.length < 4) {
+    return res.status(400).json({
+      success: false,
+      message: 'Enter your 10-digit mobile number and the 6-digit SMS OTP.'
+    });
+  }
+
+  const staffRecord = await findAdminUserByIdOrPhone(undefined, phone10);
+  if (!staffRecord || String(staffRecord.role || '').toLowerCase() !== 'admin') {
+    return res.status(403).json({
+      success: false,
+      message: 'No active admin staff account found for this mobile number.'
+    });
+  }
+  if (Boolean(staffRecord.isBlocked ?? staffRecord.is_blocked)) {
+    return res.status(403).json({
+      success: false,
+      message: 'This staff account is currently suspended.'
+    });
+  }
+
+  const verifyRes = await verifyDiotpSms({
+    phone: phone10,
+    requestId,
+    code,
+    correlationId: (req as any).correlationId
+  });
+  if (!verifyRes.ok || !verifyRes.verified) {
+    return res.status(verifyRes.status || 401).json({
+      success: false,
+      message: verifyRes.message || 'Invalid or expired SMS OTP.'
+    });
+  }
+
+  const token = issueAdminStaffSessionToken(staffRecord);
+  setAdminSessionCookie(req, res, token);
+
+  return res.json({
+    success: true,
+    token,
+    user: sanitizeStaffUserForClient(staffRecord),
+    message: `Signed in as ${staffRecord.name || 'Admin Staff'} (${staffRecord.designation || 'Admin'}).`
+  });
+});
+
+// 13D. List Admin Staff Directory (includes designation, permissions, isBlocked, hasPasscode — strips hashes)
+zuggiOpsRouter.get('/ops/admin/staff', async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const staffState = await resolveAdminStaffFromReq(req);
+  if (staffState.isStaffToken && !staffState.valid) {
+    clearSessionCookies(req, res);
+    return res.status(403).json({ success: false, message: staffState.reason });
+  }
+  const staffRecords = await listAllAdminStaffRecords();
+  return res.json({
+    success: true,
+    staff: staffRecords.map(sanitizeStaffUserForClient).filter(Boolean),
+    diotpEnabled: isDiotpConfigured()
+  });
+});
+
+// 13E. Create Admin Staff Member (Name, 10-Digit Phone, Designation, 4-6 Digit PIN, Permissions)
+zuggiOpsRouter.post('/ops/admin/staff', async (req, res) => {
+  const access = await requireStaffManagerAccess(req, res, true);
+  if (!access.ok) return;
+
+  const name = sanitizeText(req.body?.name, 100);
+  const phone10 = normalizeTenDigitPhone(req.body?.phone);
+  const email = sanitizeText(req.body?.email || '', 120);
+  const designation = sanitizeText(req.body?.designation || 'Operations & Dispatch', 80);
+  const pin = String(req.body?.pin || '').replace(/\D/g, '');
+  const permissions = sanitizeAdminPermissions(req.body?.permissions);
+
+  if (!name || phone10.length !== 10) {
+    return res.status(400).json({
+      success: false,
+      message: 'Staff Full Name and a valid 10-digit mobile number are required.'
+    });
+  }
+  if (!/^\d{4,6}$/.test(pin)) {
+    return res.status(400).json({
+      success: false,
+      message: 'A 4 to 6-digit numeric Login PIN is required for new staff accounts.'
+    });
+  }
+
+  const existing = await findAdminUserByIdOrPhone(undefined, phone10);
+  if (existing && isPrimarySuperAdminRecord(existing) && !access.isMasterOwner) {
+    return res.status(403).json({
+      success: false,
+      message: 'Only the primary Platform Owner can modify the Super Admin account.'
+    });
+  }
+
+  const nowIso = new Date().toISOString();
+  const staffId = existing?.id || `staff_${phone10}`;
+  const staffRecord: Record<string, any> = {
+    ...(existing || {}),
+    id: staffId,
+    name,
+    phone: `+91 ${phone10}`,
+    email: email || existing?.email || `${phone10}@zuggi.in`,
+    role: 'admin',
+    designation,
+    permissions,
+    passcodeHash: hashStaffPin(pin),
+    hasPasscode: true,
+    passcodeUpdatedAt: nowIso,
+    isBlocked: false,
+    is_blocked: false,
+    blockedReason: undefined,
+    isVerified: true,
+    kycStatus: 'APPROVED',
+    kyc_status: 'approved',
+    city: existing?.city || 'Guwahati',
+    state: existing?.state || 'Assam',
+    createdAt: existing?.createdAt || nowIso,
+    created_at: existing?.created_at || nowIso
+  };
+
+  memoryAdminUsers.set(staffId, staffRecord);
+  const syncRes = await upsertSupabaseRecords('zuggi_users', [staffRecord], { isAdmin: true });
+  if (!syncRes.ok && getSupabaseClient()) {
+    return res.status(500).json({
+      success: false,
+      message: syncRes.error || 'Failed to persist staff record to zuggi_users.'
+    });
+  }
+
+  return res.status(201).json({
+    success: true,
+    staff: sanitizeStaffUserForClient(staffRecord),
+    message: `Staff account created for ${name} (${designation}).`
+  });
+});
+
+// 13F. Update Staff Permissions, Reset PIN, or Suspend / Activate Toggle
+zuggiOpsRouter.patch('/ops/admin/staff/:id', async (req, res) => {
+  const access = await requireStaffManagerAccess(req, res, true);
+  if (!access.ok) return;
+
+  const targetId = sanitizeText(req.params.id, 80);
+  if (!targetId) {
+    return res.status(400).json({ success: false, message: 'Staff ID is required.' });
+  }
+
+  const existing = await findAdminUserByIdOrPhone(targetId);
+  if (!existing) {
+    return res.status(404).json({ success: false, message: 'Staff record not found in zuggi_users.' });
+  }
+
+  const targetIsOwner = isPrimarySuperAdminRecord(existing);
+  if (targetIsOwner && req.body?.isBlocked === true) {
+    return res.status(403).json({
+      success: false,
+      message: 'The primary Super Admin owner account cannot be suspended.'
+    });
+  }
+  if (targetIsOwner && !access.isMasterOwner) {
+    return res.status(403).json({
+      success: false,
+      message: 'Only the primary Platform Owner can modify the Super Admin account.'
+    });
+  }
+
+  const nowIso = new Date().toISOString();
+  const updated: Record<string, any> = { ...existing, id: targetId };
+
+  if (typeof req.body?.name === 'string' && req.body.name.trim()) {
+    updated.name = sanitizeText(req.body.name, 100);
+  }
+  if (typeof req.body?.phone === 'string' && req.body.phone.trim()) {
+    const p10 = normalizeTenDigitPhone(req.body.phone);
+    if (p10.length !== 10) {
+      return res.status(400).json({ success: false, message: 'Mobile number must be 10 digits.' });
+    }
+    updated.phone = `+91 ${p10}`;
+  }
+  if (typeof req.body?.email === 'string') {
+    updated.email = sanitizeText(req.body.email, 120) || existing.email || '';
+  }
+  if (typeof req.body?.designation === 'string' && req.body.designation.trim()) {
+    updated.designation = sanitizeText(req.body.designation, 80);
+  }
+  if (req.body?.permissions && typeof req.body.permissions === 'object') {
+    updated.permissions = sanitizeAdminPermissions(req.body.permissions);
+  }
+  if (typeof req.body?.pin === 'string' && req.body.pin.trim().length > 0) {
+    const cleanPin = req.body.pin.replace(/\D/g, '');
+    if (!/^\d{4,6}$/.test(cleanPin)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Staff PIN must be 4 to 6 numeric digits.'
+      });
+    }
+    updated.passcodeHash = hashStaffPin(cleanPin);
+    updated.hasPasscode = true;
+    updated.passcodeUpdatedAt = nowIso;
+  }
+  if (typeof req.body?.isBlocked === 'boolean') {
+    updated.isBlocked = req.body.isBlocked;
+    updated.is_blocked = req.body.isBlocked;
+    updated.blockedReason = req.body.isBlocked
+      ? sanitizeText(req.body?.blockedReason || 'Suspended by Super Admin', 160)
+      : undefined;
+    if (req.body.isBlocked) {
+      revokeAdminStaffSessionsByUserId(targetId);
+      revokeUserSessions(targetId, normalizeTenDigitPhone(updated.phone));
+    }
+  }
+
+  updated.role = 'admin';
+  memoryAdminUsers.set(targetId, updated);
+  const syncRes = await upsertSupabaseRecords('zuggi_users', [updated], { isAdmin: true });
+  if (!syncRes.ok && getSupabaseClient()) {
+    return res.status(500).json({
+      success: false,
+      message: syncRes.error || 'Failed to update staff account in zuggi_users.'
+    });
+  }
+
+  return res.json({
+    success: true,
+    staff: sanitizeStaffUserForClient(updated),
+    message:
+      typeof req.body?.isBlocked === 'boolean'
+        ? req.body.isBlocked
+          ? `${updated.name || 'Staff member'} has been suspended.`
+          : `${updated.name || 'Staff member'} has been reactivated.`
+        : `Updated access & credentials for ${updated.name || targetId}.`
+  });
+});
+
+// 13G. Permanently Remove / Revoke Admin Access (demotes to role='shipper', designation=null, permissions={})
+zuggiOpsRouter.delete('/ops/admin/staff/:id', async (req, res) => {
+  if (!isCsrfSafeMutation(req)) {
+    return res.status(403).json({ success: false, message: 'Cross-site request blocked.' });
+  }
+  const access = await requireStaffManagerAccess(req, res, true);
+  if (!access.ok) return;
+
+  const targetId = sanitizeText(req.params.id, 80);
+  if (!targetId) {
+    return res.status(400).json({ success: false, message: 'Staff ID is required.' });
+  }
+
+  const existing = await findAdminUserByIdOrPhone(targetId);
+  if (!existing) {
+    return res.status(404).json({ success: false, message: 'Staff record not found.' });
+  }
+
+  if (isPrimarySuperAdminRecord(existing)) {
+    return res.status(403).json({
+      success: false,
+      message: 'The primary Super Admin owner account cannot be removed.'
+    });
+  }
+
+  const revokedRecord: Record<string, any> = {
+    ...existing,
+    id: targetId,
+    role: 'shipper',
+    designation: null,
+    permissions: {},
+    passcodeHash: null,
+    hasPasscode: false,
+    isBlocked: false,
+    is_blocked: false
+  };
+
+  revokeAdminStaffSessionsByUserId(targetId);
+  revokeUserSessions(targetId, normalizeTenDigitPhone(existing.phone));
+  memoryAdminUsers.set(targetId, revokedRecord);
+
+  const syncRes = await upsertSupabaseRecords('zuggi_users', [revokedRecord], { isAdmin: true });
+  if (!syncRes.ok && getSupabaseClient()) {
+    return res.status(500).json({
+      success: false,
+      message: syncRes.error || 'Failed to revoke admin privileges in zuggi_users.'
+    });
+  }
+
+  return res.json({
+    success: true,
+    revokedId: targetId,
+    message: `Admin privileges permanently revoked for ${existing.name || targetId}.`
+  });
+});
+

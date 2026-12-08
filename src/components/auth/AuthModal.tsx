@@ -35,6 +35,7 @@ interface AuthModalProps {
   onLoginSuccess: (user: User) => void;
   initialRole?: 'customer' | 'driver' | 'admin';
   initialLoginMethod?: 'passcode' | 'otp';
+  initialAdminMode?: 'staff' | 'owner';
   portalMode?: AppPortalMode;
 }
 
@@ -44,6 +45,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onLoginSuccess,
   initialRole = 'customer',
   initialLoginMethod = 'passcode',
+  initialAdminMode = 'staff',
   portalMode = 'web'
 }) => {
   // Target Portal: 'customer' | 'driver' | 'admin'
@@ -108,7 +110,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [showNewPasscode, setShowNewPasscode] = useState(false);
   const [isSavingPasscode, setIsSavingPasscode] = useState(false);
 
-  // Owner Portal States
+  // Owner & Staff Admin Portal States
+  const [adminLoginTab, setAdminLoginTab] = useState<'staff' | 'owner'>(initialAdminMode);
+  const [staffLoginMode, setStaffLoginMode] = useState<'pin' | 'otp'>('pin');
+  const [staffPhoneInput, setStaffPhoneInput] = useState('');
+  const [staffPinInput, setStaffPinInput] = useState('');
+  const [showStaffPin, setShowStaffPin] = useState(false);
+  const [staffOtpRequestId, setStaffOtpRequestId] = useState('');
+  const [staffOtpInput, setStaffOtpInput] = useState('');
+  const [staffInfoMsg, setStaffInfoMsg] = useState('');
+  const [staffError, setStaffError] = useState('');
+  const [isLoggingInStaff, setIsLoggingInStaff] = useState(false);
+
   const [ownerPasscode, setOwnerPasscode] = useState('');
   const [ownerConfirmPasscode, setOwnerConfirmPasscode] = useState('');
   const [ownerError, setOwnerError] = useState('');
@@ -128,6 +141,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           : initialRole || 'customer';
       setTargetPortal(activeRole);
       setAuthView(activeRole === 'admin' ? 'owner_portal' : 'phone_otp');
+      setAdminLoginTab(initialAdminMode || 'staff');
+      setStaffLoginMode('pin');
+      setStaffPhoneInput('');
+      setStaffPinInput('');
+      setStaffOtpRequestId('');
+      setStaffOtpInput('');
+      setStaffError('');
+      setStaffInfoMsg('');
       setLoginMethod(initialLoginMethod || 'passcode');
       setIsResettingPasscode(false);
       setResetStep(1);
@@ -855,6 +876,79 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       showToast(err.message || 'Access Denied', 'error');
     } finally {
       setIsLoggingInOwner(false);
+    }
+  };
+
+  // Handle Individual Admin Staff Login (Mobile + PIN OR DiOTP SMS OTP)
+  const handleStaffPinLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isLoggingInStaff) return;
+    setStaffError('');
+    setStaffInfoMsg('');
+    setIsLoggingInStaff(true);
+    try {
+      const staffUser = await authService.loginAdminStaffWithPin(staffPhoneInput, staffPinInput);
+      setStaffPinInput('');
+      showToast(
+        `Logged in as: ${staffUser.name} (${staffUser.designation || 'Admin Staff'})`,
+        'success'
+      );
+      onLoginSuccess(staffUser);
+      handleCloseModal();
+    } catch (err: any) {
+      setStaffError(err.message || 'Staff login failed.');
+      showToast(err.message || 'Staff login failed', 'error');
+    } finally {
+      setIsLoggingInStaff(false);
+    }
+  };
+
+  const handleSendStaffOtp = async () => {
+    if (isLoggingInStaff) return;
+    setStaffError('');
+    setStaffInfoMsg('');
+    setIsLoggingInStaff(true);
+    try {
+      const res = await authService.sendAdminStaffOtp(staffPhoneInput);
+      setStaffOtpRequestId(res.requestId);
+      setStaffInfoMsg(
+        res.previewOtp
+          ? `${res.message} (Preview OTP: ${res.previewOtp})`
+          : res.message
+      );
+      showToast('Verification OTP sent to your registered mobile.', 'success');
+    } catch (err: any) {
+      setStaffError(err.message || 'Could not send verification OTP.');
+      showToast(err.message || 'Could not send OTP', 'error');
+    } finally {
+      setIsLoggingInStaff(false);
+    }
+  };
+
+  const handleVerifyStaffOtpLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isLoggingInStaff) return;
+    setStaffError('');
+    setIsLoggingInStaff(true);
+    try {
+      const staffUser = await authService.verifyAdminStaffOtp(
+        staffPhoneInput,
+        staffOtpRequestId,
+        staffOtpInput
+      );
+      setStaffOtpInput('');
+      setStaffOtpRequestId('');
+      showToast(
+        `Logged in as: ${staffUser.name} (${staffUser.designation || 'Admin Staff'})`,
+        'success'
+      );
+      onLoginSuccess(staffUser);
+      handleCloseModal();
+    } catch (err: any) {
+      setStaffError(err.message || 'Invalid or expired OTP.');
+      showToast(err.message || 'Invalid OTP', 'error');
+    } finally {
+      setIsLoggingInStaff(false);
     }
   };
 
@@ -2097,132 +2191,382 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
           )}
 
-          {/* VIEW 3: SUPER ADMIN PLATFORM OWNER PORTAL */}
+          {/* VIEW 3: ADMIN & STAFF CONTROL TOWER LOGIN PORTAL */}
           {authView === 'owner_portal' && (
             <div className="space-y-4">
-              <div className="p-3 bg-[#FFF0F6] border border-[#E83E83]/30 rounded-2xl text-xs space-y-1">
-                <div className="flex items-center gap-1.5 text-[#E83E83] font-black">
-                  <ShieldAlert className="w-4 h-4" />
-                  <span>
-                    {adminRequiresSetup
-                      ? 'First-Run Setup: Set Super Admin Passcode'
-                      : 'Restricted Access: Platform Owner'}
-                  </span>
-                </div>
-                <p className="text-[#77717A]">
-                  {adminRequiresSetup
-                    ? `No ZUGGI_ADMIN_PASSCODE env variable is set yet. Create a one-time passcode (8+ characters) for ${SUPER_ADMIN_EMAIL} to secure this console.`
-                    : `This console is strictly reserved for the authorized platform owner (${SUPER_ADMIN_EMAIL}).`}
-                </p>
+              {/* Dual Admin Login Switcher: Staff Member vs Super Admin Master */}
+              <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminLoginTab('staff');
+                    setOwnerError('');
+                    setStaffError('');
+                  }}
+                  className={`py-2 px-2.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    adminLoginTab === 'staff'
+                      ? 'bg-[#E83E83] text-white shadow-xs'
+                      : 'text-slate-700 hover:bg-white'
+                  }`}
+                >
+                  Staff Member Login
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminLoginTab('owner');
+                    setOwnerError('');
+                    setStaffError('');
+                  }}
+                  className={`py-2 px-2.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    adminLoginTab === 'owner'
+                      ? 'bg-[#171318] text-white shadow-xs'
+                      : 'text-slate-700 hover:bg-white'
+                  }`}
+                >
+                  Super Admin Login
+                </button>
               </div>
 
-              <form onSubmit={handleOwnerLogin} className="space-y-4">
-                <div>
-                  <label className="text-xs font-bold text-[#171318] block mb-1.5">
-                    Platform Owner Email
-                  </label>
-                  <input
-                    type="email"
-                    value={SUPER_ADMIN_EMAIL}
-                    disabled
-                    className="w-full px-3.5 py-2.5 bg-gray-100 border border-gray-200 text-[#77717A] rounded-xl text-xs font-mono cursor-not-allowed"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-[#171318] block mb-1.5">
-                    {adminRequiresSetup
-                      ? 'Create Super Admin Passcode (min 8 chars)'
-                      : 'Super Admin Security Key / Passcode'}
-                  </label>
-                  <input
-                    type="password"
-                    value={ownerPasscode}
-                    onChange={(e) => setOwnerPasscode(e.target.value)}
-                    placeholder={
-                      adminRequiresSetup
-                        ? 'Choose a strong passcode (8+ characters)'
-                        : 'Enter owner authorization passcode'
-                    }
-                    minLength={adminRequiresSetup ? 8 : 1}
-                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 focus:border-[#E83E83] rounded-xl text-[#171318] text-xs focus:outline-none"
-                    required
-                  />
-                </div>
-
-                {adminRequiresSetup && (
-                  <div>
-                    <label className="text-xs font-bold text-[#171318] block mb-1.5">
-                      Confirm Super Admin Passcode
-                    </label>
-                    <input
-                      type="password"
-                      value={ownerConfirmPasscode}
-                      onChange={(e) => setOwnerConfirmPasscode(e.target.value)}
-                      placeholder="Re-enter your new passcode"
-                      minLength={8}
-                      className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 focus:border-[#E83E83] rounded-xl text-[#171318] text-xs focus:outline-none"
-                      required
-                    />
+              {adminLoginTab === 'staff' ? (
+                <div className="space-y-4">
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs space-y-1">
+                    <div className="flex items-center gap-1.5 text-slate-900 font-bold">
+                      <UserCheck className="w-4 h-4 text-[#E83E83]" />
+                      <span>Zuggi Operations Staff Login</span>
+                    </div>
+                    <p className="text-[#77717A]">
+                      Sign in with your registered 10-digit mobile number and Staff PIN (or DiOTP SMS OTP). Access is scoped to your assigned designation.
+                    </p>
                   </div>
-                )}
 
-                {ownerError && (
-                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 text-[#DC3545] shrink-0 mt-0.5" />
-                    <span>{ownerError}</span>
+                  {/* Staff Method Toggle: PIN vs DiOTP SMS OTP */}
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStaffLoginMode('pin');
+                        setStaffError('');
+                        setStaffInfoMsg('');
+                      }}
+                      className={`px-3 py-1.5 rounded-lg font-semibold border transition cursor-pointer ${
+                        staffLoginMode === 'pin'
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      Use Staff PIN
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStaffLoginMode('otp');
+                        setStaffError('');
+                        setStaffInfoMsg('');
+                      }}
+                      className={`px-3 py-1.5 rounded-lg font-semibold border transition cursor-pointer ${
+                        staffLoginMode === 'otp'
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      Use SMS OTP (DiOTP)
+                    </button>
                   </div>
-                )}
 
-                <button
-                  type="submit"
-                  disabled={isLoggingInOwner || adminStatusLoading}
-                  className="w-full py-3.5 bg-[#171318] hover:bg-black disabled:bg-[#171318]/60 disabled:cursor-not-allowed text-white font-bold rounded-xl text-sm transition flex items-center justify-center gap-2 shadow-md cursor-pointer"
-                >
-                  {isLoggingInOwner || adminStatusLoading ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin text-white" />
-                      <span>
-                        {adminStatusLoading
-                          ? 'Checking Admin Security...'
-                          : adminRequiresSetup
-                          ? 'Securing Admin Console...'
-                          : 'Authenticating...'}
-                      </span>
-                    </>
+                  {staffLoginMode === 'pin' ? (
+                    <form onSubmit={handleStaffPinLogin} className="space-y-3.5">
+                      <div>
+                        <label className="text-xs font-bold text-[#171318] block mb-1.5">
+                          Registered 10-Digit Mobile Number
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <span className="px-3 py-2.5 bg-gray-100 border border-gray-200 rounded-xl text-xs font-mono font-bold text-slate-700">
+                            +91
+                          </span>
+                          <input
+                            type="tel"
+                            inputMode="numeric"
+                            maxLength={10}
+                            value={staffPhoneInput}
+                            onChange={(e) => setStaffPhoneInput(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                            placeholder="10-digit mobile number"
+                            className="flex-1 px-3.5 py-2.5 bg-gray-50 border border-gray-200 focus:border-[#E83E83] rounded-xl text-[#171318] text-xs font-mono focus:outline-none"
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-bold text-[#171318] block mb-1.5">
+                          Staff Login PIN (4–6 Digits)
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showStaffPin ? 'text' : 'password'}
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={staffPinInput}
+                            onChange={(e) => setStaffPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                            placeholder="Enter 4–6 digit Staff PIN"
+                            className="w-full pl-3.5 pr-10 py-2.5 bg-gray-50 border border-gray-200 focus:border-[#E83E83] rounded-xl text-[#171318] text-xs font-mono tracking-widest focus:outline-none"
+                            required
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowStaffPin((v) => !v)}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                            aria-label={showStaffPin ? 'Hide Staff PIN' : 'Show Staff PIN'}
+                          >
+                            {showStaffPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {staffError && (
+                        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
+                          <AlertCircle className="w-4 h-4 text-[#DC3545] shrink-0 mt-0.5" />
+                          <span>{staffError}</span>
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={isLoggingInStaff}
+                        className="w-full py-3.5 bg-[#E83E83] hover:bg-[#d62e73] disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold rounded-xl text-sm transition flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                      >
+                        {isLoggingInStaff ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Verifying Staff Access...</span>
+                          </>
+                        ) : (
+                          <>
+                            <KeyRound className="w-4 h-4" />
+                            <span>Sign In to Admin Console</span>
+                          </>
+                        )}
+                      </button>
+                    </form>
                   ) : (
-                    <>
-                      <Lock className="w-4 h-4 text-[#E83E83]" />
+                    <form onSubmit={handleVerifyStaffOtpLogin} className="space-y-3.5">
+                      <div>
+                        <label className="text-xs font-bold text-[#171318] block mb-1.5">
+                          Registered 10-Digit Mobile Number
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <span className="px-3 py-2.5 bg-gray-100 border border-gray-200 rounded-xl text-xs font-mono font-bold text-slate-700">
+                            +91
+                          </span>
+                          <input
+                            type="tel"
+                            inputMode="numeric"
+                            maxLength={10}
+                            value={staffPhoneInput}
+                            onChange={(e) => setStaffPhoneInput(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                            placeholder="10-digit mobile number"
+                            className="flex-1 px-3.5 py-2.5 bg-gray-50 border border-gray-200 focus:border-[#E83E83] rounded-xl text-[#171318] text-xs font-mono focus:outline-none"
+                            required
+                          />
+                          <button
+                            type="button"
+                            disabled={isLoggingInStaff || staffPhoneInput.length !== 10}
+                            onClick={() => void handleSendStaffOtp()}
+                            className="px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-black disabled:opacity-50 text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+                          >
+                            {staffOtpRequestId ? 'Resend' : 'Send OTP'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {staffInfoMsg && (
+                        <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs">
+                          {staffInfoMsg}
+                        </div>
+                      )}
+
+                      {staffOtpRequestId && (
+                        <div>
+                          <label className="text-xs font-bold text-[#171318] block mb-1.5">
+                            Enter 6-Digit SMS OTP
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={staffOtpInput}
+                            onChange={(e) => setStaffOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                            placeholder="6-digit OTP"
+                            className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 focus:border-[#E83E83] rounded-xl text-[#171318] text-xs font-mono tracking-widest focus:outline-none"
+                            required
+                          />
+                        </div>
+                      )}
+
+                      {staffError && (
+                        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
+                          <AlertCircle className="w-4 h-4 text-[#DC3545] shrink-0 mt-0.5" />
+                          <span>{staffError}</span>
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={isLoggingInStaff || !staffOtpRequestId || staffOtpInput.length < 4}
+                        className="w-full py-3.5 bg-[#E83E83] hover:bg-[#d62e73] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-xl text-sm transition flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                      >
+                        {isLoggingInStaff ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Verifying OTP...</span>
+                          </>
+                        ) : (
+                          <>
+                            <ShieldCheck className="w-4 h-4" />
+                            <span>Verify OTP &amp; Open Console</span>
+                          </>
+                        )}
+                      </button>
+                    </form>
+                  )}
+
+                  <div className="pt-2 border-t border-gray-100 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCloseModal}
+                      className="w-full py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#171318] text-xs font-bold transition cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="p-3 bg-[#FFF0F6] border border-[#E83E83]/30 rounded-2xl text-xs space-y-1">
+                    <div className="flex items-center gap-1.5 text-[#E83E83] font-black">
+                      <ShieldAlert className="w-4 h-4" />
                       <span>
                         {adminRequiresSetup
-                          ? 'Set Passcode & Open Admin Console'
-                          : 'Authenticate Admin Console'}
+                          ? 'First-Run Setup: Set Super Admin Passcode'
+                          : 'Restricted Access: Platform Owner'}
                       </span>
-                    </>
-                  )}
-                </button>
+                    </div>
+                    <p className="text-[#77717A]">
+                      {adminRequiresSetup
+                        ? `No ZUGGI_ADMIN_PASSCODE env variable is set yet. Create a one-time passcode (8+ characters) for ${SUPER_ADMIN_EMAIL} to secure this console.`
+                        : `Master Super Admin login reserved for the authorized platform owner (${SUPER_ADMIN_EMAIL}).`}
+                    </p>
+                  </div>
 
-                <div className="pt-2 border-t border-gray-100 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleCloseModal}
-                    className="w-full py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#171318] text-xs font-bold transition cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
+                  <form onSubmit={handleOwnerLogin} className="space-y-4">
+                    <div>
+                      <label className="text-xs font-bold text-[#171318] block mb-1.5">
+                        Platform Owner Email
+                      </label>
+                      <input
+                        type="email"
+                        value={SUPER_ADMIN_EMAIL}
+                        disabled
+                        className="w-full px-3.5 py-2.5 bg-gray-100 border border-gray-200 text-[#77717A] rounded-xl text-xs font-mono cursor-not-allowed"
+                      />
+                    </div>
 
-                <div className="pt-2 border-t border-gray-100">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectPortal('customer')}
-                    className="w-full py-2 px-3 rounded-xl bg-gray-50 hover:bg-gray-100 border border-gray-200 text-[#171318] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                  >
-                    <Phone className="w-3.5 h-3.5 text-[#E83E83]" />
-                    <span>Return to Book a Truck Sign-In</span>
-                  </button>
+                    <div>
+                      <label className="text-xs font-bold text-[#171318] block mb-1.5">
+                        {adminRequiresSetup
+                          ? 'Create Super Admin Passcode (min 8 chars)'
+                          : 'Super Admin Security Key / Passcode'}
+                      </label>
+                      <input
+                        type="password"
+                        value={ownerPasscode}
+                        onChange={(e) => setOwnerPasscode(e.target.value)}
+                        placeholder={
+                          adminRequiresSetup
+                            ? 'Choose a strong passcode (8+ characters)'
+                            : 'Enter owner authorization passcode'
+                        }
+                        minLength={adminRequiresSetup ? 8 : 1}
+                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 focus:border-[#E83E83] rounded-xl text-[#171318] text-xs focus:outline-none"
+                        required
+                      />
+                    </div>
+
+                    {adminRequiresSetup && (
+                      <div>
+                        <label className="text-xs font-bold text-[#171318] block mb-1.5">
+                          Confirm Super Admin Passcode
+                        </label>
+                        <input
+                          type="password"
+                          value={ownerConfirmPasscode}
+                          onChange={(e) => setOwnerConfirmPasscode(e.target.value)}
+                          placeholder="Re-enter your new passcode"
+                          minLength={8}
+                          className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 focus:border-[#E83E83] rounded-xl text-[#171318] text-xs focus:outline-none"
+                          required
+                        />
+                      </div>
+                    )}
+
+                    {ownerError && (
+                      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 text-[#DC3545] shrink-0 mt-0.5" />
+                        <span>{ownerError}</span>
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={isLoggingInOwner || adminStatusLoading}
+                      className="w-full py-3.5 bg-[#171318] hover:bg-black disabled:bg-[#171318]/60 disabled:cursor-not-allowed text-white font-bold rounded-xl text-sm transition flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                    >
+                      {isLoggingInOwner || adminStatusLoading ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin text-white" />
+                          <span>
+                            {adminStatusLoading
+                              ? 'Checking Admin Security...'
+                              : adminRequiresSetup
+                              ? 'Securing Admin Console...'
+                              : 'Authenticating...'}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-4 h-4 text-[#E83E83]" />
+                          <span>
+                            {adminRequiresSetup
+                              ? 'Set Passcode & Open Admin Console'
+                              : 'Authenticate Super Admin'}
+                          </span>
+                        </>
+                      )}
+                    </button>
+
+                    <div className="pt-2 border-t border-gray-100 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleCloseModal}
+                        className="w-full py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#171318] text-xs font-bold transition cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+
+                    <div className="pt-2 border-t border-gray-100">
+                      <button
+                        type="button"
+                        onClick={() => handleSelectPortal('customer')}
+                        className="w-full py-2 px-3 rounded-xl bg-gray-50 hover:bg-gray-100 border border-gray-200 text-[#171318] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                      >
+                        <Phone className="w-3.5 h-3.5 text-[#E83E83]" />
+                        <span>Return to Book a Truck Sign-In</span>
+                      </button>
+                    </div>
+                  </form>
                 </div>
-              </form>
+              )}
             </div>
           )}
         </div>

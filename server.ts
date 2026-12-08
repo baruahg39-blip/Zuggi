@@ -15,7 +15,12 @@ import { businessRouter } from './server/business.js';
 import { trustRouter } from './server/trust.js';
 import { commissionRouter } from './server/commission.js';
 import { kycRouter } from './server/kyc.js';
-import { zuggiOpsRouter } from './server/zuggiOps.js';
+import {
+  zuggiOpsRouter,
+  resolveAdminStaffFromReq,
+  revokeAdminStaffTokenFromReq,
+  sanitizeStaffUserForClient
+} from './server/zuggiOps.js';
 import { tripsRouter, anonymizeDriverDataByPhone } from './server/trips.js';
 import { fcmRouter } from './server/fcm.js';
 import { isDiotpConfigured, sendDiotpSms, verifyDiotpSms, clearDiotpRequestsForPhone } from './server/diotp.js';
@@ -503,6 +508,27 @@ function sanitizeUserForClient(user: any) {
 
 // Authenticated self-profile hydration (keeps PII out of localStorage and refreshes in-memory session token)
 app.get('/api/auth/me', async (req, res) => {
+  // 1. Check individual Admin Staff session first
+  const staffState = await resolveAdminStaffFromReq(req);
+  if (staffState.isStaffToken) {
+    if (!staffState.valid) {
+      clearSessionCookies(req, res);
+      return res.status(403).json({
+        success: false,
+        message: staffState.reason
+      });
+    }
+    setAdminSessionCookie(req, res, staffState.token);
+    return res.json({
+      success: true,
+      isAdmin: true,
+      isStaff: true,
+      sessionToken: staffState.token,
+      user: sanitizeStaffUserForClient(staffState.user)
+    });
+  }
+
+  // 2. Check Master Super Admin session
   if (verifyAdminTokenFromReq(req)) {
     const ownerEmail = (process.env.SUPER_ADMIN_EMAIL || 'baruahg39@gmail.com').trim().toLowerCase();
     const freshAdminToken = issueAdminSessionToken(ownerEmail);
@@ -513,6 +539,7 @@ app.get('/api/auth/me', async (req, res) => {
       phone: '+91 94350 88219',
       email: ownerEmail,
       role: 'admin',
+      designation: 'Super Admin',
       businessName: 'Zuggi Technologies India',
       city: 'Guwahati',
       state: 'Assam',
@@ -523,7 +550,10 @@ app.get('/api/auth/me', async (req, res) => {
       success: true,
       isAdmin: true,
       sessionToken: freshAdminToken,
-      user: sanitizeUserForClient(adminUser)
+      user: {
+        ...sanitizeUserForClient(adminUser),
+        designation: adminUser.designation || 'Super Admin'
+      }
     });
   }
 
@@ -566,7 +596,8 @@ app.get('/api/auth/me', async (req, res) => {
 
 // Authenticated logout: immediately blacklists caller's user/admin JWT on server & clears cookies
 app.post('/api/auth/logout', (req, res) => {
-  const revoked = revokeTokenFromReq(req);
+  const staffRevoked = revokeAdminStaffTokenFromReq(req);
+  const revoked = revokeTokenFromReq(req) || staffRevoked;
   clearSessionCookies(req, res);
   return res.json({
     success: true,

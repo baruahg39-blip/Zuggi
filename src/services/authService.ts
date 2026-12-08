@@ -930,6 +930,7 @@ class AuthService {
       phone: '+91 94350 88219',
       email: SUPER_ADMIN_EMAIL,
       role: 'admin',
+      designation: 'Super Admin',
       businessName: 'Zuggi Technologies India',
       city: 'Guwahati',
       state: 'Assam',
@@ -947,10 +948,122 @@ class AuthService {
       // Firestore sync optional when not authenticated with Firebase Auth
     }
 
+    if (typeof window !== 'undefined') {
+      sessionStorage.removeItem('zuggi_logged_out');
+    }
     logisticsStore.setAdminSessionToken(sessionToken);
     logisticsStore.saveUser(adminUser);
     logisticsStore.setCurrentUser(adminUser);
     return adminUser;
+  }
+
+  private completeAdminStaffSignIn(sessionToken: string, rawStaff: any): User {
+    const staffUser: User = {
+      id: String(rawStaff?.id || `staff_${Date.now()}`),
+      name: String(rawStaff?.name || 'Admin Staff'),
+      phone: String(rawStaff?.phone || ''),
+      email: String(rawStaff?.email || ''),
+      role: 'admin',
+      designation: String(rawStaff?.designation || 'Operations Staff'),
+      permissions:
+        rawStaff?.permissions && typeof rawStaff.permissions === 'object'
+          ? rawStaff.permissions
+          : undefined,
+      city: String(rawStaff?.city || 'Guwahati'),
+      state: String(rawStaff?.state || 'Assam'),
+      isVerified: true,
+      isBlocked: Boolean(rawStaff?.isBlocked ?? false),
+      hasPasscode: Boolean(rawStaff?.hasPasscode ?? true),
+      createdAt: String(rawStaff?.createdAt || new Date().toISOString())
+    };
+    if (typeof window !== 'undefined') {
+      sessionStorage.removeItem('zuggi_logged_out');
+    }
+    logisticsStore.setAdminSessionToken(sessionToken);
+    logisticsStore.saveUser(staffUser);
+    logisticsStore.setCurrentUser(staffUser);
+    return staffUser;
+  }
+
+  /**
+   * Individual Admin Staff Login via Registered 10-Digit Mobile Number + 4-6 Digit Staff PIN.
+   */
+  public async loginAdminStaffWithPin(rawPhone: string, rawPin: string): Promise<User> {
+    const cleanPhone = rawPhone.replace(/\D/g, '').slice(-10);
+    const cleanPin = rawPin.replace(/\D/g, '');
+    if (cleanPhone.length !== 10) {
+      throw new Error('Enter a valid 10-digit registered mobile number.');
+    }
+    if (!/^\d{4,6}$/.test(cleanPin)) {
+      throw new Error('Enter your 4 to 6-digit numeric Staff PIN.');
+    }
+
+    const res = await fetch('/api/auth/admin-staff-login', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({ phone: cleanPhone, pin: cleanPin })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success || !data?.token || !data?.user) {
+      throw new Error(data?.message || 'Invalid staff mobile number or PIN.');
+    }
+    return this.completeAdminStaffSignIn(data.token, data.user);
+  }
+
+  /**
+   * Send DiOTP SMS OTP for registered active Admin Staff login.
+   */
+  public async sendAdminStaffOtp(rawPhone: string): Promise<{
+    requestId: string;
+    expiresAt?: string;
+    retryAfter?: number;
+    previewOtp?: string;
+    message: string;
+  }> {
+    const cleanPhone = rawPhone.replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length !== 10) {
+      throw new Error('Enter a valid 10-digit registered mobile number.');
+    }
+    const res = await fetch('/api/auth/admin-staff-send-otp', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({ phone: cleanPhone })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success || !data?.request_id) {
+      throw new Error(data?.message || 'Unable to send staff verification OTP.');
+    }
+    return {
+      requestId: data.request_id,
+      expiresAt: data.expires_at,
+      retryAfter: data.retry_after,
+      previewOtp: data.previewOtp,
+      message: data.message || 'Verification OTP sent.'
+    };
+  }
+
+  /**
+   * Verify DiOTP SMS OTP and activate Admin Staff session.
+   */
+  public async verifyAdminStaffOtp(rawPhone: string, requestId: string, otp: string): Promise<User> {
+    const cleanPhone = rawPhone.replace(/\D/g, '').slice(-10);
+    const cleanOtp = otp.replace(/\D/g, '');
+    if (cleanPhone.length !== 10 || !requestId || cleanOtp.length < 4) {
+      throw new Error('Enter the 6-digit SMS OTP sent to your registered mobile.');
+    }
+    const res = await fetch('/api/auth/admin-staff-verify-otp', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({ phone: cleanPhone, request_id: requestId, otp: cleanOtp })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success || !data?.token || !data?.user) {
+      throw new Error(data?.message || 'Invalid or expired verification OTP.');
+    }
+    return this.completeAdminStaffSignIn(data.token, data.user);
   }
 
   /**

@@ -152,6 +152,7 @@ export default function App() {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [initialRole, setInitialRole] = useState<'customer' | 'driver' | 'admin'>('customer');
   const [initialLoginMethod, setInitialLoginMethod] = useState<'passcode' | 'otp'>('passcode');
+  const [initialAdminMode, setInitialAdminMode] = useState<'staff' | 'owner'>('staff');
 
   // Mobile App / APK Install Modal State
   const [showInstallModal, setShowInstallModal] = useState(false);
@@ -424,13 +425,15 @@ export default function App() {
     setShowSupportModal(true);
   };
 
-  // Verify Super Admin or designated RBAC Admin Staff permission
-  const isAuthorizedAdmin = currentUser && currentUser.role === 'admin' && (
-    currentUser.email.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase() ||
-    currentUser.id.includes('owner') ||
-    (currentUser.phone && currentUser.phone.replace(/\D/g, '').endsWith('9678944132')) ||
-    Boolean(currentUser.designation || currentUser.permissions)
-  );
+  // Verify Super Admin or designated non-blocked RBAC Admin Staff permission
+  const isAuthorizedAdmin =
+    currentUser &&
+    currentUser.role === 'admin' &&
+    !currentUser.isBlocked &&
+    (currentUser.email.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase() ||
+      currentUser.id.includes('owner') ||
+      (currentUser.phone && currentUser.phone.replace(/\D/g, '').endsWith('9678944132')) ||
+      Boolean(currentUser.designation || currentUser.permissions));
 
   // Zero-login Driver Link Web GPS Transmitter route
   if (driverLinkParams) {
@@ -493,24 +496,42 @@ export default function App() {
           <GuidesView pathname={currentPath} onOpenAuth={handleOpenAuthModal} />
         ) : !currentUser ? (
           isAdminRoute(currentPath) ? (
-            <div className="min-h-[60vh] flex flex-col items-center justify-center text-center p-6 sm:p-10 space-y-4 bg-white rounded-3xl border border-slate-200 shadow-sm max-w-lg mx-auto my-10">
+            <div className="min-h-[60vh] flex flex-col items-center justify-center text-center p-6 sm:p-10 space-y-5 bg-white rounded-3xl border border-slate-200 shadow-sm max-w-lg mx-auto my-10">
               <div className="w-14 h-14 rounded-2xl bg-[#171318] text-white flex items-center justify-center">
-                <ShieldCheck className="w-7 h-7" />
+                <ShieldCheck className="w-7 h-7 text-[#E83E83]" />
               </div>
-              <h1 className="text-xl sm:text-2xl font-black text-[#171318]">
-                Zuggi Operations Admin Panel
-              </h1>
-              <p className="text-xs sm:text-sm text-[#77717A] leading-relaxed">
-                Sign in with your authorized Super Admin credentials to monitor live GPS trips, review KYC &amp; fleet documents, settle partner commissions, and manage the Influencer Program.
-              </p>
-              <button
-                type="button"
-                onClick={() => handleOpenAuthModal('admin')}
-                className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#171318] hover:bg-black text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer"
-              >
-                <LogIn className="w-4 h-4" />
-                <span>Sign In as Super Admin</span>
-              </button>
+              <div className="space-y-1.5">
+                <h1 className="text-xl sm:text-2xl font-black text-[#171318]">
+                  Zuggi Admin Control Tower
+                </h1>
+                <p className="text-xs sm:text-sm text-[#77717A] leading-relaxed">
+                  Sign in with your individual Staff Mobile + PIN (or SMS OTP), or authenticate with Super Admin master credentials.
+                </p>
+              </div>
+              <div className="w-full space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInitialAdminMode('staff');
+                    handleOpenAuthModal('admin');
+                  }}
+                  className="w-full px-6 py-3 rounded-xl bg-[#E83E83] hover:bg-[#d62e73] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>Staff Member Login (Mobile + PIN / OTP)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInitialAdminMode('owner');
+                    handleOpenAuthModal('admin');
+                  }}
+                  className="w-full px-6 py-3 rounded-xl bg-[#171318] hover:bg-black text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Lock className="w-4 h-4 text-[#E83E83]" />
+                  <span>Super Admin Master Login</span>
+                </button>
+              </div>
             </div>
           ) : isBusinessDashboardRoute(currentPath) ? (
             <div className="min-h-[60vh] flex flex-col items-center justify-center text-center p-6 sm:p-10 space-y-4 bg-white rounded-3xl border border-slate-200 shadow-sm max-w-lg mx-auto my-10">
@@ -962,11 +983,12 @@ export default function App() {
         />
       )}
 
-      {/* Authentication Modal with Real SMS OTP & Owner Portal */}
+      {/* Authentication Modal with Real SMS OTP, Staff Login & Owner Portal */}
       <AuthModal
         isOpen={isAuthOpen}
         initialRole={initialRole}
         initialLoginMethod={initialLoginMethod}
+        initialAdminMode={initialAdminMode}
         portalMode={portalMode}
         onClose={() => setIsAuthOpen(false)}
         onLoginSuccess={(user) => {

@@ -41,6 +41,7 @@ import {
 } from '../../types';
 import { logisticsStore } from '../../services/store';
 import { zuggiOpsClient, type AdminCommissionRow } from '../../services/zuggiOpsClient';
+import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 import {
   ADMIN_NAV_ITEMS,
   ADMIN_ROLE_PRESETS,
@@ -1332,13 +1333,13 @@ export const AdminReportsModule: React.FC<AdminReportsModuleProps> = ({
       const veh = vehicles.find((v) => v.ownerId === p.id || v.assignedDriverId === p.id);
       const tripCount = bookings.filter((b) => b.driverId === p.id || b.transporterId === p.id).length;
       return [
-        p.id,
+        resolveDisplayPartnerId(p),
         p.name,
         p.phone,
         p.role,
         p.city,
-        veh?.registrationNumber || p.rcNumber || '',
-        veh?.category || '',
+        veh?.registrationNumber || veh?.vehicleNumber || p.rcNumber || '',
+        veh?.vehicleTypeLabel || veh?.category || '',
         p.dlNumber || '',
         p.pan || '',
         p.aadhaarNumber || '',

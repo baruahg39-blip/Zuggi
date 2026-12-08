@@ -1039,19 +1039,25 @@ class LogisticsStore {
           const rawKyc = String(raw?.kycStatus ?? raw?.kyc_status ?? nested.kycStatus ?? nested.kyc_status ?? '')
             .trim()
             .toUpperCase();
-          const kycUpper: 'PENDING' | 'APPROVED' | 'REJECTED' =
-            rawKyc === 'APPROVED' || rawKyc === 'VERIFIED'
-              ? 'APPROVED'
+          const kycUpper: 'PENDING' | 'VERIFIED' | 'APPROVED' | 'REJECTED' =
+            rawKyc === 'VERIFIED' || rawKyc === 'APPROVED'
+              ? 'VERIFIED'
               : rawKyc === 'REJECTED'
               ? 'REJECTED'
               : rawKyc === 'PENDING'
               ? 'PENDING'
               : raw?.isVerified || nested.isVerified
-              ? 'APPROVED'
+              ? 'VERIFIED'
               : 'PENDING';
           const createdIso = String(
             raw?.createdAt || raw?.created_at || nested.createdAt || nested.created_at || new Date().toISOString()
           );
+          const onboardingCompletedVal =
+            raw?.onboardingCompleted !== undefined
+              ? Boolean(raw.onboardingCompleted)
+              : nested.onboardingCompleted !== undefined
+              ? Boolean(nested.onboardingCompleted)
+              : kycUpper === 'VERIFIED';
           return {
             ...nested,
             ...raw,
@@ -1060,11 +1066,29 @@ class LogisticsStore {
             phone: String(raw?.phone || nested.phone || ''),
             email: String(raw?.email || nested.email || ''),
             role: (raw?.role || nested.role || 'shipper') as UserRole,
+            partnerCode: raw?.partnerCode || nested.partnerCode || raw?.partner_code || nested.partner_code,
+            onboardingCompleted: onboardingCompletedVal,
+            onboardingStep:
+              typeof raw?.onboardingStep === 'number'
+                ? raw.onboardingStep
+                : typeof nested.onboardingStep === 'number'
+                ? nested.onboardingStep
+                : undefined,
+            preferredRoutes: Array.isArray(raw?.preferredRoutes)
+              ? raw.preferredRoutes
+              : Array.isArray(nested.preferredRoutes)
+              ? nested.preferredRoutes
+              : undefined,
+            dlExpiry: raw?.dlExpiry || nested.dlExpiry,
+            devicePermissions: raw?.devicePermissions || nested.devicePermissions,
+            agreementAccepted: Boolean(raw?.agreementAccepted ?? nested.agreementAccepted ?? false),
+            agreementVersion: raw?.agreementVersion || nested.agreementVersion,
+            agreementAcceptedAt: raw?.agreementAcceptedAt || nested.agreementAcceptedAt,
             kycStatus: kycUpper,
             kyc_status: kycUpper.toLowerCase(),
             city: String(raw?.city || nested.city || 'Guwahati'),
             state: String(raw?.state || nested.state || 'Assam'),
-            isVerified: Boolean(raw?.isVerified ?? nested.isVerified ?? kycUpper === 'APPROVED'),
+            isVerified: Boolean(raw?.isVerified ?? nested.isVerified ?? kycUpper === 'VERIFIED'),
             isBlocked: Boolean(raw?.isBlocked ?? raw?.is_blocked ?? nested.isBlocked ?? nested.is_blocked ?? false),
             createdAt: createdIso,
             created_at: createdIso
@@ -1094,7 +1118,7 @@ class LogisticsStore {
             const existingVeh = cleanRemoteVehicles.find((v: CommercialVehicle) => v.ownerId === u.id);
             this.saveRegisteredProfile(u.phone, u, existingVeh);
           }
-          // Keep logged-in session synced in memory with backend verification, block status & saved bank details
+          // Keep logged-in session synced in memory with backend verification, block status & saved onboarding details
           if (
             currentUser &&
             u &&
@@ -1105,14 +1129,35 @@ class LogisticsStore {
           ) {
             this.currentUserMemory = {
               ...currentUser,
+              name: u.name || currentUser.name,
+              city: u.city || currentUser.city,
               phone: u.phone || currentUser.phone,
               email: u.email || currentUser.email,
+              partnerCode: u.partnerCode || currentUser.partnerCode,
+              onboardingCompleted:
+                u.onboardingCompleted !== undefined
+                  ? u.onboardingCompleted
+                  : currentUser.onboardingCompleted,
+              onboardingStep: u.onboardingStep ?? currentUser.onboardingStep,
+              preferredRoutes: u.preferredRoutes || currentUser.preferredRoutes,
+              dlNumber: u.dlNumber || currentUser.dlNumber,
+              dlExpiry: u.dlExpiry || currentUser.dlExpiry,
+              devicePermissions: u.devicePermissions || currentUser.devicePermissions,
+              agreementAccepted: u.agreementAccepted ?? currentUser.agreementAccepted,
+              agreementVersion: u.agreementVersion || currentUser.agreementVersion,
+              agreementAcceptedAt: u.agreementAcceptedAt || currentUser.agreementAcceptedAt,
+              aadhaarNumber: u.aadhaarNumber || currentUser.aadhaarNumber,
+              rcNumber: u.rcNumber || currentUser.rcNumber,
               selfieUrl: u.selfieUrl || currentUser.selfieUrl,
               dlUrl: u.dlUrl || currentUser.dlUrl,
               panUrl: u.panUrl || currentUser.panUrl,
               aadhaarUrl: u.aadhaarUrl || currentUser.aadhaarUrl,
               kycStatus: u.kycStatus || currentUser.kycStatus,
+              kyc_status: u.kyc_status || currentUser.kyc_status,
               kycRejectionReason: u.kycRejectionReason ?? currentUser.kycRejectionReason,
+              kycDocStatuses: u.kycDocStatuses || currentUser.kycDocStatuses,
+              kycDocNotes: u.kycDocNotes || currentUser.kycDocNotes,
+              accountStatus: u.accountStatus || currentUser.accountStatus,
               hasUnpaidCommission: Boolean(u.hasUnpaidCommission),
               pendingCommissionAmount: Number(u.pendingCommissionAmount || 0),
               isVerified: u.isVerified === true,
@@ -5288,32 +5333,69 @@ class LogisticsStore {
 
       const nextVerified = data.isVerified === true;
       const nextBlocked = Boolean(data.isBlocked);
+      const nextKycStatus: 'PENDING' | 'VERIFIED' | 'REJECTED' =
+        data.kycStatus === 'VERIFIED' || data.kycStatus === 'APPROVED' || nextVerified
+          ? 'VERIFIED'
+          : data.kycStatus === 'REJECTED'
+          ? 'REJECTED'
+          : 'PENDING';
       let changed = false;
+
+      const patchUserFields = (base: User): User => ({
+        ...base,
+        name: data.name || base.name,
+        city: data.city || base.city,
+        partnerCode: data.partnerCode || base.partnerCode,
+        onboardingCompleted:
+          data.onboardingCompleted !== undefined ? Boolean(data.onboardingCompleted) : base.onboardingCompleted,
+        onboardingStep: typeof data.onboardingStep === 'number' ? data.onboardingStep : base.onboardingStep,
+        preferredRoutes: Array.isArray(data.preferredRoutes) ? data.preferredRoutes : base.preferredRoutes,
+        kycStatus: nextKycStatus,
+        kyc_status: nextKycStatus.toLowerCase(),
+        kycRejectionReason: data.kycRejectionReason ?? base.kycRejectionReason,
+        kycDocStatuses: data.kycDocStatuses || base.kycDocStatuses,
+        kycDocNotes: data.kycDocNotes || base.kycDocNotes,
+        pan: data.pan || base.pan,
+        panUrl: data.panUrl || base.panUrl,
+        aadhaarNumber: data.aadhaarNumber || base.aadhaarNumber,
+        aadhaarUrl: data.aadhaarUrl || base.aadhaarUrl,
+        dlNumber: data.dlNumber || base.dlNumber,
+        dlExpiry: data.dlExpiry || base.dlExpiry,
+        dlUrl: data.dlUrl || base.dlUrl,
+        rcNumber: data.rcNumber || base.rcNumber,
+        selfieUrl: data.selfieUrl || base.selfieUrl,
+        bankDetails: data.bankDetails || base.bankDetails,
+        devicePermissions: data.devicePermissions || base.devicePermissions,
+        agreementAccepted: data.agreementAccepted !== undefined ? Boolean(data.agreementAccepted) : base.agreementAccepted,
+        agreementVersion: data.agreementVersion || base.agreementVersion,
+        agreementAcceptedAt: data.agreementAcceptedAt || base.agreementAcceptedAt,
+        isVerified: nextVerified,
+        isBlocked: nextBlocked,
+        blockedReason: data.blockedReason
+      });
 
       // Update user record in memory store
       const users = this.getUsers();
       const idx = users.findIndex((u) => u.id === user.id || (user.phone && u.phone === user.phone));
       if (idx >= 0) {
-        if (users[idx].isVerified !== nextVerified || Boolean(users[idx].isBlocked) !== nextBlocked) {
-          users[idx] = {
-            ...users[idx],
-            isVerified: nextVerified,
-            isBlocked: nextBlocked,
-            blockedReason: data.blockedReason
-          };
-          this.usersMemory = users;
-          changed = true;
-        }
+        users[idx] = patchUserFields(users[idx]);
+        this.usersMemory = users;
+        changed = true;
       }
 
-      // Sync vehicle verification statuses from backend
+      // Sync vehicle verification statuses & docs from backend
       if (Array.isArray(data.vehicles) && data.vehicles.length > 0) {
         const vehicles = this.getVehicles();
         data.vehicles.forEach((rv: any) => {
           const localVeh = vehicles.find((v) => v.id === rv.id || v.registrationNumber === rv.registrationNumber);
-          if (localVeh && (localVeh.verificationStatus !== rv.verificationStatus || Boolean(localVeh.isBlocked) !== Boolean(rv.isBlocked))) {
-            localVeh.verificationStatus = rv.verificationStatus;
+          if (localVeh) {
+            localVeh.verificationStatus = rv.verificationStatus || localVeh.verificationStatus;
             localVeh.isBlocked = Boolean(rv.isBlocked);
+            if (rv.vehicleNumber) localVeh.vehicleNumber = rv.vehicleNumber;
+            if (rv.vehicleTypeLabel) localVeh.vehicleTypeLabel = rv.vehicleTypeLabel;
+            if (rv.rcUrl) localVeh.rcUrl = rv.rcUrl;
+            if (rv.insuranceUrl) localVeh.insuranceUrl = rv.insuranceUrl;
+            if (rv.fitnessUrl) localVeh.fitnessUrl = rv.fitnessUrl;
             changed = true;
           }
         });
@@ -5341,22 +5423,21 @@ class LogisticsStore {
 
       // Update active currentUser session in memory
       const current = this.getCurrentUser();
-      if (current && current.id === user.id && (current.isVerified !== nextVerified || Boolean(current.isBlocked) !== nextBlocked)) {
-        this.currentUserMemory = {
-          ...current,
-          isVerified: nextVerified,
-          isBlocked: nextBlocked,
-          blockedReason: data.blockedReason
-        };
+      if (current && current.id === user.id) {
+        this.currentUserMemory = patchUserFields(current);
         changed = true;
       }
 
       if (changed) {
         this.triggerChange();
       }
-      return { isVerified: nextVerified, isBlocked: nextBlocked, status: data.status || (nextVerified ? 'APPROVED' : 'PENDING_APPROVAL') };
+      return {
+        isVerified: nextVerified,
+        isBlocked: nextBlocked,
+        status: data.status || (nextVerified ? 'VERIFIED' : nextKycStatus === 'REJECTED' ? 'REJECTED' : 'PENDING_APPROVAL')
+      };
     } catch {
-      return { isVerified: Boolean(user.isVerified), isBlocked: Boolean(user.isBlocked), status: user.isVerified ? 'APPROVED' : 'PENDING_APPROVAL' };
+      return { isVerified: Boolean(user.isVerified), isBlocked: Boolean(user.isBlocked), status: user.isVerified ? 'VERIFIED' : 'PENDING_APPROVAL' };
     }
   }
 
@@ -5401,12 +5482,20 @@ class LogisticsStore {
       };
     }
 
-    // Strict backend verification check: real drivers/owners MUST have Admin-approved isVerified === true
-    if (!user || user.isVerified !== true) {
+    // Strict backend verification check: real drivers/owners MUST have Admin-approved VERIFIED status
+    const isPartnerApproved = Boolean(
+      user &&
+        user.kycStatus !== 'REJECTED' &&
+        (user.kycStatus === 'VERIFIED' || user.kycStatus === 'APPROVED' || user.isVerified === true)
+    );
+    if (!user || !isPartnerApproved) {
       return {
         isEligible: false,
-        status: app ? app.status : 'SUBMITTED',
-        reason: 'Backend verification pending: Your new driver/owner account must be verified and approved by Zuggi Admin before you can bid on or accept loads.',
+        status: user?.kycStatus === 'REJECTED' ? 'REJECTED' : app ? app.status : 'SUBMITTED',
+        reason:
+          user?.kycStatus === 'REJECTED' && user.kycRejectionReason
+            ? `Verification rejected by Admin: ${user.kycRejectionReason}`
+            : 'Backend verification pending: Your new driver/owner account must be verified and approved by Zuggi Admin before you can bid on or accept loads.',
         application: app
       };
     }

@@ -51,8 +51,10 @@ import { FloatingWhatsAppButton } from './components/shared/FloatingWhatsAppButt
 import { DriverWebTrackingPage } from './components/tracking/DriverWebTrackingPage';
 import { PartnerPermissionsModal } from './components/partner/PartnerPermissionsModal';
 import { PartnerAppEntry } from './components/partner/PartnerAppEntry';
+import { PartnerOnboardingWizard } from './components/partner/PartnerOnboardingWizard';
 import { ShieldAlert, LogIn, Lock, Truck, Building2, ArrowRight, ShieldCheck } from 'lucide-react';
 import { AppPortalMode, detectPortalMode, isPartnerRole, navigateToPortal } from './utils/portalMode';
+import { isPartnerKycVerified, isPartnerUserRole } from './utils/partnerOnboarding';
 import {
   areCoreDriverPermissionsGranted,
   getDevicePermissionsSnapshot,
@@ -748,6 +750,18 @@ export default function App() {
               </>
             )}
 
+            {/* MANDATORY PARTNER ONBOARDING & VERIFICATION GATE (Blocks Load Board, Bidding & Trips until VERIFIED) */}
+            {isPartnerUserRole(currentUser.role) && !isPartnerKycVerified(currentUser) ? (
+              <PartnerOnboardingWizard
+                currentUser={currentUser}
+                onVerifiedUnlocked={(verifiedUser) => {
+                  setCurrentUser(verifiedUser);
+                  setDriverSubView('home');
+                }}
+                onOpenSupport={handleOpenSupport}
+              />
+            ) : (
+              <>
             {/* VIEW 2: VEHICLE OWNER DASHBOARD */}
             {currentUser.role === 'vehicle_owner' && (
               <>
@@ -859,6 +873,8 @@ export default function App() {
                 )}
               </>
             )}
+              </>
+            )}
 
             {/* VIEW 5: SUPER ADMIN PANEL */}
             {currentUser.role === 'admin' && (
@@ -891,8 +907,8 @@ export default function App() {
         </div>
       )}
 
-      {/* Mobile Fixed Bottom Navigation Bar */}
-      {currentUser && (
+      {/* Mobile Fixed Bottom Navigation Bar (hidden for unverified partners gated in Onboarding Wizard) */}
+      {currentUser && !(isPartnerUserRole(currentUser.role) && !isPartnerKycVerified(currentUser)) && (
         <MobileBottomNav
           currentUser={currentUser}
           activeDriverSubView={driverSubView === 'history' ? 'home' : driverSubView}

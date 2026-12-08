@@ -44,6 +44,7 @@ import {
 import { buildTransporterWhatsAppShareUrl } from '../../utils/whatsappLoadHelper';
 import { formatIstDateTime } from '../../utils/dateTime';
 import { dedupeById } from '../../utils/idempotency';
+import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 import { AdminFleetRadarMap } from '../maps/AdminFleetRadarMap';
 import { AdminWhatsAppLoadModal } from './AdminWhatsAppLoadModal';
 import {
@@ -86,18 +87,24 @@ function isShipperLikeRole(role?: string | null): boolean {
 
 function isPartnerLikeRole(role?: string | null): boolean {
   const r = String(role || '').trim().toLowerCase();
-  return r === 'driver' || r === 'transporter' || r === 'fleet_owner';
+  return (
+    r === 'driver' ||
+    r === 'transporter' ||
+    r === 'fleet_owner' ||
+    r === 'vehicle_owner' ||
+    r === 'fleet_partner'
+  );
 }
 
-function getNormalizedKycUpper(u: any): 'PENDING' | 'APPROVED' | 'REJECTED' {
+function getNormalizedKycUpper(u: any): 'PENDING' | 'VERIFIED' | 'APPROVED' | 'REJECTED' {
   const nested = u?.data && typeof u.data === 'object' ? u.data : {};
   const raw = String(u?.kycStatus ?? u?.kyc_status ?? nested.kycStatus ?? nested.kyc_status ?? '')
     .trim()
     .toUpperCase();
-  if (raw === 'APPROVED' || raw === 'VERIFIED') return 'APPROVED';
+  if (raw === 'VERIFIED' || raw === 'APPROVED') return 'VERIFIED';
   if (raw === 'REJECTED') return 'REJECTED';
   if (raw === 'PENDING') return 'PENDING';
-  return u?.isVerified || nested.isVerified ? 'APPROVED' : 'PENDING';
+  return u?.isVerified || nested.isVerified ? 'VERIFIED' : 'PENDING';
 }
 
 function normalizeAdminUserRow(raw: any): User {
@@ -133,12 +140,21 @@ function normalizeAdminUserRow(raw: any): User {
     dlUrl: raw?.dlUrl || raw?.dl_url || nested.dlUrl || nested.dl_url || undefined,
     panUrl: raw?.panUrl || raw?.pan_url || nested.panUrl || nested.pan_url || undefined,
     aadhaarUrl: raw?.aadhaarUrl || raw?.aadhaar_url || nested.aadhaarUrl || nested.aadhaar_url || undefined,
+    partnerCode: raw?.partnerCode ?? nested.partnerCode,
+    onboardingCompleted: raw?.onboardingCompleted ?? nested.onboardingCompleted,
+    onboardingStep: raw?.onboardingStep ?? nested.onboardingStep,
+    preferredRoutes: raw?.preferredRoutes ?? nested.preferredRoutes,
     dlNumber: raw?.dlNumber ?? nested.dlNumber,
+    dlExpiry: raw?.dlExpiry ?? nested.dlExpiry,
     aadhaarNumber: raw?.aadhaarNumber ?? nested.aadhaarNumber,
     rcNumber: raw?.rcNumber ?? nested.rcNumber,
     kycDocStatuses: raw?.kycDocStatuses ?? nested.kycDocStatuses,
     kycDocNotes: raw?.kycDocNotes ?? nested.kycDocNotes,
     accountStatus: raw?.accountStatus ?? nested.accountStatus,
+    devicePermissions: raw?.devicePermissions ?? nested.devicePermissions,
+    agreementAccepted: Boolean(raw?.agreementAccepted ?? nested.agreementAccepted ?? false),
+    agreementVersion: raw?.agreementVersion ?? nested.agreementVersion,
+    agreementAcceptedAt: raw?.agreementAcceptedAt ?? nested.agreementAcceptedAt,
     kycStatus: kycUpper,
     kyc_status: kycUpper.toLowerCase(),
     kycRejectionReason:
@@ -161,7 +177,9 @@ function normalizeAdminUserRow(raw: any): User {
         0
     ),
     isBlocked: Boolean(raw?.isBlocked ?? raw?.is_blocked ?? nested.isBlocked ?? nested.is_blocked ?? false),
-    isVerified: Boolean(raw?.isVerified ?? nested.isVerified ?? kycUpper === 'APPROVED'),
+    isVerified: Boolean(
+      raw?.isVerified ?? nested.isVerified ?? (kycUpper === 'VERIFIED' || kycUpper === 'APPROVED')
+    ),
     city: String(raw?.city || nested.city || 'Guwahati'),
     state: String(raw?.state || nested.state || 'Assam'),
     createdAt: createdIso,
@@ -181,7 +199,7 @@ function resolveDocStatus(
     if (vehicle.verificationStatus === 'rejected') return 'rejected';
     return 'pending';
   }
-  if (user.kycStatus === 'APPROVED' || user.isVerified) return 'verified';
+  if (user.kycStatus === 'VERIFIED' || user.kycStatus === 'APPROVED' || user.isVerified) return 'verified';
   if (user.kycStatus === 'REJECTED') return 'rejected';
   return 'pending';
 }
@@ -212,7 +230,12 @@ function resolvePartnerStatusLabel(user: User, pendingCommission: number): {
       className: 'bg-rose-50 text-rose-700 border-rose-200'
     };
   }
-  if (user.accountStatus === 'verified' || user.kycStatus === 'APPROVED' || user.isVerified) {
+  if (
+    user.accountStatus === 'verified' ||
+    user.kycStatus === 'VERIFIED' ||
+    user.kycStatus === 'APPROVED' ||
+    user.isVerified
+  ) {
     return {
       key: 'verified',
       label: 'Verified',
@@ -690,15 +713,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       if (!q) return true;
       return (
+        resolveDisplayPartnerId(p).toLowerCase().includes(q) ||
         p.id.toLowerCase().includes(q) ||
         (p.name || '').toLowerCase().includes(q) ||
         (p.phone || '').toLowerCase().includes(q) ||
-        (veh?.registrationNumber || p.rcNumber || '').toLowerCase().includes(q) ||
-        (veh?.category || '').toLowerCase().includes(q) ||
+        (veh?.registrationNumber || veh?.vehicleNumber || p.rcNumber || '').toLowerCase().includes(q) ||
+        (veh?.vehicleTypeLabel || veh?.category || '').toLowerCase().includes(q) ||
         (p.dlNumber || '').toLowerCase().includes(q) ||
         (p.pan || '').toLowerCase().includes(q) ||
         (p.aadhaarNumber || '').toLowerCase().includes(q) ||
-        (p.bankDetails?.accountNumber || p.bankDetails?.upiId || '').toLowerCase().includes(q)
+        (p.bankDetails?.bankName || p.bankDetails?.accountNumber || p.bankDetails?.upiId || '').toLowerCase().includes(q)
       );
     });
   }, [partners, vehicleByOwnerId, partnerMetricsMap, partnerSearch, partnerStatusFilter]);
@@ -1462,15 +1486,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                           return (
                             <tr key={partner.id} className="hover:bg-slate-50/80 transition-colors">
-                              <td className="py-2.5 px-3 align-top font-mono text-slate-700 whitespace-nowrap">
-                                {partner.id.slice(0, 14)}
+                              <td className="py-2.5 px-3 align-top font-mono font-semibold text-slate-900 whitespace-nowrap tabular-nums">
+                                {resolveDisplayPartnerId(partner)}
                               </td>
                               <td className="py-2.5 px-3 align-top">
                                 <div className="font-semibold text-slate-900 whitespace-nowrap">
                                   {partner.name || 'Unnamed Partner'}
                                 </div>
                                 <div className="text-[11px] text-slate-500 capitalize">
-                                  {partner.role} · {partner.city || 'Assam'}
+                                  {partner.role.replace('_', ' ')} · {partner.city || 'Assam'}
                                 </div>
                               </td>
                               <td className="py-2.5 px-3 align-top font-mono text-slate-700 whitespace-nowrap">
@@ -1478,7 +1502,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               </td>
                               <td className="py-2.5 px-3 align-top whitespace-nowrap">
                                 <div className="font-mono font-semibold text-slate-900">
-                                  {veh?.registrationNumber || partner.rcNumber || '—'}
+                                  {veh?.registrationNumber || veh?.vehicleNumber || partner.rcNumber || '—'}
                                 </div>
                                 <div className="mt-1 flex items-center gap-1">
                                   <span className="text-[10px] text-slate-500">RC:</span>
@@ -1488,7 +1512,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               <td className="py-2.5 px-3 align-top whitespace-nowrap">
                                 {veh ? (
                                   <div>
-                                    <div className="text-slate-800 font-medium">{veh.category}</div>
+                                    <div className="text-slate-800 font-medium">
+                                      {veh.vehicleTypeLabel || veh.category}
+                                    </div>
                                     <div className="text-[11px] text-slate-500">
                                       {veh.capacityTons ?? Number((veh.capacityKg / 1000).toFixed(1))}T ·{' '}
                                       {veh.bodyType || 'Open'}
@@ -1502,6 +1528,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 <div className="font-mono text-[11px] text-slate-700">
                                   {partner.dlNumber || (partner.dlUrl ? 'Uploaded' : '—')}
                                 </div>
+                                {partner.dlExpiry && (
+                                  <div className="text-[10px] font-mono text-slate-500">
+                                    Exp: {partner.dlExpiry}
+                                  </div>
+                                )}
                                 <div className="mt-1">
                                   <KycMiniBadge status={dlStatus} />
                                 </div>
@@ -1516,13 +1547,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               </td>
                               <td className="py-2.5 px-3 align-top whitespace-nowrap">
                                 {partner.bankDetails?.accountNumber || partner.bankDetails?.upiId ? (
-                                  <div>
-                                    <div className="font-mono text-[11px] text-slate-800">
+                                  <div className="space-y-0.5">
+                                    {partner.bankDetails?.bankName && (
+                                      <div className="text-[11px] font-semibold text-slate-900">
+                                        {partner.bankDetails.bankName}
+                                      </div>
+                                    )}
+                                    <div className="font-mono text-[11px] text-slate-800 tabular-nums">
                                       {partner.bankDetails?.accountNumber || partner.bankDetails?.upiId}
                                     </div>
                                     {partner.bankDetails?.ifscCode && (
                                       <div className="text-[10px] font-mono text-slate-500">
                                         IFSC: {partner.bankDetails.ifscCode}
+                                      </div>
+                                    )}
+                                    {partner.bankDetails?.accountNumber && partner.bankDetails?.upiId && (
+                                      <div className="text-[10px] font-mono text-slate-500">
+                                        UPI: {partner.bankDetails.upiId}
                                       </div>
                                     )}
                                   </div>

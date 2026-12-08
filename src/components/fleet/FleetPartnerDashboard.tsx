@@ -42,6 +42,7 @@ import { CommissionTermsModal } from '../commission/CommissionTermsModal';
 import { commissionClient, type CommissionAccessStatus } from '../../services/commissionClient';
 import { PartnerVerificationDocumentsPanel } from '../kyc/PartnerVerificationDocumentsPanel';
 import { kycClient, type KycEligibilityResult } from '../../services/kycClient';
+import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 
 interface FleetPartnerDashboardProps {
   currentUser: User;
@@ -430,9 +431,15 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
       <div className="bg-[#171318] text-white rounded-3xl p-6 sm:p-8 shadow-xl border border-gray-800">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#FFF0F6] text-[#E83E83] text-xs font-bold">
-              <Building2 className="w-3.5 h-3.5" />
-              <span>Fleet Partner Control Center</span>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-gray-300">
+              <span className="inline-flex items-center gap-1.5 text-[#E83E83] font-bold">
+                <Building2 className="w-3.5 h-3.5" />
+                <span>Fleet Partner Control Center</span>
+              </span>
+              <span className="text-gray-600" aria-hidden="true">·</span>
+              <span className="font-mono font-bold text-white tabular-nums">
+                Partner ID: {resolveDisplayPartnerId(currentUser)}
+              </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
               {currentUser.businessName || currentUser.name || 'Assam Regional Fleet'}

@@ -395,6 +395,17 @@ app.post('/api/auth/verify-otp', loginRateLimiter, async (req, res) => {
     const cachedUser = passcodeUserStore.get(clean10) || null;
     let userRecord: any = dbUser || null;
 
+    const computeServerPartnerCode = (seed: string): string => {
+      const clean = seed.trim() || 'partner';
+      let hash = 2166136261;
+      for (let i = 0; i < clean.length; i++) {
+        hash ^= clean.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+      }
+      const num = 1000 + (Math.abs(hash) % 9000);
+      return `ZUG-PRT-${num}`;
+    };
+
     if (!userRecord) {
       const nowIso = new Date().toISOString();
       const initialRole =
@@ -413,6 +424,13 @@ app.post('/api/auth/verify-otp', loginRateLimiter, async (req, res) => {
         state: cachedUser?.state || 'Assam',
         kyc_status: 'pending',
         kycStatus: 'PENDING',
+        ...(partnerRole
+          ? {
+              partnerCode: cachedUser?.partnerCode || computeServerPartnerCode(clean10),
+              onboardingCompleted: Boolean(cachedUser?.onboardingCompleted ?? false),
+              onboardingStep: typeof cachedUser?.onboardingStep === 'number' ? cachedUser.onboardingStep : 1
+            }
+          : {}),
         isVerified: partnerRole ? false : Boolean(cachedUser?.isVerified),
         hasPasscode: Boolean(cachedUser?.passcodeHash || cachedUser?.hasPasscode),
         created_at: cachedUser?.created_at || cachedUser?.createdAt || nowIso,
@@ -429,6 +447,16 @@ app.post('/api/auth/verify-otp', loginRateLimiter, async (req, res) => {
           `[Verify OTP -> Supabase Persisted] correlationId=${req.correlationId} userId=${userRecord.id} role=${userRecord.role}`
         );
       }
+    } else if (isPartnerRole(userRecord.role) && !userRecord.partnerCode) {
+      userRecord = {
+        ...userRecord,
+        partnerCode: computeServerPartnerCode(clean10 || String(userRecord.id || '')),
+        onboardingCompleted:
+          userRecord.onboardingCompleted !== undefined
+            ? Boolean(userRecord.onboardingCompleted)
+            : Boolean(userRecord.isVerified)
+      };
+      await upsertSupabaseRecords('zuggi_users', [userRecord], { isAdmin: true }).catch(() => {});
     }
     passcodeUserStore.set(clean10, userRecord);
 
@@ -503,7 +531,40 @@ function verifyPasscodeHash(passcode: string, storedHash: string): boolean {
 }
 
 function sanitizeUserForClient(user: any) {
-  return filterSelfUserFields(user);
+  const base = filterSelfUserFields(user);
+  if (!base || !user) return base;
+  const rawKyc = String(user.kycStatus ?? user.kyc_status ?? base.kycStatus ?? '').trim().toUpperCase();
+  const normalizedKyc =
+    rawKyc === 'VERIFIED' || rawKyc === 'APPROVED' || user.isVerified === true
+      ? 'VERIFIED'
+      : rawKyc === 'REJECTED'
+      ? 'REJECTED'
+      : 'PENDING';
+  return {
+    ...base,
+    kycStatus: normalizedKyc,
+    kyc_status: normalizedKyc.toLowerCase(),
+    partnerCode: user.partnerCode || user.partner_code || undefined,
+    onboardingCompleted:
+      user.onboardingCompleted !== undefined
+        ? Boolean(user.onboardingCompleted)
+        : user.onboarding_completed !== undefined
+        ? Boolean(user.onboarding_completed)
+        : normalizedKyc === 'VERIFIED',
+    onboardingStep: typeof user.onboardingStep === 'number' ? user.onboardingStep : undefined,
+    preferredRoutes: Array.isArray(user.preferredRoutes) ? user.preferredRoutes : undefined,
+    dlNumber: user.dlNumber || undefined,
+    dlExpiry: user.dlExpiry || undefined,
+    aadhaarNumber: user.aadhaarNumber || undefined,
+    rcNumber: user.rcNumber || undefined,
+    kycDocStatuses: user.kycDocStatuses || undefined,
+    kycDocNotes: user.kycDocNotes || undefined,
+    accountStatus: user.accountStatus || undefined,
+    devicePermissions: user.devicePermissions || undefined,
+    agreementAccepted: Boolean(user.agreementAccepted),
+    agreementVersion: user.agreementVersion || undefined,
+    agreementAcceptedAt: user.agreementAcceptedAt || undefined
+  };
 }
 
 // Authenticated self-profile hydration (keeps PII out of localStorage and refreshes in-memory session token)
@@ -1190,13 +1251,52 @@ app.get('/api/partner/verification-status', async (req, res) => {
 
     const vehicles = await findSupabaseVehiclesByOwner(String(authoritativeUser.id || userId));
     const verifiedVehicles = vehicles.filter((v: any) => v.verificationStatus === 'verified' && !v.isBlocked);
-    const isVerified = authoritativeUser.isVerified === true;
+    const rawKyc = String(authoritativeUser.kycStatus ?? authoritativeUser.kyc_status ?? '').trim().toUpperCase();
+    const isRejected = rawKyc === 'REJECTED' || authoritativeUser.accountStatus === 'rejected';
+    const isVerified =
+      !isRejected &&
+      !Boolean(authoritativeUser.isBlocked) &&
+      (authoritativeUser.isVerified === true ||
+        rawKyc === 'VERIFIED' ||
+        rawKyc === 'APPROVED' ||
+        authoritativeUser.accountStatus === 'verified');
     const isBlocked = Boolean(authoritativeUser.isBlocked);
+    const normalizedKycStatus = isVerified ? 'VERIFIED' : isRejected ? 'REJECTED' : 'PENDING';
 
     return res.json({
       success: true,
       found: true,
       userId: authoritativeUser.id,
+      partnerCode: authoritativeUser.partnerCode || authoritativeUser.partner_code || undefined,
+      onboardingCompleted:
+        authoritativeUser.onboardingCompleted !== undefined
+          ? Boolean(authoritativeUser.onboardingCompleted)
+          : isVerified,
+      onboardingStep:
+        typeof authoritativeUser.onboardingStep === 'number' ? authoritativeUser.onboardingStep : undefined,
+      preferredRoutes: Array.isArray(authoritativeUser.preferredRoutes)
+        ? authoritativeUser.preferredRoutes
+        : undefined,
+      kycStatus: normalizedKycStatus,
+      kycRejectionReason: authoritativeUser.kycRejectionReason || undefined,
+      kycDocStatuses: authoritativeUser.kycDocStatuses || undefined,
+      kycDocNotes: authoritativeUser.kycDocNotes || undefined,
+      name: authoritativeUser.name || '',
+      city: authoritativeUser.city || 'Guwahati',
+      pan: authoritativeUser.pan || undefined,
+      panUrl: authoritativeUser.panUrl || undefined,
+      aadhaarNumber: authoritativeUser.aadhaarNumber || undefined,
+      aadhaarUrl: authoritativeUser.aadhaarUrl || undefined,
+      dlNumber: authoritativeUser.dlNumber || undefined,
+      dlExpiry: authoritativeUser.dlExpiry || undefined,
+      dlUrl: authoritativeUser.dlUrl || undefined,
+      rcNumber: authoritativeUser.rcNumber || undefined,
+      selfieUrl: authoritativeUser.selfieUrl || undefined,
+      bankDetails: authoritativeUser.bankDetails || undefined,
+      devicePermissions: authoritativeUser.devicePermissions || undefined,
+      agreementAccepted: Boolean(authoritativeUser.agreementAccepted),
+      agreementVersion: authoritativeUser.agreementVersion || undefined,
+      agreementAcceptedAt: authoritativeUser.agreementAcceptedAt || undefined,
       isVerified,
       isBlocked,
       blockedReason: authoritativeUser.blockedReason || undefined,
@@ -1205,10 +1305,18 @@ app.get('/api/partner/verification-status', async (req, res) => {
       vehicles: vehicles.map((v: any) => ({
         id: v.id,
         registrationNumber: v.registrationNumber,
+        vehicleNumber: v.vehicleNumber || v.registrationNumber,
+        vehicleTypeLabel: v.vehicleTypeLabel || v.modelName,
+        category: v.category,
+        capacityTons: v.capacityTons,
+        capacityKg: v.capacityKg,
+        rcUrl: v.rcUrl,
+        insuranceUrl: v.insuranceUrl,
+        fitnessUrl: v.fitnessUrl,
         verificationStatus: v.verificationStatus || 'pending',
         isBlocked: Boolean(v.isBlocked)
       })),
-      status: isBlocked ? 'SUSPENDED' : isVerified ? 'APPROVED' : 'PENDING_APPROVAL'
+      status: isBlocked ? 'SUSPENDED' : isVerified ? 'VERIFIED' : isRejected ? 'REJECTED' : 'PENDING_APPROVAL'
     });
   } catch (err: any) {
     console.error(`[Partner Verification Status Error] correlationId=${req.correlationId} code=${err?.code || 'status_error'}`);
@@ -1243,6 +1351,10 @@ app.post('/api/admin/partners/verify', async (req, res) => {
       const updatedUser = {
         ...targetUser,
         isVerified: isApproved,
+        kycStatus: isApproved ? 'VERIFIED' : 'PENDING',
+        kyc_status: isApproved ? 'verified' : 'pending',
+        accountStatus: isApproved ? 'verified' : 'pending',
+        onboardingCompleted: isApproved ? true : Boolean(targetUser.onboardingCompleted),
         verifiedAt: isApproved ? new Date().toISOString() : undefined,
         verificationNotes: notes ? String(notes).slice(0, 400) : undefined
       };

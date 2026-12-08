@@ -1,0 +1,2341 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Bell,
+  Building2,
+  Camera,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ClipboardCopy,
+  Clock,
+  CreditCard,
+  FileCheck2,
+  FileSignature,
+  FileText,
+  Loader2,
+  MapPin,
+  MessageCircle,
+  Navigation,
+  RefreshCw,
+  ShieldCheck,
+  Truck,
+  Upload,
+  UserCheck,
+  X
+} from 'lucide-react';
+import type { CommercialVehicle, User, VehicleCategoryType } from '../../types';
+import { logisticsStore } from '../../services/store';
+import { showToast } from '../shared/Toast';
+import {
+  PARTNER_OPERATING_HUBS,
+  PARTNER_POPULAR_ROUTES,
+  PARTNER_VEHICLE_TYPES,
+  compressImageFileToDataUrl,
+  getPartnerSupportWhatsAppUrl,
+  isPartnerKycRejected,
+  isPartnerKycVerified,
+  resolveDisplayPartnerId
+} from '../../utils/partnerOnboarding';
+import {
+  type DevicePermissionState,
+  getDevicePermissionsSnapshot,
+  hasAcknowledgedPartnerPermissions,
+  markPartnerPermissionsAcknowledged,
+  requestCameraPermission,
+  requestLocationPermission,
+  requestNotificationPermission
+} from '../../utils/devicePermissions';
+import { formatIstDateTime } from '../../utils/dateTime';
+
+interface PartnerOnboardingWizardProps {
+  currentUser: User;
+  onVerifiedUnlocked: (updatedUser: User) => void;
+  onOpenSupport?: () => void;
+}
+
+const AGREEMENT_VERSION = 'v1.0';
+
+const STEP_META = [
+  { num: 1, title: 'Basic & Operating Hub', short: 'Location', desc: 'Name, hub city & routes' },
+  { num: 2, title: 'Identity KYC', short: 'Identity', desc: 'PAN, Aadhaar & Driving License' },
+  { num: 3, title: 'Vehicle & Documents', short: 'Vehicle', desc: 'Truck specs, RC, Insurance & Fitness' },
+  { num: 4, title: 'Live Selfie Verification', short: 'Selfie', desc: 'Clear portrait for driver match' },
+  { num: 5, title: 'Bank & Payout Account', short: 'Bank', desc: 'Direct settlement & UPI details' },
+  { num: 6, title: 'Partner Agreement & T&C', short: 'Agreement', desc: 'Digital service & commission terms' }
+] as const;
+
+const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below
+  }
+  try {
+    const el = document.createElement('textarea');
+    el.value = text;
+    el.setAttribute('readonly', '');
+    el.style.position = 'fixed';
+    el.style.left = '-9999px';
+    document.body.appendChild(el);
+    el.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(el);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = ({
+  currentUser,
+  onVerifiedUnlocked,
+  onOpenSupport
+}) => {
+  const [liveUser, setLiveUser] = useState<User>(currentUser);
+  const [existingVehicle, setExistingVehicle] = useState<CommercialVehicle | null>(() => {
+    const all = logisticsStore.getVehicles();
+    return all.find((v) => v.ownerId === currentUser.id || v.assignedDriverId === currentUser.id) || null;
+  });
+
+  const partnerCode = useMemo(() => resolveDisplayPartnerId(liveUser), [liveUser]);
+  const isRejected = isPartnerKycRejected(liveUser);
+  const isPendingReview = Boolean(liveUser.onboardingCompleted) && !isRejected && !isPartnerKycVerified(liveUser);
+
+  // Pre-onboarding Swiggy/Shipsy-style Device Permissions Gate (shown before Step 1 if not yet acknowledged)
+  const [showPermissionsGate, setShowPermissionsGate] = useState<boolean>(() => {
+    if (liveUser.onboardingCompleted) return false;
+    if (liveUser.devicePermissions?.acknowledged) return false;
+    return !hasAcknowledgedPartnerPermissions(liveUser.id);
+  });
+  const [permLocation, setPermLocation] = useState<DevicePermissionState>(
+    liveUser.devicePermissions?.location || 'prompt'
+  );
+  const [permCamera, setPermCamera] = useState<DevicePermissionState>(
+    liveUser.devicePermissions?.camera || 'prompt'
+  );
+  const [permNotifications, setPermNotifications] = useState<DevicePermissionState>(
+    liveUser.devicePermissions?.notifications || 'prompt'
+  );
+  const [requestingPermissions, setRequestingPermissions] = useState<boolean>(false);
+  const [showPermissionStatusPanel, setShowPermissionStatusPanel] = useState<boolean>(false);
+
+  // Allow switching from Pending / Rejected status view into the editable 6-step wizard
+  const [isEditingWizard, setIsEditingWizard] = useState<boolean>(() => !liveUser.onboardingCompleted);
+  const [step, setStep] = useState<number>(() => {
+    const saved = Number(liveUser.onboardingStep || 1);
+    return saved >= 1 && saved <= 6 ? saved : 1;
+  });
+
+  // Step 1: Basic & Operating Location
+  const [fullName, setFullName] = useState<string>(liveUser.name || '');
+  const initialIsPresetHub = PARTNER_OPERATING_HUBS.includes(liveUser.city as any);
+  const [hubSelection, setHubSelection] = useState<string>(
+    initialIsPresetHub ? liveUser.city : liveUser.city ? 'Other' : 'Guwahati'
+  );
+  const [customCity, setCustomCity] = useState<string>(initialIsPresetHub ? '' : liveUser.city || '');
+  const [preferredRoutes, setPreferredRoutes] = useState<string[]>(
+    Array.isArray(liveUser.preferredRoutes) && liveUser.preferredRoutes.length > 0
+      ? liveUser.preferredRoutes
+      : ['Guwahati ↔ Dibrugarh']
+  );
+  const [customRouteInput, setCustomRouteInput] = useState<string>('');
+
+  // Step 2: Identity KYC
+  const [panNumber, setPanNumber] = useState<string>(liveUser.pan || '');
+  const [panUrl, setPanUrl] = useState<string>(liveUser.panUrl || '');
+  const [aadhaarNumber, setAadhaarNumber] = useState<string>(liveUser.aadhaarNumber || '');
+  const [aadhaarUrl, setAadhaarUrl] = useState<string>(liveUser.aadhaarUrl || '');
+  const [dlNumber, setDlNumber] = useState<string>(liveUser.dlNumber || '');
+  const [dlExpiry, setDlExpiry] = useState<string>(liveUser.dlExpiry || '');
+  const [dlUrl, setDlUrl] = useState<string>(liveUser.dlUrl || '');
+
+  // Step 3: Vehicle Details & Documents
+  const [vehicleNumber, setVehicleNumber] = useState<string>(
+    existingVehicle?.vehicleNumber || existingVehicle?.registrationNumber || liveUser.rcNumber || ''
+  );
+  const [vehicleTypeLabel, setVehicleTypeLabel] = useState<string>(() => {
+    if (existingVehicle?.vehicleTypeLabel) return existingVehicle.vehicleTypeLabel;
+    const match = PARTNER_VEHICLE_TYPES.find((t) => t.category === existingVehicle?.category);
+    return match?.label || '17ft';
+  });
+  const [capacityTons, setCapacityTons] = useState<string>(() => {
+    if (existingVehicle?.capacityTons) return String(existingVehicle.capacityTons);
+    if (existingVehicle?.capacityKg) return String(Number((existingVehicle.capacityKg / 1000).toFixed(1)));
+    return '6.5';
+  });
+  const [rcUrl, setRcUrl] = useState<string>(existingVehicle?.rcUrl || '');
+  const [insuranceUrl, setInsuranceUrl] = useState<string>(existingVehicle?.insuranceUrl || '');
+  const [fitnessUrl, setFitnessUrl] = useState<string>(existingVehicle?.fitnessUrl || '');
+
+  // Step 4: Live Selfie Verification
+  const [selfieUrl, setSelfieUrl] = useState<string>(liveUser.selfieUrl || '');
+  const [cameraActive, setCameraActive] = useState<boolean>(false);
+  const [cameraError, setCameraError] = useState<string>('');
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  // Step 5: Bank Account & Payout Details
+  const [accountHolderName, setAccountHolderName] = useState<string>(
+    liveUser.bankDetails?.accountHolderName || liveUser.name || ''
+  );
+  const [accountNumber, setAccountNumber] = useState<string>(
+    liveUser.bankDetails?.accountNumber && !liveUser.bankDetails.accountNumber.includes('*')
+      ? liveUser.bankDetails.accountNumber
+      : ''
+  );
+  const [confirmAccountNumber, setConfirmAccountNumber] = useState<string>(
+    liveUser.bankDetails?.accountNumber && !liveUser.bankDetails.accountNumber.includes('*')
+      ? liveUser.bankDetails.accountNumber
+      : ''
+  );
+  const [ifscCode, setIfscCode] = useState<string>(liveUser.bankDetails?.ifscCode || '');
+  const [bankName, setBankName] = useState<string>(liveUser.bankDetails?.bankName || '');
+  const [upiId, setUpiId] = useState<string>(liveUser.bankDetails?.upiId || '');
+
+  // Step 6: Partner Service Agreement & T&C Digital Acceptance
+  const [acceptedTermsAndPrivacy, setAcceptedTermsAndPrivacy] = useState<boolean>(
+    Boolean(liveUser.agreementAccepted)
+  );
+  const [acceptedCommissionAndPod, setAcceptedCommissionAndPod] = useState<boolean>(
+    Boolean(liveUser.agreementAccepted)
+  );
+
+  // UI & Save States
+  const [savingStep, setSavingStep] = useState<boolean>(false);
+  const isSavingRef = useRef<boolean>(false);
+  const [uploadingField, setUploadingField] = useState<string | null>(null);
+  const [checkingStatus, setCheckingStatus] = useState<boolean>(false);
+  const [copiedId, setCopiedId] = useState<boolean>(false);
+  const [stepError, setStepError] = useState<string>('');
+  const hydratedOnceRef = useRef<boolean>(false);
+
+  // Read live browser/TWA permission snapshot on mount and when permissions gate opens
+  useEffect(() => {
+    let mounted = true;
+    const refreshPermSnapshot = async () => {
+      const snap = await getDevicePermissionsSnapshot();
+      if (!mounted) return;
+      setPermLocation(snap.location);
+      setPermCamera(snap.camera);
+      setPermNotifications(snap.notifications);
+    };
+    void refreshPermSnapshot();
+    const onFocus = () => void refreshPermSnapshot();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      mounted = false;
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [showPermissionsGate]);
+
+  // Stop live webcam stream cleanly on unmount or step change
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setCameraActive(false);
+  };
+
+  useEffect(() => {
+    return () => stopCamera();
+  }, []);
+
+  useEffect(() => {
+    if (step !== 4) stopCamera();
+  }, [step]);
+
+  // Ensure Partner ID (`ZUG-PRT-XXXX`) is persisted immediately on first load if missing
+  useEffect(() => {
+    if (liveUser.partnerCode) return;
+    const assignedCode = resolveDisplayPartnerId(liveUser);
+    const updated: User = {
+      ...liveUser,
+      partnerCode: assignedCode
+    };
+    setLiveUser(updated);
+    logisticsStore.setCurrentUser(updated);
+    void logisticsStore.saveUserAndSync(updated, { silent: true });
+  }, [liveUser.id, liveUser.partnerCode]);
+
+  // Hydrate latest onboarding + KYC status from server on mount and subscribe to store updates
+  useEffect(() => {
+    let active = true;
+    const syncFromStore = () => {
+      if (!active) return;
+      const fresh = logisticsStore.getCurrentUser() || logisticsStore.getUserById(currentUser.id) || currentUser;
+      setLiveUser(fresh);
+      if (isPartnerKycVerified(fresh)) {
+        onVerifiedUnlocked(fresh);
+        return;
+      }
+      const veh =
+        logisticsStore
+          .getVehicles()
+          .find((v) => v.ownerId === fresh.id || v.assignedDriverId === fresh.id) || null;
+      if (veh) setExistingVehicle(veh);
+    };
+
+    const hydrateLiveStatus = async () => {
+      const status = await logisticsStore.refreshPartnerVerificationStatus(currentUser);
+      if (!active) return;
+      const fresh = logisticsStore.getCurrentUser() || currentUser;
+      setLiveUser(fresh);
+      if (status.isVerified || isPartnerKycVerified(fresh)) {
+        onVerifiedUnlocked(fresh);
+        return;
+      }
+
+      if (!hydratedOnceRef.current) {
+        hydratedOnceRef.current = true;
+        if (fresh.name) setFullName((prev) => prev || fresh.name);
+        if (fresh.city) {
+          if (PARTNER_OPERATING_HUBS.includes(fresh.city as any)) {
+            setHubSelection(fresh.city);
+          } else {
+            setHubSelection('Other');
+            setCustomCity(fresh.city);
+          }
+        }
+        if (Array.isArray(fresh.preferredRoutes) && fresh.preferredRoutes.length > 0) {
+          setPreferredRoutes(fresh.preferredRoutes);
+        }
+        if (fresh.pan) setPanNumber((prev) => prev || fresh.pan || '');
+        if (fresh.panUrl) setPanUrl((prev) => prev || fresh.panUrl || '');
+        if (fresh.aadhaarNumber) setAadhaarNumber((prev) => prev || fresh.aadhaarNumber || '');
+        if (fresh.aadhaarUrl) setAadhaarUrl((prev) => prev || fresh.aadhaarUrl || '');
+        if (fresh.dlNumber) setDlNumber((prev) => prev || fresh.dlNumber || '');
+        if (fresh.dlExpiry) setDlExpiry((prev) => prev || fresh.dlExpiry || '');
+        if (fresh.dlUrl) setDlUrl((prev) => prev || fresh.dlUrl || '');
+        if (fresh.selfieUrl) setSelfieUrl((prev) => prev || fresh.selfieUrl || '');
+        if (fresh.bankDetails) {
+          if (fresh.bankDetails.accountHolderName) {
+            setAccountHolderName((prev) => prev || fresh.bankDetails?.accountHolderName || '');
+          }
+          if (fresh.bankDetails.bankName) setBankName((prev) => prev || fresh.bankDetails?.bankName || '');
+          if (fresh.bankDetails.ifscCode) setIfscCode((prev) => prev || fresh.bankDetails?.ifscCode || '');
+          if (fresh.bankDetails.upiId) setUpiId((prev) => prev || fresh.bankDetails?.upiId || '');
+          if (fresh.bankDetails.accountNumber && !fresh.bankDetails.accountNumber.includes('*')) {
+            setAccountNumber((prev) => prev || fresh.bankDetails?.accountNumber || '');
+            setConfirmAccountNumber((prev) => prev || fresh.bankDetails?.accountNumber || '');
+          }
+        }
+        const veh =
+          logisticsStore
+            .getVehicles()
+            .find((v) => v.ownerId === fresh.id || v.assignedDriverId === fresh.id) || null;
+        if (veh) {
+          setExistingVehicle(veh);
+          setVehicleNumber((prev) => prev || veh.vehicleNumber || veh.registrationNumber || '');
+          if (veh.vehicleTypeLabel) setVehicleTypeLabel(veh.vehicleTypeLabel);
+          if (veh.capacityTons) setCapacityTons(String(veh.capacityTons));
+          if (veh.rcUrl) setRcUrl((prev) => prev || veh.rcUrl || '');
+          if (veh.insuranceUrl) setInsuranceUrl((prev) => prev || veh.insuranceUrl || '');
+          if (veh.fitnessUrl) setFitnessUrl((prev) => prev || veh.fitnessUrl || '');
+        }
+        if (fresh.devicePermissions?.acknowledged) {
+          setShowPermissionsGate(false);
+        }
+        if (fresh.agreementAccepted) {
+          setAcceptedTermsAndPrivacy(true);
+          setAcceptedCommissionAndPod(true);
+        }
+        if (fresh.onboardingCompleted && !isPartnerKycRejected(fresh)) {
+          setIsEditingWizard(false);
+        } else if (isPartnerKycRejected(fresh)) {
+          setIsEditingWizard(false);
+        }
+      }
+    };
+
+    void hydrateLiveStatus();
+    const unsub = logisticsStore.subscribe(syncFromStore);
+    // Gentle background verification polling when waiting for Admin approval
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void logisticsStore.refreshPartnerVerificationStatus(currentUser).then((res) => {
+          if (!active) return;
+          const updated = logisticsStore.getCurrentUser();
+          if (updated && (res.isVerified || isPartnerKycVerified(updated))) {
+            showToast('Your Partner KYC is Verified! Full Load Board access unlocked.', 'success');
+            onVerifiedUnlocked(updated);
+          }
+        });
+      }
+    }, 20000);
+
+    return () => {
+      active = false;
+      unsub();
+      window.clearInterval(pollInterval);
+    };
+  }, [currentUser.id]);
+
+  const handleCopyPartnerId = async () => {
+    const ok = await copyText(partnerCode);
+    if (ok) {
+      setCopiedId(true);
+      showToast(`Partner ID ${partnerCode} copied.`, 'success');
+      setTimeout(() => setCopiedId(false), 2000);
+    }
+  };
+
+  const persistDevicePermissionsToProfile = async (
+    nextLoc: DevicePermissionState,
+    nextCam: DevicePermissionState,
+    nextNotif: DevicePermissionState,
+    acknowledged: boolean
+  ) => {
+    const nextPermissions = {
+      location: nextLoc,
+      camera: nextCam,
+      notifications: nextNotif,
+      acknowledged,
+      updatedAt: new Date().toISOString()
+    };
+    const updated: User = {
+      ...liveUser,
+      partnerCode,
+      devicePermissions: nextPermissions
+    };
+    setLiveUser(updated);
+    logisticsStore.setCurrentUser(updated);
+    if (acknowledged) {
+      markPartnerPermissionsAcknowledged(liveUser.id);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('zuggi-permissions-updated'));
+      }
+    }
+    await logisticsStore.saveUserAndSync(updated, { silent: true });
+  };
+
+  const handleGrantAllPermissionsAndContinue = async () => {
+    if (requestingPermissions) return;
+    setRequestingPermissions(true);
+    try {
+      let nextLoc: DevicePermissionState = permLocation;
+      let nextCam: DevicePermissionState = permCamera;
+      let nextNotif: DevicePermissionState = permNotifications;
+
+      // 1. Trigger Geolocation permission (navigator.geolocation.getCurrentPosition)
+      try {
+        const locRes = await requestLocationPermission();
+        nextLoc = locRes.status;
+        setPermLocation(nextLoc);
+      } catch {
+        nextLoc = permLocation;
+      }
+
+      // 2. Trigger Notifications permission (Notification.requestPermission)
+      try {
+        const notifRes = await requestNotificationPermission();
+        nextNotif = notifRes.status;
+        setPermNotifications(nextNotif);
+      } catch {
+        nextNotif = permNotifications;
+      }
+
+      // 3. Check/request Camera permission gracefully (never blocks continuation if desktop/iframe blocks it)
+      try {
+        const camRes = await requestCameraPermission();
+        nextCam = camRes.status;
+        setPermCamera(nextCam);
+      } catch {
+        const snap = await getDevicePermissionsSnapshot();
+        nextCam = snap.camera;
+        setPermCamera(nextCam);
+      }
+
+      await persistDevicePermissionsToProfile(nextLoc, nextCam, nextNotif, true);
+
+      const grantedCount = [nextLoc, nextCam, nextNotif].filter((s) => s === 'granted').length;
+      if (grantedCount === 3) {
+        showToast('All essential permissions granted! Starting onboarding.', 'success');
+      } else {
+        showToast('Permission preferences recorded. You can update blocked permissions anytime.', 'info');
+      }
+      setShowPermissionsGate(false);
+    } finally {
+      setRequestingPermissions(false);
+    }
+  };
+
+  const handleSinglePermissionRequest = async (type: 'location' | 'camera' | 'notifications') => {
+    if (requestingPermissions) return;
+    setRequestingPermissions(true);
+    try {
+      let nextLoc = permLocation;
+      let nextCam = permCamera;
+      let nextNotif = permNotifications;
+
+      if (type === 'location') {
+        const res = await requestLocationPermission();
+        nextLoc = res.status;
+        setPermLocation(nextLoc);
+        showToast(
+          res.status === 'granted' ? 'Location access enabled.' : res.error || 'Location permission not granted.',
+          res.status === 'granted' ? 'success' : 'info'
+        );
+      } else if (type === 'camera') {
+        const res = await requestCameraPermission();
+        nextCam = res.status;
+        setPermCamera(nextCam);
+        showToast(
+          res.status === 'granted' ? 'Camera access enabled.' : res.error || 'Camera permission not granted.',
+          res.status === 'granted' ? 'success' : 'info'
+        );
+      } else {
+        const res = await requestNotificationPermission();
+        nextNotif = res.status;
+        setPermNotifications(nextNotif);
+        showToast(
+          res.status === 'granted'
+            ? 'Notification alerts enabled.'
+            : res.error || 'Notification permission not granted.',
+          res.status === 'granted' ? 'success' : 'info'
+        );
+      }
+
+      await persistDevicePermissionsToProfile(
+        nextLoc,
+        nextCam,
+        nextNotif,
+        Boolean(liveUser.devicePermissions?.acknowledged || !showPermissionsGate)
+      );
+    } finally {
+      setRequestingPermissions(false);
+    }
+  };
+
+  const handleContinuePermissionsLater = async () => {
+    if (requestingPermissions) return;
+    setRequestingPermissions(true);
+    try {
+      const snap = await getDevicePermissionsSnapshot();
+      setPermLocation(snap.location);
+      setPermCamera(snap.camera);
+      setPermNotifications(snap.notifications);
+      await persistDevicePermissionsToProfile(snap.location, snap.camera, snap.notifications, true);
+      setShowPermissionsGate(false);
+    } finally {
+      setRequestingPermissions(false);
+    }
+  };
+
+  const handleRefreshStatus = async () => {
+    if (checkingStatus) return;
+    setCheckingStatus(true);
+    try {
+      await logisticsStore.forceLiveRefresh();
+      const status = await logisticsStore.refreshPartnerVerificationStatus(liveUser);
+      const fresh = logisticsStore.getCurrentUser() || liveUser;
+      setLiveUser(fresh);
+      if (status.isVerified || isPartnerKycVerified(fresh)) {
+        showToast('Verification approved! Unlocking Partner Load Board.', 'success');
+        onVerifiedUnlocked(fresh);
+      } else if (isPartnerKycRejected(fresh)) {
+        showToast('Your verification needs updates. Review the Admin note below.', 'error');
+      } else {
+        showToast('Your profile is still under review by Zuggi Operations.', 'info');
+      }
+    } finally {
+      setCheckingStatus(false);
+    }
+  };
+
+  const handlePhotoSelect = async (
+    fieldKey: string,
+    file: File | null,
+    setter: (dataUrl: string) => void
+  ) => {
+    if (!file) return;
+    setStepError('');
+    setUploadingField(fieldKey);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      setter(dataUrl);
+      showToast('Document photo attached and optimized.', 'success');
+    } catch (err: any) {
+      const msg = err?.message || 'Could not process image file.';
+      setStepError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setUploadingField(null);
+    }
+  };
+
+  const startLiveCamera = async () => {
+    setCameraError('');
+    if (!navigator?.mediaDevices?.getUserMedia) {
+      setCameraError('Live camera preview is unavailable here. Use the "Upload / Take Selfie" button below.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 720 } },
+        audio: false
+      });
+      streamRef.current = stream;
+      setCameraActive(true);
+      window.setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          void videoRef.current.play().catch(() => {});
+        }
+      }, 60);
+    } catch {
+      setCameraError('Camera permission was blocked or unavailable. Use "Upload / Take Selfie" instead.');
+    }
+  };
+
+  const captureFromCamera = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return;
+    const canvas = document.createElement('canvas');
+    const maxDim = 960;
+    const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const captured = canvas.toDataURL('image/jpeg', 0.82);
+    setSelfieUrl(captured);
+    stopCamera();
+    showToast('Selfie captured successfully.', 'success');
+  };
+
+  const togglePreferredRoute = (route: string) => {
+    setPreferredRoutes((prev) =>
+      prev.includes(route) ? prev.filter((r) => r !== route) : [...prev, route]
+    );
+  };
+
+  const handleAddCustomRoute = () => {
+    const cleaned = customRouteInput.trim();
+    if (!cleaned) return;
+    if (!preferredRoutes.includes(cleaned)) {
+      setPreferredRoutes((prev) => [...prev, cleaned]);
+    }
+    setCustomRouteInput('');
+  };
+
+  const resolvedCity = hubSelection === 'Other' ? customCity.trim() : hubSelection;
+
+  const validateCurrentStep = (targetStep: number): string | null => {
+    if (targetStep === 1) {
+      if (!fullName.trim() || fullName.trim().length < 2) {
+        return 'Please enter your full name as printed on your PAN / Driving License.';
+      }
+      if (!resolvedCity) {
+        return 'Please select or enter your primary operating city/hub.';
+      }
+      if (preferredRoutes.length === 0) {
+        return 'Select at least one preferred operating route.';
+      }
+    } else if (targetStep === 2) {
+      const cleanPan = panNumber.trim().toUpperCase();
+      if (!PAN_REGEX.test(cleanPan)) {
+        return 'Enter a valid 10-character PAN number (e.g. ABCDE1234F).';
+      }
+      if (!panUrl) {
+        return 'Please upload a clear photo of your PAN card.';
+      }
+      const cleanAadhaar = aadhaarNumber.replace(/\D/g, '');
+      if (cleanAadhaar.length !== 12) {
+        return 'Enter a valid 12-digit Aadhaar card number.';
+      }
+      if (!aadhaarUrl) {
+        return 'Please upload a clear photo of your Aadhaar card.';
+      }
+      if (dlNumber.trim().length < 6) {
+        return 'Enter your Driving License (DL) number.';
+      }
+      if (!dlExpiry.trim()) {
+        return 'Select your Driving License expiry date.';
+      }
+      if (!dlUrl) {
+        return 'Please upload a clear photo of your Driving License.';
+      }
+    } else if (targetStep === 3) {
+      const cleanReg = vehicleNumber.trim().toUpperCase();
+      if (cleanReg.length < 6) {
+        return 'Enter a valid Vehicle Registration Number (e.g. AS-01-EC-4921).';
+      }
+      const tons = parseFloat(capacityTons);
+      if (!Number.isFinite(tons) || tons <= 0 || tons > 60) {
+        return 'Enter a valid vehicle load capacity in tons (e.g. 6.5).';
+      }
+      if (!rcUrl) {
+        return 'Please upload your Vehicle Registration Certificate (RC).';
+      }
+      if (!insuranceUrl) {
+        return 'Please upload your active Vehicle Insurance document.';
+      }
+      if (!fitnessUrl) {
+        return 'Please upload your Vehicle Fitness Certificate.';
+      }
+    } else if (targetStep === 4) {
+      if (!selfieUrl) {
+        return 'Please capture or upload a clear selfie to verify your identity.';
+      }
+    } else if (targetStep === 5) {
+      if (!accountHolderName.trim()) {
+        return 'Enter the Bank Account Holder Name.';
+      }
+      const cleanAcc = accountNumber.replace(/\s+/g, '');
+      const cleanConfirm = confirmAccountNumber.replace(/\s+/g, '');
+      if (cleanAcc.length < 8 || !/^\d+$/.test(cleanAcc)) {
+        return 'Enter a valid numeric Bank Account Number (minimum 8 digits).';
+      }
+      if (cleanAcc !== cleanConfirm) {
+        return 'Bank Account Number and Confirm Account Number do not match.';
+      }
+      const cleanIfsc = ifscCode.trim().toUpperCase();
+      if (!IFSC_REGEX.test(cleanIfsc)) {
+        return 'Enter a valid 11-character IFSC Code (e.g. SBIN0001234).';
+      }
+      if (!bankName.trim()) {
+        return 'Enter your Bank Name (e.g. State Bank of India, HDFC Bank).';
+      }
+    } else if (targetStep === 6) {
+      if (!acceptedTermsAndPrivacy || !acceptedCommissionAndPod) {
+        return 'Please read and check both Partner Agreement & T&C acceptance boxes before submitting.';
+      }
+    }
+    return null;
+  };
+
+  /**
+   * Auto-saves the current step's data to `zuggi_users` (and `zuggi_vehicles` on Step 3)
+   * using existing store sync methods so partners never lose progress.
+   */
+  const persistStepProgress = async (
+    currentStepNum: number,
+    isFinalSubmission: boolean
+  ): Promise<boolean> => {
+    if (isSavingRef.current) return false;
+    setStepError('');
+
+    const validationErr = validateCurrentStep(currentStepNum);
+    if (validationErr) {
+      setStepError(validationErr);
+      showToast(validationErr, 'error');
+      return false;
+    }
+
+    isSavingRef.current = true;
+    setSavingStep(true);
+
+    try {
+      const nowIso = new Date().toISOString();
+      const nextStepValue = isFinalSubmission ? 6 : Math.min(6, currentStepNum + 1);
+      const cleanPan = panNumber.trim().toUpperCase();
+      const cleanAadhaar = aadhaarNumber.replace(/\D/g, '');
+      const cleanDl = dlNumber.trim().toUpperCase();
+      const cleanReg = vehicleNumber.trim().toUpperCase();
+      const selectedTypeObj =
+        PARTNER_VEHICLE_TYPES.find((t) => t.label === vehicleTypeLabel) || PARTNER_VEHICLE_TYPES[3];
+      const parsedTons = Math.max(0.5, Number(parseFloat(capacityTons) || selectedTypeObj.defaultTons));
+      const bothAgreementsChecked = acceptedTermsAndPrivacy && acceptedCommissionAndPod;
+
+      // Build updated user payload for zuggi_users
+      const updatedUser: User = {
+        ...liveUser,
+        partnerCode,
+        name: fullName.trim() || liveUser.name,
+        city: resolvedCity || liveUser.city || 'Guwahati',
+        preferredRoutes,
+        pan: cleanPan || liveUser.pan,
+        panUrl: panUrl || liveUser.panUrl,
+        aadhaarNumber: cleanAadhaar || liveUser.aadhaarNumber,
+        aadhaarUrl: aadhaarUrl || liveUser.aadhaarUrl,
+        dlNumber: cleanDl || liveUser.dlNumber,
+        dlExpiry: dlExpiry || liveUser.dlExpiry,
+        dlUrl: dlUrl || liveUser.dlUrl,
+        rcNumber: cleanReg || liveUser.rcNumber,
+        selfieUrl: selfieUrl || liveUser.selfieUrl,
+        avatarUrl: selfieUrl || liveUser.avatarUrl,
+        devicePermissions: {
+          location: permLocation,
+          camera: permCamera,
+          notifications: permNotifications,
+          acknowledged: true,
+          updatedAt: liveUser.devicePermissions?.updatedAt || nowIso
+        },
+        agreementAccepted:
+          isFinalSubmission || (currentStepNum === 6 && bothAgreementsChecked)
+            ? true
+            : Boolean(liveUser.agreementAccepted),
+        agreementVersion:
+          isFinalSubmission || (currentStepNum === 6 && bothAgreementsChecked)
+            ? AGREEMENT_VERSION
+            : liveUser.agreementVersion,
+        agreementAcceptedAt:
+          isFinalSubmission || (currentStepNum === 6 && bothAgreementsChecked)
+            ? liveUser.agreementAcceptedAt || nowIso
+            : liveUser.agreementAcceptedAt,
+        onboardingStep: Math.max(Number(liveUser.onboardingStep || 1), nextStepValue),
+        onboardingCompleted: isFinalSubmission ? true : Boolean(liveUser.onboardingCompleted),
+        kycStatus: isFinalSubmission ? 'PENDING' : liveUser.kycStatus || 'PENDING',
+        kyc_status: isFinalSubmission ? 'pending' : (liveUser.kyc_status || 'pending'),
+        accountStatus: isFinalSubmission ? 'pending' : liveUser.accountStatus || 'pending',
+        kycRejectionReason: isFinalSubmission ? '' : liveUser.kycRejectionReason,
+        bankDetails:
+          currentStepNum === 5 || currentStepNum === 6 || accountNumber || upiId || ifscCode
+            ? {
+                ...(liveUser.bankDetails || {}),
+                accountHolderName: accountHolderName.trim() || fullName.trim() || liveUser.name,
+                bankName: bankName.trim() || liveUser.bankDetails?.bankName || '',
+                accountNumber:
+                  accountNumber.replace(/\s+/g, '') || liveUser.bankDetails?.accountNumber || '',
+                ifscCode: ifscCode.trim().toUpperCase() || liveUser.bankDetails?.ifscCode || '',
+                upiId: upiId.trim() || liveUser.bankDetails?.upiId || '',
+                isVerified: false,
+                updatedAt: nowIso
+              }
+            : liveUser.bankDetails
+      };
+
+      // Step 3: Persist Vehicle & RC/Insurance/Fitness docs to zuggi_vehicles
+      if (currentStepNum === 3 || (isFinalSubmission && cleanReg)) {
+        const vehicleId = existingVehicle?.id || `veh_${liveUser.id}_${cleanReg.replace(/[^A-Z0-9]/g, '').slice(-8) || Date.now()}`;
+        const vehicleRecord: CommercialVehicle = {
+          ...(existingVehicle || {
+            id: vehicleId,
+            ownerId: liveUser.id,
+            transporterName: updatedUser.businessName || updatedUser.name || 'Zuggi Partner',
+            registrationNumber: cleanReg,
+            category: selectedTypeObj.category as VehicleCategoryType,
+            bodyType: selectedTypeObj.bodyType,
+            capacityKg: Math.round(parsedTons * 1000),
+            capacityTons: parsedTons,
+            modelName: selectedTypeObj.label,
+            fuelType: 'diesel',
+            permitType: 'all_northeast',
+            currentLocation: {
+              lat: 26.1445,
+              lng: 91.7362,
+              address: resolvedCity || 'Guwahati, Assam',
+              city: resolvedCity || 'Guwahati'
+            },
+            isOnline: false,
+            isAvailable: false,
+            verificationStatus: 'pending',
+            documents: [],
+            assignedDriverId: liveUser.id,
+            driverName: updatedUser.name,
+            driverPhone: liveUser.phone,
+            driverRating: 5.0,
+            completedTrips: 0,
+            photoUrl: rcUrl || ''
+          }),
+          id: vehicleId,
+          ownerId: liveUser.id,
+          transporterName: updatedUser.businessName || updatedUser.name || 'Zuggi Partner',
+          registrationNumber: cleanReg,
+          vehicleNumber: cleanReg,
+          vehicleTypeLabel: selectedTypeObj.label,
+          category: selectedTypeObj.category,
+          bodyType: existingVehicle?.bodyType || selectedTypeObj.bodyType,
+          modelName: selectedTypeObj.label,
+          capacityTons: parsedTons,
+          capacityKg: Math.round(parsedTons * 1000),
+          rcUrl: rcUrl || existingVehicle?.rcUrl,
+          insuranceUrl: insuranceUrl || existingVehicle?.insuranceUrl,
+          fitnessUrl: fitnessUrl || existingVehicle?.fitnessUrl,
+          assignedDriverId: existingVehicle?.assignedDriverId || liveUser.id,
+          driverName: updatedUser.name,
+          driverPhone: liveUser.phone,
+          verificationStatus:
+            existingVehicle?.verificationStatus === 'verified' ? 'verified' : 'pending'
+        };
+
+        const vehSync = await logisticsStore.saveVehicleAndSync(vehicleRecord, { silent: true });
+        if (!vehSync.ok) {
+          const msg = vehSync.message || 'Could not save vehicle documents to database.';
+          setStepError(msg);
+          showToast(msg, 'error');
+          return false;
+        }
+        setExistingVehicle(vehicleRecord);
+      }
+
+      // Sync partner profile progress to zuggi_users
+      logisticsStore.setCurrentUser(updatedUser);
+      const userSync = await logisticsStore.saveUserAndSync(updatedUser, { silent: true });
+      if (!userSync.ok) {
+        const msg = userSync.message || 'Could not save progress to database. Please try again.';
+        setStepError(msg);
+        showToast(msg, 'error');
+        return false;
+      }
+
+      setLiveUser(updatedUser);
+
+      if (isFinalSubmission) {
+        setIsEditingWizard(false);
+        showToast('Onboarding submitted! Your profile is now under verification.', 'success');
+      } else {
+        setStep(nextStepValue);
+        showToast(`Step ${currentStepNum} saved.`, 'success');
+      }
+      return true;
+    } catch (err: any) {
+      const msg = err?.message || 'Unexpected error saving onboarding step.';
+      setStepError(msg);
+      showToast(msg, 'error');
+      return false;
+    } finally {
+      isSavingRef.current = false;
+      setSavingStep(false);
+    }
+  };
+
+  // Checklist summary for Pending / Rejected status screens
+  const verificationChecklist = useMemo(() => {
+    const docStatuses = liveUser.kycDocStatuses || {};
+    const identityDone = Boolean(
+      (liveUser.pan || panNumber) &&
+        (liveUser.panUrl || panUrl) &&
+        (liveUser.aadhaarNumber || aadhaarNumber) &&
+        (liveUser.aadhaarUrl || aadhaarUrl) &&
+        (liveUser.dlNumber || dlNumber) &&
+        (liveUser.dlUrl || dlUrl)
+    );
+    const identityRejected =
+      docStatuses.pan === 'rejected' || docStatuses.aadhaar === 'rejected' || docStatuses.dl === 'rejected';
+    const identityVerified =
+      docStatuses.pan === 'verified' && docStatuses.aadhaar === 'verified' && docStatuses.dl === 'verified';
+
+    const vehicleDone = Boolean(
+      (existingVehicle?.registrationNumber || liveUser.rcNumber || vehicleNumber) &&
+        (existingVehicle?.rcUrl || rcUrl) &&
+        (existingVehicle?.insuranceUrl || insuranceUrl) &&
+        (existingVehicle?.fitnessUrl || fitnessUrl)
+    );
+    const vehicleRejected =
+      docStatuses.rc === 'rejected' || existingVehicle?.verificationStatus === 'rejected';
+    const vehicleVerified =
+      docStatuses.rc === 'verified' || existingVehicle?.verificationStatus === 'verified';
+
+    const selfieDone = Boolean(liveUser.selfieUrl || selfieUrl);
+    const selfieRejected = docStatuses.selfie === 'rejected';
+    const selfieVerified = docStatuses.selfie === 'verified';
+
+    const bankDone = Boolean(
+      (liveUser.bankDetails?.accountNumber || accountNumber) &&
+        (liveUser.bankDetails?.ifscCode || ifscCode)
+    );
+
+    return [
+      {
+        label: 'Identity KYC',
+        detail: 'PAN, Aadhaar & Driving License',
+        done: identityDone,
+        state: identityRejected ? 'rejected' : identityVerified ? 'verified' : identityDone ? 'submitted' : 'missing',
+        note: [liveUser.kycDocNotes?.pan, liveUser.kycDocNotes?.aadhaar, liveUser.kycDocNotes?.dl]
+          .filter(Boolean)
+          .join(' · '),
+        step: 2
+      },
+      {
+        label: 'Vehicle & RC',
+        detail: `${vehicleNumber || existingVehicle?.registrationNumber || 'Registration'} · RC, Insurance, Fitness`,
+        done: vehicleDone,
+        state: vehicleRejected ? 'rejected' : vehicleVerified ? 'verified' : vehicleDone ? 'submitted' : 'missing',
+        note: liveUser.kycDocNotes?.rc || existingVehicle?.rejectionReason || '',
+        step: 3
+      },
+      {
+        label: 'Selfie',
+        detail: 'Live partner portrait verification',
+        done: selfieDone,
+        state: selfieRejected ? 'rejected' : selfieVerified ? 'verified' : selfieDone ? 'submitted' : 'missing',
+        note: liveUser.kycDocNotes?.selfie || '',
+        step: 4
+      },
+      {
+        label: 'Bank Details',
+        detail: liveUser.bankDetails?.bankName
+          ? `${liveUser.bankDetails.bankName} · ${liveUser.bankDetails.ifscCode || ''}`
+          : 'Payout account & UPI ID',
+        done: bankDone,
+        state: liveUser.bankDetails?.isVerified ? 'verified' : bankDone ? 'submitted' : 'missing',
+        note: '',
+        step: 5
+      },
+      {
+        label: `Partner Agreement (${liveUser.agreementVersion || AGREEMENT_VERSION})`,
+        detail: liveUser.agreementAcceptedAt
+          ? `Digitally accepted on ${formatIstDateTime(liveUser.agreementAcceptedAt)}`
+          : 'Zuggi Fleet & Driver Partner T&C, Commission & POD terms',
+        done: Boolean(liveUser.agreementAccepted),
+        state: liveUser.agreementAccepted ? 'verified' : 'missing',
+        note: '',
+        step: 6
+      }
+    ];
+  }, [
+    liveUser,
+    existingVehicle,
+    panNumber,
+    panUrl,
+    aadhaarNumber,
+    aadhaarUrl,
+    dlNumber,
+    dlUrl,
+    vehicleNumber,
+    rcUrl,
+    insuranceUrl,
+    fitnessUrl,
+    selfieUrl,
+    accountNumber,
+    ifscCode
+  ]);
+
+  const supportWhatsAppUrl = useMemo(() => getPartnerSupportWhatsAppUrl(liveUser), [liveUser]);
+  const progressPercent = Math.round((step / 6) * 100);
+
+  const renderPermissionStatusLabel = (state: DevicePermissionState) => {
+    if (state === 'granted') {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 whitespace-nowrap">
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          <span>Allowed</span>
+        </span>
+      );
+    }
+    if (state === 'denied') {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 whitespace-nowrap">
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+          <span>Blocked</span>
+        </span>
+      );
+    }
+    if (state === 'unsupported') {
+      return <span className="text-xs font-medium text-slate-500 whitespace-nowrap">Not Supported</span>;
+    }
+    return <span className="text-xs font-semibold text-amber-700 whitespace-nowrap">Needs Access</span>;
+  };
+
+  // ============================================================================
+  // VIEW 0: PRE-ONBOARDING REQUIRED DEVICE PERMISSIONS SCREEN (SWIGGY / SHIPSY STYLE)
+  // ============================================================================
+  if (showPermissionsGate) {
+    const grantedCount = [permLocation, permCamera, permNotifications].filter((s) => s === 'granted').length;
+    const permissionItems = [
+      {
+        key: 'location' as const,
+        icon: Navigation,
+        title: 'Location Access (GPS)',
+        description:
+          'For live trip navigation, pickup/drop verification, and nearby load alerts.',
+        state: permLocation
+      },
+      {
+        key: 'camera' as const,
+        icon: Camera,
+        title: 'Camera & Media Access',
+        description:
+          'For KYC document capture, live selfie, and Proof of Delivery (POD) photos.',
+        state: permCamera
+      },
+      {
+        key: 'notifications' as const,
+        icon: Bell,
+        title: 'Notifications (Alerts)',
+        description:
+          'For instant load alerts and admin verification updates.',
+        state: permNotifications
+      }
+    ];
+
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-6 sm:py-10">
+        <div className="bg-white border border-[#E6DCE4] rounded-2xl overflow-hidden shadow-sm">
+          {/* Header */}
+          <div className="p-6 sm:p-8 border-b border-slate-100 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-[#171318]">Partner App Setup</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums font-semibold text-[#171318]">{partnerCode}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPermissionStatusPanel((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E83E83] hover:text-[#c72d6c] cursor-pointer whitespace-nowrap"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>View Permission Status ({grantedCount}/3)</span>
+                {showPermissionStatusPanel ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-bold text-[#171318] tracking-tight">
+              Enable Essential Permissions
+            </h1>
+            <p className="text-sm text-slate-600 leading-relaxed max-w-2xl">
+              To match you with nearby freight, verify your KYC documents quickly, and send live trip alerts, Zuggi Partner needs access to three device features.
+            </p>
+          </div>
+
+          {/* Expandable Live Permission Status Summary */}
+          {showPermissionStatusPanel && (
+            <div className="px-6 sm:px-8 py-4 bg-slate-50 border-b border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-[#171318]">Live Device Permission Status</div>
+                <div className="text-[11px] text-slate-500 tabular-nums">
+                  {grantedCount} of 3 active on this device
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {permissionItems.map((item) => (
+                  <div
+                    key={item.key}
+                    className="bg-white border border-slate-200 rounded-xl px-3 py-2.5 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[#171318] truncate">{item.title.split(' ')[0]}</div>
+                      <div className="mt-0.5">{renderPermissionStatusLabel(item.state)}</div>
+                    </div>
+                    {item.state !== 'granted' && item.state !== 'unsupported' && (
+                      <button
+                        type="button"
+                        disabled={requestingPermissions}
+                        onClick={() => void handleSinglePermissionRequest(item.key)}
+                        className="min-h-[36px] px-2.5 py-1 rounded-lg border border-slate-300 hover:border-[#E83E83] text-[11px] font-semibold text-[#171318] cursor-pointer whitespace-nowrap"
+                      >
+                        Allow
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 3 Structured Permission Rows */}
+          <div className="divide-y divide-slate-100 px-6 sm:px-8">
+            {permissionItems.map((item, idx) => {
+              const IconComp = item.icon;
+              return (
+                <div
+                  key={item.key}
+                  className="py-5 flex items-start gap-4"
+                >
+                  <div className="w-11 h-11 rounded-xl bg-slate-100 text-[#171318] flex items-center justify-center shrink-0 mt-0.5">
+                    <IconComp className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="text-sm sm:text-base font-semibold text-[#171318]">
+                        0{idx + 1}. {item.title}
+                      </h2>
+                      {renderPermissionStatusLabel(item.state)}
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                      {item.description}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Primary Action Footer */}
+          <div className="p-6 sm:p-8 bg-slate-50/70 border-t border-slate-100 space-y-3">
+            <button
+              type="button"
+              disabled={requestingPermissions}
+              onClick={() => void handleGrantAllPermissionsAndContinue()}
+              className="w-full min-h-[52px] px-6 py-3 rounded-xl bg-[#E83E83] hover:bg-[#d12f72] disabled:opacity-60 text-white text-sm sm:text-base font-semibold inline-flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              {requestingPermissions ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Requesting Permissions...</span>
+                </>
+              ) : (
+                <>
+                  <span>Grant Permissions &amp; Continue</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500 pt-1">
+              <span>We only use GPS during active dispatch and never share your data with third parties.</span>
+              <button
+                type="button"
+                disabled={requestingPermissions}
+                onClick={() => void handleContinuePermissionsLater()}
+                className="font-semibold text-slate-700 hover:text-[#171318] underline underline-offset-2 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+              >
+                Continue to Onboarding
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // VIEW A: VERIFICATION PENDING OR REJECTED STATUS SCREEN
+  // ============================================================================
+  if (!isEditingWizard && (isPendingReview || isRejected)) {
+    return (
+      <div className="max-w-4xl mx-auto px-4 py-6 sm:py-10">
+        <div className="bg-white border border-[#E6DCE4] rounded-2xl overflow-hidden shadow-sm">
+          {/* Header Strip */}
+          <div className="p-6 sm:p-8 border-b border-[#E6DCE4] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
+                <span>Zuggi Partner Verification</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums font-semibold text-[#171318]">{partnerCode}</span>
+                <button
+                  type="button"
+                  onClick={handleCopyPartnerId}
+                  className="inline-flex items-center gap-1 text-[#E83E83] hover:text-[#c72d6c] font-semibold cursor-pointer"
+                >
+                  {copiedId ? <Check className="w-3.5 h-3.5" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
+                  <span>{copiedId ? 'Copied' : 'Copy ID'}</span>
+                </button>
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-bold text-[#171318] tracking-tight">
+                {isRejected ? 'Verification Update Required' : 'Profile Under Verification'}
+              </h1>
+              <p className="text-sm text-slate-600 max-w-xl">
+                {isRejected
+                  ? 'Our operations team flagged an issue with your submitted details. Update the highlighted items below and re-submit for instant re-review.'
+                  : 'Thank you for completing onboarding. Our KYC team is reviewing your documents—Load Board, Bidding, and Trips will unlock automatically once approved.'}
+              </p>
+            </div>
+
+            <div className="shrink-0 flex items-center gap-2.5 self-start sm:self-center">
+              {isRejected ? (
+                <div className="flex items-center gap-2 text-rose-700 bg-rose-50 border border-rose-200 px-3.5 py-2 rounded-xl text-xs font-semibold">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>Action Required</span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 text-amber-800 bg-amber-50 border border-amber-200 px-3.5 py-2 rounded-xl text-xs font-semibold">
+                  <Clock className="w-4 h-4 shrink-0" />
+                  <span>Pending Review</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="p-6 sm:p-8 space-y-6">
+            {/* Admin Rejection Reason Banner */}
+            {isRejected && (
+              <div className="p-4 sm:p-5 rounded-xl bg-rose-50 border border-rose-200 space-y-2">
+                <div className="flex items-center gap-2 text-sm font-bold text-rose-900">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>Reason from Zuggi Verification Team</span>
+                </div>
+                <p className="text-sm text-rose-800 leading-relaxed">
+                  {liveUser.kycRejectionReason ||
+                    'One or more KYC or vehicle documents were unclear or mismatched. Please upload clear, valid originals and re-submit.'}
+                </p>
+              </div>
+            )}
+
+            {/* Partner Identity Summary Row */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pb-6 border-b border-slate-100">
+              <div>
+                <div className="text-xs text-slate-500">Unique Partner ID</div>
+                <div className="mt-1 font-mono tabular-nums text-base font-bold text-[#171318]">
+                  {partnerCode}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-500">Registered Partner</div>
+                <div className="mt-1 text-sm font-semibold text-[#171318]">
+                  {liveUser.name || 'Partner'} · {liveUser.phone}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-500">Operating Hub</div>
+                <div className="mt-1 text-sm font-semibold text-[#171318]">
+                  {liveUser.city || 'Guwahati'}
+                </div>
+              </div>
+            </div>
+
+            {/* Verification Checklist */}
+            <div>
+              <h2 className="text-sm font-semibold text-[#171318] mb-3">Verification Checklist</h2>
+              <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                {verificationChecklist.map((item) => (
+                  <div
+                    key={item.label}
+                    className="p-4 bg-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="text-sm font-semibold text-[#171318]">{item.label}</div>
+                      <div className="text-xs text-slate-500">{item.detail}</div>
+                      {item.note && (
+                        <div className="text-xs text-rose-700 font-medium pt-0.5">Note: {item.note}</div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      {item.state === 'verified' ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>Verified</span>
+                        </span>
+                      ) : item.state === 'rejected' ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700">
+                          <AlertTriangle className="w-4 h-4" />
+                          <span>Re-upload Needed</span>
+                        </span>
+                      ) : item.state === 'submitted' ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700">
+                          <Clock className="w-4 h-4" />
+                          <span>Submitted</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+                          <span>Incomplete</span>
+                        </span>
+                      )}
+
+                      {(isRejected || item.state !== 'verified') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStep(item.step);
+                            setIsEditingWizard(true);
+                          }}
+                          className="text-xs font-semibold text-[#E83E83] hover:text-[#c72d6c] underline-offset-2 hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          {item.state === 'rejected' ? 'Fix now' : 'Edit'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Primary & Support Actions */}
+            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 pt-2">
+              {isRejected ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const flagged = verificationChecklist.find((i) => i.state === 'rejected');
+                    setStep(flagged?.step || 2);
+                    setIsEditingWizard(true);
+                  }}
+                  className="min-h-[48px] px-5 py-3 rounded-xl bg-[#E83E83] hover:bg-[#d12f72] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>Edit &amp; Re-Upload Documents</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleRefreshStatus}
+                  disabled={checkingStatus}
+                  className="min-h-[48px] px-5 py-3 rounded-xl bg-[#171318] hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
+                >
+                  <RefreshCw className={`w-4 h-4 ${checkingStatus ? 'animate-spin' : ''}`} />
+                  <span>{checkingStatus ? 'Checking Status...' : 'Refresh Verification Status'}</span>
+                </button>
+              )}
+
+              <a
+                href={supportWhatsAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[48px] px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition whitespace-nowrap"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>Contact Zuggi Support on WhatsApp</span>
+              </a>
+
+              {!isRejected && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep(1);
+                    setIsEditingWizard(true);
+                  }}
+                  className="min-h-[48px] px-4 py-3 rounded-xl border border-slate-300 hover:bg-slate-50 text-[#171318] text-sm font-semibold transition cursor-pointer whitespace-nowrap"
+                >
+                  Edit Submitted Details
+                </button>
+              )}
+
+              {onOpenSupport && (
+                <button
+                  type="button"
+                  onClick={onOpenSupport}
+                  className="min-h-[48px] px-4 py-3 rounded-xl text-slate-600 hover:text-[#171318] text-sm font-medium transition cursor-pointer whitespace-nowrap sm:ml-auto"
+                >
+                  Raise Support Ticket
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // VIEW B: 5-STEP PROGRESSIVE PARTNER ONBOARDING WIZARD
+  // ============================================================================
+  const renderDocUploadBox = (
+    fieldKey: string,
+    label: string,
+    hint: string,
+    value: string,
+    setter: (val: string) => void
+  ) => {
+    const busy = uploadingField === fieldKey;
+    return (
+      <div className="space-y-2">
+        <label className="block text-xs font-semibold text-[#171318]">
+          {label} <span className="text-[#E83E83]">*</span>
+        </label>
+        {value ? (
+          <div className="relative rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 flex items-center gap-3">
+            <img
+              src={value}
+              alt={label}
+              referrerPolicy="no-referrer"
+              className="w-16 h-16 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold text-emerald-800 flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span className="truncate">Document photo ready</span>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-0.5">{hint}</p>
+              <div className="mt-2 flex items-center gap-3">
+                <label className="text-xs font-semibold text-[#E83E83] hover:text-[#c72d6c] cursor-pointer">
+                  Replace photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={(e) => {
+                      void handlePhotoSelect(fieldKey, e.target.files?.[0] || null, setter);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setter('')}
+                  className="text-xs font-medium text-slate-500 hover:text-rose-600 cursor-pointer"
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <label className="flex flex-col items-center justify-center gap-1.5 min-h-[104px] px-4 py-4 rounded-xl border border-dashed border-slate-300 hover:border-[#E83E83] bg-slate-50/70 hover:bg-[#FFF5F9]/40 transition cursor-pointer text-center">
+            {busy ? (
+              <Loader2 className="w-5 h-5 animate-spin text-[#E83E83]" />
+            ) : (
+              <Upload className="w-5 h-5 text-slate-500" />
+            )}
+            <span className="text-xs font-semibold text-[#171318]">
+              {busy ? 'Optimizing photo...' : `Upload ${label}`}
+            </span>
+            <span className="text-[11px] text-slate-500">{hint}</span>
+            <input
+              type="file"
+              accept="image/*"
+              disabled={busy}
+              className="sr-only"
+              onChange={(e) => {
+                void handlePhotoSelect(fieldKey, e.target.files?.[0] || null, setter);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="max-w-5xl mx-auto px-4 py-5 sm:py-8">
+      {/* Top Partner Identity & Progress Header */}
+      <div className="mb-6 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+            <span className="font-semibold text-[#171318]">Partner Onboarding</span>
+            <span aria-hidden="true">·</span>
+            <span>Partner ID</span>
+            <span className="font-mono tabular-nums font-bold text-[#171318]">{partnerCode}</span>
+            <button
+              type="button"
+              onClick={handleCopyPartnerId}
+              className="inline-flex items-center gap-1 text-[#E83E83] hover:text-[#c72d6c] font-semibold cursor-pointer"
+            >
+              {copiedId ? <Check className="w-3.5 h-3.5" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
+              <span>{copiedId ? 'Copied' : 'Copy'}</span>
+            </button>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#171318] tracking-tight">
+            Complete Verification to Unlock Loads
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setShowPermissionStatusPanel((prev) => !prev)}
+            className="min-h-[40px] px-3 py-2 rounded-lg border border-slate-200 hover:border-slate-300 bg-white text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-[#E83E83]" />
+            <span>View Permission Status</span>
+          </button>
+          <div className="text-right">
+            <div className="text-xs font-semibold text-[#171318] tabular-nums">
+              Step {step} of 6 · {progressPercent}%
+            </div>
+            <div className="text-[11px] text-slate-500">Auto-saved after every step</div>
+          </div>
+          {liveUser.onboardingCompleted && (
+            <button
+              type="button"
+              onClick={() => setIsEditingWizard(false)}
+              className="min-h-[40px] px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+            >
+              Back to Status
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Expandable Permission Status Bar inside Wizard */}
+      {showPermissionStatusPanel && (
+        <div className="mb-5 p-4 rounded-xl bg-white border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-4 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-[#171318]">Location:</span>
+              {renderPermissionStatusLabel(permLocation)}
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-[#171318]">Camera:</span>
+              {renderPermissionStatusLabel(permCamera)}
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-[#171318]">Notifications:</span>
+              {renderPermissionStatusLabel(permNotifications)}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowPermissionsGate(true)}
+              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+            >
+              Manage Permissions
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPermissionStatusPanel(false)}
+              className="min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Progress Bar */}
+      <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden mb-6">
+        <div
+          className="h-full bg-[#E83E83] transition-all duration-300"
+          style={{ width: `${progressPercent}%` }}
+        />
+      </div>
+
+      {/* Rejection Notice inside Wizard when editing after Admin rejection */}
+      {isRejected && liveUser.kycRejectionReason && (
+        <div className="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-3">
+          <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+          <div className="text-xs sm:text-sm text-rose-900">
+            <span className="font-bold">Admin Rejection Note: </span>
+            <span>{liveUser.kycRejectionReason}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Main Responsive Split: Desktop Step Rail + Active Step Panel */}
+      <div className="grid grid-cols-1 lg:grid-cols-[270px_1fr] gap-6 items-start">
+        {/* Left Step Rail (Desktop) / Compact Horizontal Step Selector (Mobile) */}
+        <aside className="bg-white border border-[#E6DCE4] rounded-2xl p-3 sm:p-4">
+          <div className="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+            {STEP_META.map((item) => {
+              const isActive = step === item.num;
+              const isCompleted = Number(liveUser.onboardingStep || 1) > item.num || step > item.num;
+              const canJump = item.num <= Math.max(step, Number(liveUser.onboardingStep || 1)) || liveUser.onboardingCompleted;
+              return (
+                <button
+                  key={item.num}
+                  type="button"
+                  disabled={!canJump}
+                  onClick={() => {
+                    if (canJump) {
+                      setStepError('');
+                      setStep(item.num);
+                    }
+                  }}
+                  className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition shrink-0 lg:w-full min-h-[44px] ${
+                    isActive
+                      ? 'bg-[#171318] text-white'
+                      : canJump
+                      ? 'hover:bg-slate-50 text-[#171318] cursor-pointer'
+                      : 'text-slate-400 cursor-not-allowed'
+                  }`}
+                >
+                  <span
+                    className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 tabular-nums ${
+                      isActive
+                        ? 'bg-[#E83E83] text-white'
+                        : isCompleted
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {isCompleted && !isActive ? <Check className="w-3.5 h-3.5" /> : item.num}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold whitespace-nowrap lg:whitespace-normal">
+                      {item.title}
+                    </div>
+                    <div
+                      className={`hidden lg:block text-[11px] truncate ${
+                        isActive ? 'text-slate-300' : 'text-slate-500'
+                      }`}
+                    >
+                      {item.desc}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="hidden lg:block mt-5 pt-4 border-t border-slate-100 space-y-2 text-xs text-slate-600">
+            <div className="flex items-center gap-2 font-semibold text-[#171318]">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>Why verification matters</span>
+            </div>
+            <p className="leading-relaxed text-slate-500">
+              Verified partners get priority access to direct shipper loads, faster POD settlements, and zero-brokerage dispatch across Northeast &amp; East India.
+            </p>
+          </div>
+        </aside>
+
+        {/* Right Active Step Form */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void persistStepProgress(step, step === 6);
+          }}
+          className="bg-white border border-[#E6DCE4] rounded-2xl p-5 sm:p-7 space-y-6"
+        >
+          {/* Step Heading */}
+          <div className="pb-4 border-b border-slate-100 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-medium text-slate-500">
+                0{step}. {STEP_META[step - 1].short}
+              </div>
+              <h2 className="text-lg sm:text-xl font-bold text-[#171318] mt-0.5">
+                {STEP_META[step - 1].title}
+              </h2>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-[#171318] shrink-0">
+              {step === 1 && <MapPin className="w-5 h-5" />}
+              {step === 2 && <FileText className="w-5 h-5" />}
+              {step === 3 && <Truck className="w-5 h-5" />}
+              {step === 4 && <Camera className="w-5 h-5" />}
+              {step === 5 && <CreditCard className="w-5 h-5" />}
+              {step === 6 && <FileSignature className="w-5 h-5" />}
+            </div>
+          </div>
+
+          {stepError && (
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs sm:text-sm text-rose-800 flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <span>{stepError}</span>
+            </div>
+          )}
+
+          {/* STEP 1: BASIC & OPERATING LOCATION */}
+          {step === 1 && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                    Full Name <span className="text-[#E83E83]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="As per PAN / Driving License"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                    Verified Mobile Number
+                  </label>
+                  <div className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-sm font-mono tabular-nums text-slate-700 flex items-center justify-between">
+                    <span>{liveUser.phone}</span>
+                    <span className="inline-flex items-center gap-1 text-[11px] font-sans font-semibold text-emerald-700">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      OTP Verified
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#171318] mb-2">
+                  Primary Operating City / Hub <span className="text-[#E83E83]">*</span>
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {PARTNER_OPERATING_HUBS.map((hub) => {
+                    const active = hubSelection === hub;
+                    return (
+                      <button
+                        key={hub}
+                        type="button"
+                        onClick={() => setHubSelection(hub)}
+                        className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                          active
+                            ? 'bg-[#171318] text-white border-[#171318]'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
+                        }`}
+                      >
+                        {hub}
+                      </button>
+                    );
+                  })}
+                </div>
+                {hubSelection === 'Other' && (
+                  <input
+                    type="text"
+                    value={customCity}
+                    onChange={(e) => setCustomCity(e.target.value)}
+                    placeholder="Enter your city / town name"
+                    className="mt-3 w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                  />
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#171318] mb-2">
+                  Preferred Operating Routes <span className="text-[#E83E83]">*</span>
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {PARTNER_POPULAR_ROUTES.map((route) => {
+                    const selected = preferredRoutes.includes(route);
+                    return (
+                      <button
+                        key={route}
+                        type="button"
+                        onClick={() => togglePreferredRoute(route)}
+                        className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-medium border flex items-center justify-between gap-2 transition cursor-pointer ${
+                          selected
+                            ? 'bg-[#FFF5F9] border-[#E83E83] text-[#171318] font-semibold'
+                            : 'bg-white border-slate-200 text-slate-600 hover:border-slate-400'
+                        }`}
+                      >
+                        <span className="truncate">{route}</span>
+                        {selected && <Check className="w-4 h-4 text-[#E83E83] shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Custom Routes Display + Adder */}
+                {preferredRoutes.filter((r) => !PARTNER_POPULAR_ROUTES.includes(r as any)).length > 0 && (
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {preferredRoutes
+                      .filter((r) => !PARTNER_POPULAR_ROUTES.includes(r as any))
+                      .map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => togglePreferredRoute(r)}
+                          className="min-h-[36px] px-3 py-1 rounded-lg bg-slate-100 text-xs font-medium text-[#171318] inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <span>{r}</span>
+                          <X className="w-3.5 h-3.5 text-slate-500" />
+                        </button>
+                      ))}
+                  </div>
+                )}
+
+                <div className="mt-3 flex gap-2">
+                  <input
+                    type="text"
+                    value={customRouteInput}
+                    onChange={(e) => setCustomRouteInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddCustomRoute();
+                      }
+                    }}
+                    placeholder="Add custom corridor (e.g. Siliguri ↔ Gangtok)"
+                    className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-300 text-xs sm:text-sm text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomRoute}
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    Add Route
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 2: IDENTITY KYC */}
+          {step === 2 && (
+            <div className="space-y-6">
+              {/* PAN Section */}
+              <div className="space-y-3 pb-5 border-b border-slate-100">
+                <div>
+                  <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                    PAN Card Number <span className="text-[#E83E83]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={10}
+                    value={panNumber}
+                    onChange={(e) => setPanNumber(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                    placeholder="ABCDE1234F"
+                    className="w-full sm:max-w-xs min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono uppercase text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                  />
+                </div>
+                {renderDocUploadBox('pan', 'PAN Card Photo', 'Clear front photo, all 10 characters legible', panUrl, setPanUrl)}
+              </div>
+
+              {/* Aadhaar Section */}
+              <div className="space-y-3 pb-5 border-b border-slate-100">
+                <div>
+                  <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                    Aadhaar Card Number (12 Digits) <span className="text-[#E83E83]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={14}
+                    value={aadhaarNumber}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 12);
+                      const grouped = digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+                      setAadhaarNumber(grouped);
+                    }}
+                    placeholder="1234 5678 9012"
+                    className="w-full sm:max-w-xs min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono tabular-nums text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                  />
+                </div>
+                {renderDocUploadBox('aadhaar', 'Aadhaar Card Photo', 'Front side photo with name & number clear', aadhaarUrl, setAadhaarUrl)}
+              </div>
+
+              {/* Driving License Section */}
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                      Driving License (DL) Number <span className="text-[#E83E83]">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={dlNumber}
+                      onChange={(e) => setDlNumber(e.target.value.toUpperCase())}
+                      placeholder="AS01 20190012345"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono uppercase text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                      DL Expiry Date <span className="text-[#E83E83]">*</span>
+                    </label>
+                    <input
+                      type="date"
+                      value={dlExpiry}
+                      onChange={(e) => setDlExpiry(e.target.value)}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono tabular-nums text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                    />
+                  </div>
+                </div>
+                {renderDocUploadBox('dl', 'Driving License Photo', 'Commercial / LMV-TR / HMV license front photo', dlUrl, setDlUrl)}
+              </div>
+            </div>
+          )}
+
+          {/* STEP 3: VEHICLE DETAILS & DOCUMENTS */}
+          {step === 3 && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                    Vehicle Registration Number <span className="text-[#E83E83]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={vehicleNumber}
+                    onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
+                    placeholder="AS-01-EC-4921"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono uppercase text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                    Load Capacity (Tons) <span className="text-[#E83E83]">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0.5"
+                    max="60"
+                    value={capacityTons}
+                    onChange={(e) => setCapacityTons(e.target.value)}
+                    placeholder="e.g. 6.5"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono tabular-nums text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#171318] mb-2">
+                  Vehicle Type <span className="text-[#E83E83]">*</span>
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {PARTNER_VEHICLE_TYPES.map((vt) => {
+                    const active = vehicleTypeLabel === vt.label;
+                    return (
+                      <button
+                        key={vt.label}
+                        type="button"
+                        onClick={() => {
+                          setVehicleTypeLabel(vt.label);
+                          setCapacityTons(String(vt.defaultTons));
+                        }}
+                        className={`min-h-[48px] px-3 py-2 rounded-xl text-left border transition cursor-pointer ${
+                          active
+                            ? 'bg-[#171318] text-white border-[#171318]'
+                            : 'bg-white text-[#171318] border-slate-200 hover:border-slate-400'
+                        }`}
+                      >
+                        <div className="text-xs font-semibold">{vt.label}</div>
+                        <div className={`text-[11px] tabular-nums ${active ? 'text-slate-300' : 'text-slate-500'}`}>
+                          ~{vt.defaultTons} Tons
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+                {renderDocUploadBox('rc', 'RC Document', 'Registration Certificate', rcUrl, setRcUrl)}
+                {renderDocUploadBox('insurance', 'Insurance Policy', 'Active motor insurance', insuranceUrl, setInsuranceUrl)}
+                {renderDocUploadBox('fitness', 'Fitness Certificate', 'Valid RTO fitness copy', fitnessUrl, setFitnessUrl)}
+              </div>
+            </div>
+          )}
+
+          {/* STEP 4: LIVE SELFIE VERIFICATION */}
+          {step === 4 && (
+            <div className="space-y-5">
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs text-slate-700">
+                <div className="font-semibold text-[#171318] flex items-center gap-2">
+                  <UserCheck className="w-4 h-4 text-[#E83E83]" />
+                  <span>Selfie Guidelines</span>
+                </div>
+                <p>Face clearly visible in bright lighting. Remove sunglasses, helmet, or cap before capturing.</p>
+              </div>
+
+              {cameraActive ? (
+                <div className="space-y-3 flex flex-col items-center">
+                  <div className="w-full max-w-sm aspect-square rounded-2xl overflow-hidden bg-slate-900 border border-slate-300">
+                    <video
+                      ref={videoRef}
+                      playsInline
+                      muted
+                      className="w-full h-full object-cover scale-x-[-1]"
+                    />
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={captureFromCamera}
+                      className="min-h-[48px] px-6 py-2.5 rounded-xl bg-[#E83E83] hover:bg-[#d12f72] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span>Capture Selfie</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={stopCamera}
+                      className="min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : selfieUrl ? (
+                <div className="flex flex-col items-center gap-4 py-2">
+                  <img
+                    src={selfieUrl}
+                    alt="Partner Selfie"
+                    referrerPolicy="no-referrer"
+                    className="w-48 h-48 rounded-2xl object-cover border border-emerald-300 shadow-sm"
+                  />
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Selfie captured and ready for verification</span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => void startLiveCamera()}
+                      className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-[#171318] inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span>Retake with Camera</span>
+                    </button>
+                    <label className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-[#171318] inline-flex items-center gap-2 cursor-pointer">
+                      <Upload className="w-4 h-4" />
+                      <span>Upload Different Photo</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="user"
+                        className="sr-only"
+                        onChange={(e) => {
+                          void handlePhotoSelect('selfie', e.target.files?.[0] || null, setSelfieUrl);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center gap-4 py-8 px-4 rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 text-center">
+                  <div className="w-16 h-16 rounded-2xl bg-white border border-slate-200 flex items-center justify-center text-slate-500">
+                    <Camera className="w-7 h-7" />
+                  </div>
+                  <div className="space-y-1 max-w-sm">
+                    <div className="text-sm font-semibold text-[#171318]">Take or Upload Partner Selfie</div>
+                    <p className="text-xs text-slate-500">
+                      Face clearly visible, no sunglasses or helmet. Matched against your Driving License by Zuggi Operations.
+                    </p>
+                  </div>
+                  {cameraError && <p className="text-xs text-amber-700 font-medium">{cameraError}</p>}
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => void startLiveCamera()}
+                      className="min-h-[48px] px-5 py-2.5 rounded-xl bg-[#171318] hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span>Open Camera</span>
+                    </button>
+                    <label className="min-h-[48px] px-5 py-2.5 rounded-xl bg-[#E83E83] hover:bg-[#d12f72] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer">
+                      {uploadingField === 'selfie' ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Upload className="w-4 h-4" />
+                      )}
+                      <span>Upload / Take Selfie</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="user"
+                        className="sr-only"
+                        onChange={(e) => {
+                          void handlePhotoSelect('selfie', e.target.files?.[0] || null, setSelfieUrl);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* STEP 5: BANK ACCOUNT & PAYOUT DETAILS */}
+          {step === 5 && (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-start gap-2.5">
+                <Building2 className="w-4 h-4 text-[#171318] shrink-0 mt-0.5" />
+                <span>
+                  Used by Zuggi Finance for direct freight payouts and settlements. Ensure the account holder name matches your PAN card.
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                    Account Holder Name <span className="text-[#E83E83]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={accountHolderName}
+                    onChange={(e) => setAccountHolderName(e.target.value)}
+                    placeholder="Full name as per bank passbook"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                    Bank Account Number <span className="text-[#E83E83]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={accountNumber}
+                    onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, '').slice(0, 22))}
+                    placeholder="Enter account number"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono tabular-nums text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                    Confirm Account Number <span className="text-[#E83E83]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={confirmAccountNumber}
+                    onChange={(e) => setConfirmAccountNumber(e.target.value.replace(/\D/g, '').slice(0, 22))}
+                    placeholder="Re-enter account number"
+                    className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border text-sm font-mono tabular-nums text-[#171318] focus:outline-none focus:bg-white ${
+                      confirmAccountNumber && confirmAccountNumber !== accountNumber
+                        ? 'border-rose-400 focus:border-rose-500'
+                        : 'border-slate-300 focus:border-[#E83E83]'
+                    }`}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                    IFSC Code <span className="text-[#E83E83]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={11}
+                    value={ifscCode}
+                    onChange={(e) => setIfscCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                    placeholder="SBIN0001234"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono uppercase text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                    Bank Name <span className="text-[#E83E83]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={bankName}
+                    onChange={(e) => setBankName(e.target.value)}
+                    placeholder="e.g. State Bank of India"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                    UPI ID (Optional, for instant payouts)
+                  </label>
+                  <input
+                    type="text"
+                    value={upiId}
+                    onChange={(e) => setUpiId(e.target.value.trim())}
+                    placeholder="e.g. 9876543210@ybl or name@okaxis"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 6: PARTNER SERVICE AGREEMENT & TERMS & CONDITIONS */}
+          {step === 6 && (
+            <div className="space-y-5">
+              <div className="rounded-xl border border-slate-200 overflow-hidden bg-slate-50/50">
+                <div className="px-4 py-3 bg-slate-100/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#171318]">
+                    Zuggi Fleet &amp; Driver Partner Agreement (v1.0)
+                  </h3>
+                  <span className="text-[11px] font-mono text-slate-600">
+                    Partner ID: {partnerCode}
+                  </span>
+                </div>
+
+                <div className="max-h-[300px] overflow-y-auto p-4 sm:p-5 space-y-4 text-xs sm:text-sm text-slate-700 leading-relaxed bg-white">
+                  <section className="space-y-1.5">
+                    <h4 className="font-semibold text-[#171318]">
+                      1. Independent Partner Status, Cargo Safety &amp; Statutory Compliance
+                    </h4>
+                    <p>
+                      You operate as an independent commercial transport partner on the Zuggi platform and not as an employee or agent of Zuggi. You are solely responsible for safe loading, tarpaulin/weather protection, transit security, and timely delivery of shipper cargo without damage or pilferage. You agree to maintain valid and unexpired Vehicle Registration (RC), Commercial Driving License (DL), Motor Insurance, Fitness Certificate, and applicable state/national permits at all times.
+                    </p>
+                  </section>
+
+                  <section className="space-y-1.5">
+                    <h4 className="font-semibold text-[#171318]">
+                      2. Zuggi Platform Commission, Settlement &amp; Account Hold Policy
+                    </h4>
+                    <p>
+                      Each freight booking accepted through Zuggi carries a transparent platform service commission communicated at booking confirmation. Partners agree to settle payable Zuggi platform commissions on time via verified UPI/bank transfer with UTR reference. Unpaid or overdue platform commissions will trigger an automatic Commission Hold restricting access to new loads and bidding until dues are cleared and reconciled by Zuggi Finance.
+                    </p>
+                  </section>
+
+                  <section className="space-y-1.5">
+                    <h4 className="font-semibold text-[#171318]">
+                      3. Mandatory Proof of Delivery (POD) &amp; Anti-Fraud / No-Show Policy
+                    </h4>
+                    <p>
+                      Upon reaching the unloading point, you must upload a clear, legible Proof of Delivery (POD) / signed Bilty photo inside the Zuggi Partner App before marking a trip delivered. Freight payouts and settlement releases are tied to valid POD submission. Any confirmed-load no-show without prior dispatch notice, GPS spoofing, forged KYC/vehicle papers, unauthorized cargo diversion, or bypassing Zuggi dispatch records will result in immediate account suspension and permanent blacklisting.
+                    </p>
+                  </section>
+
+                  <section className="space-y-1.5">
+                    <h4 className="font-semibold text-[#171318]">
+                      4. Digital Acceptance &amp; Privacy
+                    </h4>
+                    <p>
+                      By checking the boxes below and submitting your profile, you provide legally valid electronic consent under the Information Technology Act, 2000, authorizing Zuggi to verify your KYC, vehicle, and bank payout records and store an audit timestamp of this v1.0 Partner Agreement.
+                    </p>
+                  </section>
+                </div>
+              </div>
+
+              {/* Two Mandatory Checkboxes */}
+              <div className="space-y-3">
+                <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 hover:border-slate-300 bg-white cursor-pointer min-h-[52px]">
+                  <input
+                    type="checkbox"
+                    checked={acceptedTermsAndPrivacy}
+                    onChange={(e) => {
+                      setAcceptedTermsAndPrivacy(e.target.checked);
+                      setStepError('');
+                    }}
+                    className="mt-0.5 h-5 w-5 rounded border-slate-300 text-[#E83E83] focus:ring-[#E83E83] shrink-0 cursor-pointer"
+                  />
+                  <span className="text-xs sm:text-sm font-medium text-[#171318] leading-snug">
+                    I have read and agree to the Zuggi Terms &amp; Conditions and Privacy Policy.
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 hover:border-slate-300 bg-white cursor-pointer min-h-[52px]">
+                  <input
+                    type="checkbox"
+                    checked={acceptedCommissionAndPod}
+                    onChange={(e) => {
+                      setAcceptedCommissionAndPod(e.target.checked);
+                      setStepError('');
+                    }}
+                    className="mt-0.5 h-5 w-5 rounded border-slate-300 text-[#E83E83] focus:ring-[#E83E83] shrink-0 cursor-pointer"
+                  />
+                  <span className="text-xs sm:text-sm font-medium text-[#171318] leading-snug">
+                    I accept the Zuggi Partner Commission &amp; POD Service Agreement.
+                  </span>
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* Footer Navigation Controls */}
+          <div className="pt-5 border-t border-slate-100 flex items-center justify-between gap-3">
+            {step > 1 ? (
+              <button
+                type="button"
+                disabled={savingStep}
+                onClick={() => {
+                  setStepError('');
+                  setStep((prev) => Math.max(1, prev - 1));
+                }}
+                className="min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-sm font-semibold text-[#171318] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Back</span>
+              </button>
+            ) : (
+              <a
+                href={supportWhatsAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] px-3 py-2 text-xs font-semibold text-emerald-700 hover:text-emerald-800 inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>Need Help?</span>
+              </a>
+            )}
+
+            <button
+              type="submit"
+              disabled={
+                savingStep ||
+                Boolean(uploadingField) ||
+                (step === 6 && (!acceptedTermsAndPrivacy || !acceptedCommissionAndPod))
+              }
+              className="min-h-[48px] px-6 py-2.5 rounded-xl bg-[#E83E83] hover:bg-[#d12f72] disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap ml-auto"
+            >
+              {savingStep ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>{step === 6 ? 'Submitting for Verification...' : 'Saving Progress...'}</span>
+                </>
+              ) : step === 6 ? (
+                <>
+                  <FileCheck2 className="w-4 h-4" />
+                  <span>Accept &amp; Submit for Verification</span>
+                </>
+              ) : (
+                <>
+                  <span>Save &amp; Continue</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

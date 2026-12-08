@@ -42,9 +42,14 @@ export interface User {
   dlUrl?: string;
   panUrl?: string;
   aadhaarUrl?: string;
-  kycStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
+  kycStatus?: 'PENDING' | 'VERIFIED' | 'APPROVED' | 'REJECTED';
   kyc_status?: string;
   kycRejectionReason?: string;
+  partnerCode?: string;
+  onboardingCompleted?: boolean;
+  onboardingStep?: number;
+  preferredRoutes?: string[];
+  dlExpiry?: string;
   hasUnpaidCommission?: boolean;
   pendingCommissionAmount?: number;
   businessName?: string;
@@ -90,6 +95,16 @@ export interface User {
     selfie?: string;
   };
   accountStatus?: 'verified' | 'pending' | 'rejected' | 'blocked' | 'commission_hold';
+  devicePermissions?: {
+    location?: 'granted' | 'prompt' | 'denied' | 'unsupported';
+    camera?: 'granted' | 'prompt' | 'denied' | 'unsupported';
+    notifications?: 'granted' | 'prompt' | 'denied' | 'unsupported';
+    acknowledged?: boolean;
+    updatedAt?: string;
+  };
+  agreementAccepted?: boolean;
+  agreementVersion?: string;
+  agreementAcceptedAt?: string;
   createdAt: string;
   created_at?: string;
 }
@@ -160,6 +175,8 @@ export interface CommercialVehicle {
   ownerId: string;
   transporterName: string;
   registrationNumber: string; // e.g., AS-01-EC-4921
+  vehicleNumber?: string; // Canonical alias synced alongside registrationNumber
+  vehicleTypeLabel?: string; // Human-readable type from onboarding wizard
   category: VehicleCategoryType;
   bodyType: 'open' | 'closed_container' | 'tarpaulin' | 'refrigerated' | 'flatbed';
   capacityKg: number;

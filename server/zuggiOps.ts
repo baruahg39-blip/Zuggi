@@ -875,8 +875,9 @@ zuggiOpsRouter.post('/ops/admin/kyc/driver/:userId', async (req, res) => {
   const decision = String(req.body?.decision || '').toUpperCase();
   const reason = sanitizeText(req.body?.reason || '', 300);
 
-  if (decision !== 'APPROVED' && decision !== 'REJECTED') {
-    return res.status(400).json({ success: false, message: 'Decision must be APPROVED or REJECTED.' });
+  const isApproveDecision = decision === 'APPROVED' || decision === 'VERIFIED';
+  if (!isApproveDecision && decision !== 'REJECTED') {
+    return res.status(400).json({ success: false, message: 'Decision must be VERIFIED, APPROVED, or REJECTED.' });
   }
   if (decision === 'REJECTED' && !reason) {
     return res.status(400).json({ success: false, message: 'Rejection reason is required.' });
@@ -887,18 +888,25 @@ zuggiOpsRouter.post('/ops/admin/kyc/driver/:userId', async (req, res) => {
     return res.status(404).json({ success: false, message: 'Driver/Partner account not found.' });
   }
 
+  const nextKycStatus = isApproveDecision ? 'VERIFIED' : 'REJECTED';
   const updatedUser = {
     ...user,
-    isVerified: decision === 'APPROVED',
-    kycStatus: decision,
-    kycRejectionReason: decision === 'REJECTED' ? reason : undefined
+    isVerified: isApproveDecision,
+    kycStatus: nextKycStatus,
+    kyc_status: nextKycStatus.toLowerCase(),
+    accountStatus: isApproveDecision ? 'verified' : 'rejected',
+    onboardingCompleted: isApproveDecision ? true : Boolean(user.onboardingCompleted),
+    kycRejectionReason: decision === 'REJECTED' ? reason : ''
   };
   await upsertSupabaseRecords('zuggi_users', [updatedUser], { isAdmin: true });
 
+  const safeResponse: Record<string, any> = { ...updatedUser };
+  delete safeResponse.passcodeHash;
+  delete safeResponse.adminPasscodeHash;
   return res.json({
     success: true,
-    user: updatedUser,
-    message: `Driver KYC ${decision.toLowerCase()} successfully.`
+    user: safeResponse,
+    message: `Partner KYC ${nextKycStatus.toLowerCase()} successfully.`
   });
 });
 

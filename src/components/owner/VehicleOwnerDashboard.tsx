@@ -35,6 +35,7 @@ import { CommissionTermsModal } from '../commission/CommissionTermsModal';
 import { commissionClient, type CommissionAccessStatus } from '../../services/commissionClient';
 import { PartnerVerificationDocumentsPanel } from '../kyc/PartnerVerificationDocumentsPanel';
 import { kycClient, type KycEligibilityResult } from '../../services/kycClient';
+import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 
 interface VehicleOwnerDashboardProps {
   currentUser: User;
@@ -414,9 +415,15 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
       {/* Top Banner with Clean Pink Highlight */}
       <div className="bg-white rounded-3xl p-6 sm:p-7 border border-[#F2E8EE] shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-5">
         <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#FFF0F6] text-[#E83E83] text-xs font-bold">
-            <Truck className="w-3.5 h-3.5" />
-            <span>Vehicle Owner Portal</span>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#6B6470]">
+            <span className="inline-flex items-center gap-1.5 text-[#E83E83] font-bold">
+              <Truck className="w-3.5 h-3.5" />
+              <span>Vehicle Owner Portal</span>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono font-bold text-[#171318] tabular-nums">
+              {resolveDisplayPartnerId(liveUser)}
+            </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#171318] tracking-tight">
             Welcome, {currentUser.name}

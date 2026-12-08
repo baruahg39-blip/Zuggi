@@ -22,6 +22,8 @@ import { logisticsStore } from '../../services/store';
 import { zuggiOpsClient } from '../../services/zuggiOpsClient';
 import { DocumentLightboxModal, type LightboxDocItem } from './DocumentLightboxModal';
 import { showToast } from '../shared/Toast';
+import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
+import { formatIstDateTime } from '../../utils/dateTime';
 
 type DocKey = 'rc' | 'dl' | 'pan' | 'aadhaar' | 'selfie';
 
@@ -53,7 +55,7 @@ function inferDefaultDocStatus(
     if (vehicle.verificationStatus === 'rejected') return 'rejected';
     return 'pending';
   }
-  if (user.kycStatus === 'APPROVED' || user.isVerified) return 'verified';
+  if (user.kycStatus === 'VERIFIED' || user.kycStatus === 'APPROVED' || user.isVerified) return 'verified';
   if (user.kycStatus === 'REJECTED') return 'rejected';
   return 'pending';
 }
@@ -134,7 +136,7 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
         ? 'blocked'
         : partner.hasUnpaidCommission
         ? 'commission_hold'
-        : partner.kycStatus === 'APPROVED' || partner.isVerified
+        : partner.kycStatus === 'VERIFIED' || partner.kycStatus === 'APPROVED' || partner.isVerified
         ? 'verified'
         : partner.kycStatus === 'REJECTED'
         ? 'rejected'
@@ -222,9 +224,9 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
     if (!canEdit || saving) return;
     setSaving(true);
     try {
-      const kycStatusUpper: 'APPROVED' | 'PENDING' | 'REJECTED' =
+      const kycStatusUpper: 'VERIFIED' | 'PENDING' | 'REJECTED' =
         accountStatus === 'verified'
-          ? 'APPROVED'
+          ? 'VERIFIED'
           : accountStatus === 'rejected'
           ? 'REJECTED'
           : 'PENDING';
@@ -234,6 +236,7 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
       const cleanPendingComm = Math.max(0, Math.round(Number(pendingCommissionAmount) || 0));
 
       const userUpdates: Record<string, any> = {
+        partnerCode: resolveDisplayPartnerId(partner),
         name: name.trim() || partner.name,
         phone: phone.trim() || partner.phone,
         email: email.trim() || partner.email,
@@ -253,6 +256,7 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
         kycStatus: kycStatusUpper,
         kyc_status: kycStatusUpper.toLowerCase(),
         isVerified: accountStatus === 'verified',
+        onboardingCompleted: accountStatus === 'verified' ? true : partner.onboardingCompleted,
         kycRejectionReason: accountStatus === 'rejected' ? statusReason.trim() : '',
         isBlocked,
         blockedReason: isBlocked || accountStatus === 'commission_hold' ? statusReason.trim() : '',
@@ -288,6 +292,7 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
         if (vehicle) {
           const vehicleUpdates: Record<string, any> = {
             registrationNumber: cleanReg || vehicle.registrationNumber,
+            vehicleNumber: cleanReg || vehicle.vehicleNumber || vehicle.registrationNumber,
             category: vehicleCategory,
             modelName: vehicleModel.trim() || vehicle.modelName,
             capacityTons: capTons,
@@ -311,6 +316,7 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
             ownerId: partner.id,
             transporterName: name.trim() || partner.name,
             registrationNumber: cleanReg,
+            vehicleNumber: cleanReg,
             category: vehicleCategory,
             bodyType: vehicleBodyType,
             capacityKg: Math.round(capTons * 1000),
@@ -352,11 +358,20 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
     }
   };
 
-  const lightboxDocs: LightboxDocItem[] = DOC_META.map((m) => ({
-    key: m.key,
-    label: m.label,
-    url: docUrls[m.key] || null
-  }));
+  const displayPartnerId = resolveDisplayPartnerId(partner);
+  const lightboxDocs: LightboxDocItem[] = [
+    ...DOC_META.map((m) => ({
+      key: m.key,
+      label: m.label,
+      url: docUrls[m.key] || null
+    })),
+    ...(vehicle?.insuranceUrl
+      ? [{ key: 'insurance', label: 'Vehicle Insurance', url: vehicle.insuranceUrl }]
+      : []),
+    ...(vehicle?.fitnessUrl
+      ? [{ key: 'fitness', label: 'Vehicle Fitness Certificate', url: vehicle.fitnessUrl }]
+      : [])
+  ];
 
   return (
     <>
@@ -368,7 +383,7 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
               <div className="flex items-center gap-2 text-[11px] text-slate-400">
                 <span>Partner &amp; KYC Verification Drawer</span>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono text-slate-200">{partner.id}</span>
+                <span className="font-mono font-bold text-white tabular-nums">{displayPartnerId}</span>
               </div>
               <h3 className="text-base font-bold text-white truncate mt-0.5">
                 {partner.name || 'Unnamed Partner'} · {partner.phone}
@@ -401,6 +416,62 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
           )}
 
           <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
+            {/* Digital Legal Agreement & Device Permissions Audit Strip */}
+            <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-start gap-2.5">
+                {partner.agreementAccepted ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                ) : (
+                  <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                )}
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold border ${
+                        partner.agreementAccepted
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}
+                    >
+                      {partner.agreementAccepted
+                        ? `Legal Agreement ${partner.agreementVersion || 'v1.0'} Accepted`
+                        : 'Legal Agreement Pending'}
+                    </span>
+                    {partner.agreementAccepted && partner.agreementAcceptedAt && (
+                      <span className="text-[11px] font-mono tabular-nums text-slate-600">
+                        {formatIstDateTime(partner.agreementAcceptedAt)}
+                      </span>
+                    )}
+                  </div>
+                  {partner.devicePermissions && (
+                    <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span>Device Permissions:</span>
+                      <span>
+                        GPS:{' '}
+                        <strong className="text-slate-700 capitalize">
+                          {partner.devicePermissions.location || 'prompt'}
+                        </strong>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        Camera:{' '}
+                        <strong className="text-slate-700 capitalize">
+                          {partner.devicePermissions.camera || 'prompt'}
+                        </strong>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        Alerts:{' '}
+                        <strong className="text-slate-700 capitalize">
+                          {partner.devicePermissions.notifications || 'prompt'}
+                        </strong>
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
             {/* Account Status & Commission Hold Control */}
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -691,6 +762,30 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
                   </select>
                 </div>
               </div>
+              {(vehicle?.insuranceUrl || vehicle?.fitnessUrl) && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {vehicle?.insuranceUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setLightboxOpen(true)}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5 text-slate-500" />
+                      <span>View Insurance Doc</span>
+                    </button>
+                  )}
+                  {vehicle?.fitnessUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setLightboxOpen(true)}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5 text-slate-500" />
+                      <span>View Fitness Doc</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             <hr className="border-slate-200" />
@@ -803,7 +898,7 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
 
       <DocumentLightboxModal
         isOpen={lightboxOpen}
-        title={`${partner.name || partner.id} — KYC Documents`}
+        title={`${partner.name || displayPartnerId} (${displayPartnerId}) — KYC Documents`}
         subtitle={`${partner.phone}${vehicleReg ? ` · ${vehicleReg}` : ''}`}
         selfieUrl={docUrls.selfie || null}
         documents={lightboxDocs}

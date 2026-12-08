@@ -40,6 +40,7 @@ import {
   getDevicePermissionsSnapshot
 } from '../../utils/devicePermissions';
 import { formatIstDateTime } from '../../utils/dateTime';
+import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 
 interface DriverHomeProps {
   currentUser: User;
@@ -371,9 +372,21 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
                   {!partnerEligibility.isEligible ? 'Pending Admin' : isOnline ? 'Online' : 'Paused'}
                 </span>
               </div>
-              <p className="text-xs text-gray-300 mt-0.5">
-                Truck: <span className="font-mono font-bold text-white">{primaryVehicle?.registrationNumber || 'No Vehicle Linked'}</span>
-                {primaryVehicle?.modelName ? ` (${primaryVehicle.modelName})` : ''}
+              <p className="text-xs text-gray-300 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span>
+                  Partner ID:{' '}
+                  <span className="font-mono font-bold text-white tabular-nums">
+                    {resolveDisplayPartnerId(liveUser)}
+                  </span>
+                </span>
+                <span className="text-gray-600" aria-hidden="true">·</span>
+                <span>
+                  Truck:{' '}
+                  <span className="font-mono font-bold text-white">
+                    {primaryVehicle?.registrationNumber || 'No Vehicle Linked'}
+                  </span>
+                  {primaryVehicle?.modelName ? ` (${primaryVehicle.modelName})` : ''}
+                </span>
               </p>
             </div>
           </div>

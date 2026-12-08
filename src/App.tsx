@@ -574,7 +574,13 @@ export default function App() {
               onSwitchToPartner={() => navigateToPortal('partner')}
             />
           ) : !isKnownSignedOutRoute(currentPath) ? (
-            <NotFoundView pathname={currentPath} />
+            <NotFoundView
+              pathname={currentPath}
+              onPostLoad={() => {
+                setRebookPrefill(null);
+                setShowCreateLoadModal(true);
+              }}
+            />
           ) : portalMode === 'partner' ? (
             <PartnerAppEntry
               onOpenAuth={(role, method) => handleOpenAuthModal(role, method)}
@@ -614,6 +620,16 @@ export default function App() {
               </button>
             </div>
           </div>
+        ) : !isKnownSignedOutRoute(currentPath) &&
+            !currentPath.startsWith('/trips') &&
+            !currentPath.startsWith('/track') ? (
+          <NotFoundView
+            pathname={currentPath}
+            onPostLoad={() => {
+              setRebookPrefill(null);
+              setShowCreateLoadModal(true);
+            }}
+          />
         ) : currentUser.isBlocked && currentUser.role !== 'admin' ? (
           <div className="min-h-[55vh] flex flex-col items-center justify-center text-center p-8 space-y-4 bg-white rounded-3xl border border-rose-200 shadow-lg max-w-xl mx-auto my-8">
             <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">

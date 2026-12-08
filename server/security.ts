@@ -272,14 +272,19 @@ export function applySecurityHeaders(app: express.Express): void {
   const scriptSrc = IS_PRODUCTION
     ? [
         "'self'",
+        "'sha256-SEH8vEFOcisKX5sHZb7S9gt0bmEQVt+Zw7sfJaSQFm4='",
         'https://apis.google.com',
-        'https://www.gstatic.com'
+        'https://www.gstatic.com',
+        'https://www.clarity.ms',
+        'https://*.clarity.ms'
       ]
     : [
         "'self'",
         "'unsafe-inline'",
         'https://apis.google.com',
-        'https://www.gstatic.com'
+        'https://www.gstatic.com',
+        'https://www.clarity.ms',
+        'https://*.clarity.ms'
       ];
 
   const frameAncestors = IS_PRODUCTION
@@ -307,6 +312,8 @@ export function applySecurityHeaders(app: express.Express): void {
             'https://router.project-osrm.org',
             'https://api.cashfree.com',
             'https://sandbox.cashfree.com',
+            'https://*.clarity.ms',
+            'https://c.bing.com',
             'wss:'
           ],
           frameSrc: ["'self'", 'https://*.firebaseapp.com', 'https://accounts.google.com', 'https://sdk.cashfree.com'],

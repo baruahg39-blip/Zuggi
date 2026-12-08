@@ -20,6 +20,8 @@ Allow: /attach-truck-guwahati
 Allow: /about
 Allow: /contact
 Allow: /partner
+Disallow: /admin
+Disallow: /admin-login
 Disallow: /freight/load_
 Disallow: /delete-account
 Disallow: /api/

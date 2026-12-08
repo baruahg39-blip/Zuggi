@@ -1462,7 +1462,7 @@ export function resolveRouteSeo(
 ): ResolvedRouteSeo {
   const cleanBase = baseUrl.replace(/\/$/, '');
   const pathname = (rawPathname || '/').split('?')[0].replace(/\/+$/, '') || '/';
-  const defaultImage = `${cleanBase}/og-zuggi.jpg`;
+  const defaultImage = `${cleanBase}/og-banner.png`;
 
   // 0a. Free Logistics Tools (/tools/free-bilty-maker & /tools/freight-calculator)
   if (pathname === '/tools/free-bilty-maker') {
@@ -2339,9 +2339,9 @@ export function resolveRouteSeo(
   // 11. Explicit Homepage (/)
   if (pathname === '/') {
     return {
-      title: 'Zuggi — Commercial Truck Booking & Freight Transport India',
+      title: 'Zuggi | Book Trucks & Commercial Freight Across Assam & Northeast India',
       description:
-        'Book commercial trucks across Assam, Northeast India & Pan-India on Zuggi. Direct freight bidding, live GPS shipment tracking, OTP e-POD & GST invoicing.',
+        'Direct truck booking and verified fleet marketplace connecting Guwahati with Dibrugarh, Jorhat, Silchar, Agartala, Dimapur, Shillong, and Kolkata. Post loads in 10 seconds.',
       canonicalUrl: `${cleanBase}/`,
       ogType: 'website',
       ogImage: defaultImage,

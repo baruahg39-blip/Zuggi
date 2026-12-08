@@ -2420,6 +2420,8 @@ app.get('/robots.txt', (_req, res) => {
       'Allow: /privacy-policy',
       'Allow: /account-deletion',
       'Allow: /.well-known/assetlinks.json',
+      'Disallow: /admin',
+      'Disallow: /admin-login',
       'Disallow: /freight/load_',
       'Disallow: /api/',
       'Disallow: /trips/',

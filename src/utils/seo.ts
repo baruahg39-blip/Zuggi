@@ -175,7 +175,7 @@ export function applyClientSeo(config: ClientSeoConfig): void {
   const normalizedPath =
     canonicalPath === null ? null : canonicalPath === '/' ? '/' : canonicalPath.replace(/\/+$/, '');
   const canonicalUrl = normalizedPath !== null ? `${origin}${normalizedPath}` : null;
-  const ogImage = config.ogImage || `${origin}/og-zuggi.jpg`;
+  const ogImage = config.ogImage || `${origin}/og-banner.png`;
   const ogType = config.ogType || 'website';
 
   document.title = config.title;
@@ -242,7 +242,7 @@ export function buildClientFreightListingJsonLd(item: PublicFreightItem): Record
         description: `${item.goodsDescription}. Commercial freight from ${item.pickupCity}, ${item.pickupState} to ${item.deliveryCity}, ${item.deliveryState} (${item.estimatedDistanceKm} km). Required truck: ${item.requiredVehicleName}. Weight: ${item.weightKg} kg (${weightTonnes} MT).`,
         serviceType: 'Commercial Goods Transportation & Freight Listing',
         category: `${item.goodsCategoryLabel} / ${item.requiredVehicleName}`,
-        image: `${origin}/og-zuggi.jpg`,
+        image: `${origin}/og-banner.png`,
         url: canonicalUrl,
         brand: {
           '@type': 'Brand',

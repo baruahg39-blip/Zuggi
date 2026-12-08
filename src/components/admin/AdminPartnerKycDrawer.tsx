@@ -1,0 +1,814 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Building2,
+  CheckCircle2,
+  Eye,
+  FileText,
+  Loader2,
+  Save,
+  ShieldAlert,
+  Truck,
+  Upload,
+  X
+} from 'lucide-react';
+import {
+  CommercialVehicle,
+  KycDocVerificationState,
+  User,
+  VehicleCategoryType
+} from '../../types';
+import { VEHICLE_CATEGORIES } from '../../data/mockData';
+import { logisticsStore } from '../../services/store';
+import { zuggiOpsClient } from '../../services/zuggiOpsClient';
+import { DocumentLightboxModal, type LightboxDocItem } from './DocumentLightboxModal';
+import { showToast } from '../shared/Toast';
+
+type DocKey = 'rc' | 'dl' | 'pan' | 'aadhaar' | 'selfie';
+
+interface AdminPartnerKycDrawerProps {
+  partner: User | null;
+  vehicle?: CommercialVehicle | null;
+  canEdit: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+const DOC_META: Array<{ key: DocKey; label: string; numberLabel?: string }> = [
+  { key: 'rc', label: 'Vehicle RC', numberLabel: 'RC Registration No.' },
+  { key: 'dl', label: 'Driving License (DL)', numberLabel: 'DL Number' },
+  { key: 'pan', label: 'PAN Card', numberLabel: 'PAN Number' },
+  { key: 'aadhaar', label: 'Aadhaar Card', numberLabel: 'Aadhaar Number' },
+  { key: 'selfie', label: 'Profile Photo / Selfie' }
+];
+
+function inferDefaultDocStatus(
+  user: User,
+  vehicle: CommercialVehicle | null | undefined,
+  key: DocKey
+): KycDocVerificationState {
+  const saved = user.kycDocStatuses?.[key];
+  if (saved) return saved;
+  if (key === 'rc' && vehicle) {
+    if (vehicle.verificationStatus === 'verified') return 'verified';
+    if (vehicle.verificationStatus === 'rejected') return 'rejected';
+    return 'pending';
+  }
+  if (user.kycStatus === 'APPROVED' || user.isVerified) return 'verified';
+  if (user.kycStatus === 'REJECTED') return 'rejected';
+  return 'pending';
+}
+
+export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
+  partner,
+  vehicle,
+  canEdit,
+  onClose,
+  onSaved
+}) => {
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [city, setCity] = useState('');
+  const [accountStatus, setAccountStatus] = useState<
+    'verified' | 'pending' | 'rejected' | 'blocked' | 'commission_hold'
+  >('pending');
+  const [pendingCommissionAmount, setPendingCommissionAmount] = useState<string>('0');
+  const [statusReason, setStatusReason] = useState<string>('');
+
+  // Document URLs, Numbers, Statuses, Notes
+  const [docUrls, setDocUrls] = useState<Record<DocKey, string>>({
+    rc: '',
+    dl: '',
+    pan: '',
+    aadhaar: '',
+    selfie: ''
+  });
+  const [docNumbers, setDocNumbers] = useState<Record<Exclude<DocKey, 'selfie'>, string>>({
+    rc: '',
+    dl: '',
+    pan: '',
+    aadhaar: ''
+  });
+  const [docStatuses, setDocStatuses] = useState<Record<DocKey, KycDocVerificationState>>({
+    rc: 'pending',
+    dl: 'pending',
+    pan: 'pending',
+    aadhaar: 'pending',
+    selfie: 'pending'
+  });
+  const [docNotes, setDocNotes] = useState<Record<DocKey, string>>({
+    rc: '',
+    dl: '',
+    pan: '',
+    aadhaar: '',
+    selfie: ''
+  });
+
+  // Bank Details
+  const [accountHolderName, setAccountHolderName] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [ifscCode, setIfscCode] = useState('');
+  const [upiId, setUpiId] = useState('');
+
+  // Vehicle Details
+  const [vehicleReg, setVehicleReg] = useState('');
+  const [vehicleCategory, setVehicleCategory] = useState<VehicleCategoryType>('eicher_17ft');
+  const [vehicleModel, setVehicleModel] = useState('');
+  const [vehicleCapacityTons, setVehicleCapacityTons] = useState('');
+  const [vehicleBodyType, setVehicleBodyType] = useState<CommercialVehicle['bodyType']>('open');
+  const [vehiclePermit, setVehiclePermit] = useState<CommercialVehicle['permitType']>('all_northeast');
+
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!partner) return;
+    setName(partner.name || '');
+    setPhone(partner.phone || '');
+    setEmail(partner.email || '');
+    setCity(partner.city || '');
+    const derivedStatus: 'verified' | 'pending' | 'rejected' | 'blocked' | 'commission_hold' =
+      partner.accountStatus ||
+      (partner.isBlocked
+        ? 'blocked'
+        : partner.hasUnpaidCommission
+        ? 'commission_hold'
+        : partner.kycStatus === 'APPROVED' || partner.isVerified
+        ? 'verified'
+        : partner.kycStatus === 'REJECTED'
+        ? 'rejected'
+        : 'pending');
+    setAccountStatus(derivedStatus);
+    setPendingCommissionAmount(String(partner.pendingCommissionAmount || 0));
+    setStatusReason(partner.blockedReason || partner.kycRejectionReason || '');
+
+    setDocUrls({
+      rc: vehicle?.rcUrl || vehicle?.documents?.find((d) => d.type === 'rc')?.documentUrl || '',
+      dl: partner.dlUrl || '',
+      pan: partner.panUrl || '',
+      aadhaar: partner.aadhaarUrl || '',
+      selfie: partner.selfieUrl || partner.avatarUrl || ''
+    });
+    setDocNumbers({
+      rc: partner.rcNumber || vehicle?.registrationNumber || '',
+      dl: partner.dlNumber || '',
+      pan: partner.pan || '',
+      aadhaar: partner.aadhaarNumber || ''
+    });
+    setDocStatuses({
+      rc: inferDefaultDocStatus(partner, vehicle, 'rc'),
+      dl: inferDefaultDocStatus(partner, vehicle, 'dl'),
+      pan: inferDefaultDocStatus(partner, vehicle, 'pan'),
+      aadhaar: inferDefaultDocStatus(partner, vehicle, 'aadhaar'),
+      selfie: inferDefaultDocStatus(partner, vehicle, 'selfie')
+    });
+    setDocNotes({
+      rc: partner.kycDocNotes?.rc || vehicle?.rejectionReason || '',
+      dl: partner.kycDocNotes?.dl || '',
+      pan: partner.kycDocNotes?.pan || '',
+      aadhaar: partner.kycDocNotes?.aadhaar || '',
+      selfie: partner.kycDocNotes?.selfie || ''
+    });
+
+    setAccountHolderName(partner.bankDetails?.accountHolderName || partner.name || '');
+    setBankName(partner.bankDetails?.bankName || '');
+    setAccountNumber(partner.bankDetails?.accountNumber || '');
+    setIfscCode(partner.bankDetails?.ifscCode || '');
+    setUpiId(partner.bankDetails?.upiId || '');
+
+    setVehicleReg(vehicle?.registrationNumber || partner.rcNumber || '');
+    setVehicleCategory(vehicle?.category || 'eicher_17ft');
+    setVehicleModel(vehicle?.modelName || '');
+    setVehicleCapacityTons(
+      vehicle ? String(vehicle.capacityTons || Number((vehicle.capacityKg / 1000).toFixed(1))) : ''
+    );
+    setVehicleBodyType(vehicle?.bodyType || 'open');
+    setVehiclePermit(vehicle?.permitType || 'all_northeast');
+  }, [partner, vehicle]);
+
+  if (!partner) return null;
+
+  const handleFileUpload = (key: DocKey, file: File | null) => {
+    if (!file || !canEdit) return;
+    if (file.size > 4 * 1024 * 1024) {
+      showToast('File must be smaller than 4 MB.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setDocUrls((prev) => ({ ...prev, [key]: reader.result as string }));
+        showToast(`${DOC_META.find((m) => m.key === key)?.label} attached. Click Save to sync.`, 'info');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleApproveAllDocs = () => {
+    if (!canEdit) return;
+    setDocStatuses({
+      rc: 'verified',
+      dl: 'verified',
+      pan: 'verified',
+      aadhaar: 'verified',
+      selfie: 'verified'
+    });
+    setAccountStatus('verified');
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEdit || saving) return;
+    setSaving(true);
+    try {
+      const kycStatusUpper: 'APPROVED' | 'PENDING' | 'REJECTED' =
+        accountStatus === 'verified'
+          ? 'APPROVED'
+          : accountStatus === 'rejected'
+          ? 'REJECTED'
+          : 'PENDING';
+      const isBlocked = accountStatus === 'blocked';
+      const hasUnpaidCommission =
+        accountStatus === 'commission_hold' || Number(pendingCommissionAmount) > 0;
+      const cleanPendingComm = Math.max(0, Math.round(Number(pendingCommissionAmount) || 0));
+
+      const userUpdates: Record<string, any> = {
+        name: name.trim() || partner.name,
+        phone: phone.trim() || partner.phone,
+        email: email.trim() || partner.email,
+        city: city.trim() || partner.city,
+        pan: docNumbers.pan.trim().toUpperCase() || undefined,
+        dlNumber: docNumbers.dl.trim().toUpperCase() || undefined,
+        aadhaarNumber: docNumbers.aadhaar.trim() || undefined,
+        rcNumber: (vehicleReg.trim() || docNumbers.rc.trim()).toUpperCase() || undefined,
+        dlUrl: docUrls.dl.trim() || undefined,
+        panUrl: docUrls.pan.trim() || undefined,
+        aadhaarUrl: docUrls.aadhaar.trim() || undefined,
+        selfieUrl: docUrls.selfie.trim() || undefined,
+        avatarUrl: docUrls.selfie.trim() || partner.avatarUrl,
+        kycDocStatuses: docStatuses,
+        kycDocNotes: docNotes,
+        accountStatus,
+        kycStatus: kycStatusUpper,
+        kyc_status: kycStatusUpper.toLowerCase(),
+        isVerified: accountStatus === 'verified',
+        kycRejectionReason: accountStatus === 'rejected' ? statusReason.trim() : '',
+        isBlocked,
+        blockedReason: isBlocked || accountStatus === 'commission_hold' ? statusReason.trim() : '',
+        hasUnpaidCommission,
+        pendingCommissionAmount: cleanPendingComm,
+        bankDetails: {
+          accountHolderName: accountHolderName.trim() || name.trim(),
+          bankName: bankName.trim(),
+          accountNumber: accountNumber.trim(),
+          ifscCode: ifscCode.trim().toUpperCase(),
+          upiId: upiId.trim(),
+          isVerified: accountStatus === 'verified',
+          updatedAt: new Date().toISOString()
+        }
+      };
+
+      const userPatch = await zuggiOpsClient.patchAdminEntity('zuggi_users', partner.id, userUpdates);
+      if (!userPatch.success) {
+        await logisticsStore.saveUserAndSync({ ...partner, ...userUpdates } as User, { silent: true });
+      }
+
+      // Sync vehicle record in zuggi_vehicles if vehicle exists OR admin entered a registration number
+      const cleanReg = (vehicleReg.trim() || docNumbers.rc.trim()).toUpperCase();
+      if (vehicle || cleanReg) {
+        const capTons = Number(vehicleCapacityTons) || 5;
+        const vehVerStatus: CommercialVehicle['verificationStatus'] =
+          docStatuses.rc === 'verified'
+            ? 'verified'
+            : docStatuses.rc === 'rejected'
+            ? 'rejected'
+            : 'pending';
+
+        if (vehicle) {
+          const vehicleUpdates: Record<string, any> = {
+            registrationNumber: cleanReg || vehicle.registrationNumber,
+            category: vehicleCategory,
+            modelName: vehicleModel.trim() || vehicle.modelName,
+            capacityTons: capTons,
+            capacityKg: Math.round(capTons * 1000),
+            bodyType: vehicleBodyType,
+            permitType: vehiclePermit,
+            rcUrl: docUrls.rc.trim() || vehicle.rcUrl,
+            verificationStatus: vehVerStatus,
+            rejectionReason: docStatuses.rc === 'rejected' ? docNotes.rc || statusReason : '',
+            isBlocked: isBlocked || accountStatus === 'commission_hold',
+            driverName: name.trim() || vehicle.driverName,
+            driverPhone: phone.trim() || vehicle.driverPhone
+          };
+          const vehPatch = await zuggiOpsClient.patchAdminEntity('zuggi_vehicles', vehicle.id, vehicleUpdates);
+          if (!vehPatch.success) {
+            await logisticsStore.saveVehicleAndSync({ ...vehicle, ...vehicleUpdates }, { silent: true });
+          }
+        } else if (cleanReg) {
+          const newVeh: CommercialVehicle = {
+            id: `veh_${partner.id}_${Date.now().toString().slice(-4)}`,
+            ownerId: partner.id,
+            transporterName: name.trim() || partner.name,
+            registrationNumber: cleanReg,
+            category: vehicleCategory,
+            bodyType: vehicleBodyType,
+            capacityKg: Math.round(capTons * 1000),
+            capacityTons: capTons,
+            modelName: vehicleModel.trim() || VEHICLE_CATEGORIES.find((v) => v.id === vehicleCategory)?.name || 'Commercial Truck',
+            fuelType: 'diesel',
+            permitType: vehiclePermit,
+            currentLocation: {
+              lat: 26.1445,
+              lng: 91.7362,
+              address: city.trim() || 'Guwahati',
+              city: city.trim() || 'Guwahati'
+            },
+            isOnline: accountStatus === 'verified',
+            isAvailable: accountStatus === 'verified',
+            verificationStatus: vehVerStatus,
+            rcUrl: docUrls.rc.trim() || undefined,
+            documents: [],
+            assignedDriverId: partner.id,
+            driverName: name.trim() || partner.name,
+            driverPhone: phone.trim() || partner.phone,
+            driverRating: 4.8,
+            completedTrips: 0,
+            photoUrl: '',
+            isBlocked: isBlocked || accountStatus === 'commission_hold'
+          };
+          await logisticsStore.saveVehicleAndSync(newVeh, { silent: true });
+        }
+      }
+
+      await logisticsStore.forceLiveRefresh();
+      showToast(`Partner ${name || partner.id} KYC & fleet details synced.`, 'success');
+      onSaved();
+      onClose();
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to save partner KYC updates.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const lightboxDocs: LightboxDocItem[] = DOC_META.map((m) => ({
+    key: m.key,
+    label: m.label,
+    url: docUrls[m.key] || null
+  }));
+
+  return (
+    <>
+      <div className="fixed inset-0 z-[110] bg-slate-950/60 backdrop-blur-[2px] flex justify-end">
+        <div className="bg-white w-full max-w-2xl h-full flex flex-col border-l border-slate-200 shadow-2xl">
+          {/* Header */}
+          <div className="px-6 py-4 bg-[#111318] text-white flex items-center justify-between gap-3 shrink-0">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                <span>Partner &amp; KYC Verification Drawer</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono text-slate-200">{partner.id}</span>
+              </div>
+              <h3 className="text-base font-bold text-white truncate mt-0.5">
+                {partner.name || 'Unnamed Partner'} · {partner.phone}
+              </h3>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setLightboxOpen(true)}
+                className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>Inspect All Docs</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                aria-label="Close drawer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {!canEdit && (
+            <div className="px-6 py-2.5 bg-amber-50 border-b border-amber-200 text-xs font-medium text-amber-900">
+              View-only access: your designation does not include Edit permission for Zuggi Partners.
+            </div>
+          )}
+
+          <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
+            {/* Account Status & Commission Hold Control */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                  <ShieldAlert className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Account Status &amp; Commission Hold</span>
+                </h4>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={handleApproveAllDocs}
+                    className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Verify All 5 Docs &amp; Activate</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Account Status</label>
+                  <select
+                    disabled={!canEdit}
+                    value={accountStatus}
+                    onChange={(e) => setAccountStatus(e.target.value as any)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold text-slate-900 disabled:bg-slate-100"
+                  >
+                    <option value="verified">Verified (Active)</option>
+                    <option value="pending">Pending KYC</option>
+                    <option value="rejected">Rejected</option>
+                    <option value="commission_hold">Commission Hold</option>
+                    <option value="blocked">Blocked</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Pending Commission (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    disabled={!canEdit}
+                    value={pendingCommissionAmount}
+                    onChange={(e) => setPendingCommissionAmount(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono tabular-nums text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">City / Base Hub</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Rejection / Hold / Block Note
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={statusReason}
+                    onChange={(e) => setStatusReason(e.target.value)}
+                    placeholder="Reason shown to operations team or partner (if rejected/blocked/on hold)"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <hr className="border-slate-200" />
+
+            {/* All 5 KYC Documents */}
+            <div className="space-y-3">
+              <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-slate-500" />
+                <span>KYC Document Verification (RC, DL, PAN, Aadhaar, Profile Photo)</span>
+              </h4>
+
+              <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden">
+                {DOC_META.map((doc) => {
+                  const status = docStatuses[doc.key];
+                  const url = docUrls[doc.key];
+                  const isImage =
+                    Boolean(url) &&
+                    !url.startsWith('data:application/pdf') &&
+                    !url.toLowerCase().endsWith('.pdf');
+
+                  return (
+                    <div key={doc.key} className="p-3.5 bg-white space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-10 h-10 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center shrink-0">
+                            {isImage ? (
+                              <img
+                                src={url}
+                                alt={doc.label}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <FileText className="w-4 h-4 text-slate-400" />
+                            )}
+                          </div>
+                          <div>
+                            <div className="font-bold text-slate-900">{doc.label}</div>
+                            <div className="text-[11px] text-slate-500">
+                              {url ? 'Document uploaded' : 'No file uploaded yet'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {url && (
+                            <button
+                              type="button"
+                              onClick={() => setLightboxOpen(true)}
+                              className="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                            >
+                              Preview
+                            </button>
+                          )}
+                          {canEdit && (
+                            <label className="px-2.5 py-1 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 inline-flex items-center gap-1 cursor-pointer">
+                              <Upload className="w-3 h-3" />
+                              <span>{url ? 'Replace' : 'Upload'}</span>
+                              <input
+                                type="file"
+                                accept="image/*,.pdf"
+                                className="hidden"
+                                onChange={(e) => handleFileUpload(doc.key, e.target.files?.[0] || null)}
+                              />
+                            </label>
+                          )}
+                          <select
+                            disabled={!canEdit}
+                            value={status}
+                            onChange={(e) =>
+                              setDocStatuses((prev) => ({
+                                ...prev,
+                                [doc.key]: e.target.value as KycDocVerificationState
+                              }))
+                            }
+                            className={`px-2.5 py-1 rounded-md border text-[11px] font-bold disabled:opacity-70 ${
+                              status === 'verified'
+                                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                                : status === 'rejected'
+                                ? 'bg-rose-50 border-rose-300 text-rose-800'
+                                : 'bg-amber-50 border-amber-300 text-amber-800'
+                            }`}
+                          >
+                            <option value="verified">Verified</option>
+                            <option value="pending">Pending</option>
+                            <option value="rejected">Rejected</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {doc.key !== 'selfie' && doc.numberLabel && (
+                          <input
+                            type="text"
+                            disabled={!canEdit}
+                            value={docNumbers[doc.key]}
+                            onChange={(e) =>
+                              setDocNumbers((prev) => ({ ...prev, [doc.key]: e.target.value }))
+                            }
+                            placeholder={doc.numberLabel}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-mono text-[11px] text-slate-900 disabled:opacity-70"
+                          />
+                        )}
+                        <input
+                          type="text"
+                          disabled={!canEdit}
+                          value={docNotes[doc.key]}
+                          onChange={(e) =>
+                            setDocNotes((prev) => ({ ...prev, [doc.key]: e.target.value }))
+                          }
+                          placeholder={
+                            status === 'rejected'
+                              ? 'Rejection reason (required for clarity)...'
+                              : 'Verification note (optional)'
+                          }
+                          className={`px-2.5 py-1.5 rounded-lg border text-[11px] text-slate-900 disabled:opacity-70 ${
+                            doc.key === 'selfie' ? 'sm:col-span-2' : ''
+                          } ${
+                            status === 'rejected'
+                              ? 'border-rose-300 bg-rose-50/50'
+                              : 'border-slate-200 bg-slate-50'
+                          }`}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <hr className="border-slate-200" />
+
+            {/* Vehicle & Fleet Details */}
+            <div className="space-y-3">
+              <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                <Truck className="w-3.5 h-3.5 text-slate-500" />
+                <span>Vehicle Details (zuggi_vehicles)</span>
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Vehicle No.</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={vehicleReg}
+                    onChange={(e) => setVehicleReg(e.target.value.toUpperCase())}
+                    placeholder="AS-01-EC-4921"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono uppercase text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Category</label>
+                  <select
+                    disabled={!canEdit}
+                    value={vehicleCategory}
+                    onChange={(e) => setVehicleCategory(e.target.value as VehicleCategoryType)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 disabled:bg-slate-100"
+                  >
+                    {VEHICLE_CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.capacityTonnes}T)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Capacity (Tons)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    disabled={!canEdit}
+                    value={vehicleCapacityTons}
+                    onChange={(e) => setVehicleCapacityTons(e.target.value)}
+                    placeholder="7"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono tabular-nums text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Model Name</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={vehicleModel}
+                    onChange={(e) => setVehicleModel(e.target.value)}
+                    placeholder="Eicher Pro 2059"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Body Type</label>
+                  <select
+                    disabled={!canEdit}
+                    value={vehicleBodyType}
+                    onChange={(e) => setVehicleBodyType(e.target.value as CommercialVehicle['bodyType'])}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 disabled:bg-slate-100"
+                  >
+                    <option value="open">Open Body</option>
+                    <option value="closed_container">Closed Container</option>
+                    <option value="tarpaulin">Tarpaulin Covered</option>
+                    <option value="flatbed">Flatbed</option>
+                    <option value="refrigerated">Refrigerated</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Permit</label>
+                  <select
+                    disabled={!canEdit}
+                    value={vehiclePermit}
+                    onChange={(e) => setVehiclePermit(e.target.value as CommercialVehicle['permitType'])}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 disabled:bg-slate-100"
+                  >
+                    <option value="all_northeast">All Northeast</option>
+                    <option value="state">State Permit</option>
+                    <option value="national">National Permit</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <hr className="border-slate-200" />
+
+            {/* Bank Account & UPI */}
+            <div className="space-y-3">
+              <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5 text-slate-500" />
+                <span>Partner Profile &amp; Bank / UPI Settlement Account</span>
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Partner Name</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Mobile No</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Account Holder Name</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={accountHolderName}
+                    onChange={(e) => setAccountHolderName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Bank Name</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={bankName}
+                    onChange={(e) => setBankName(e.target.value)}
+                    placeholder="State Bank of India"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Account Number</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={accountNumber}
+                    onChange={(e) => setAccountNumber(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">IFSC Code</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={ifscCode}
+                    onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
+                    placeholder="SBIN0001234"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono uppercase text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">UPI ID</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={upiId}
+                    onChange={(e) => setUpiId(e.target.value)}
+                    placeholder="partner@okaxis"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+              </div>
+            </div>
+          </form>
+
+          {/* Footer */}
+          <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              disabled={!canEdit || saving}
+              onClick={(e) => void handleSave(e as any)}
+              className="px-5 py-2 rounded-lg bg-[#E83E83] hover:bg-[#d62e73] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+            >
+              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              <span>Save KYC &amp; Fleet Changes</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <DocumentLightboxModal
+        isOpen={lightboxOpen}
+        title={`${partner.name || partner.id} — KYC Documents`}
+        subtitle={`${partner.phone}${vehicleReg ? ` · ${vehicleReg}` : ''}`}
+        selfieUrl={docUrls.selfie || null}
+        documents={lightboxDocs}
+        onClose={() => setLightboxOpen(false)}
+      />
+    </>
+  );
+};

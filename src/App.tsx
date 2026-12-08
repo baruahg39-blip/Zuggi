@@ -47,6 +47,7 @@ import { isSeoGuideRoute } from './data/seoGuides';
 import { MobileAppInstallModal } from './components/mobile/MobileAppInstallModal';
 import { MobileBottomNav } from './components/mobile/MobileBottomNav';
 import { ToastContainer, showToast } from './components/shared/Toast';
+import { FloatingWhatsAppButton } from './components/shared/FloatingWhatsAppButton';
 import { DriverWebTrackingPage } from './components/tracking/DriverWebTrackingPage';
 import { PartnerPermissionsModal } from './components/partner/PartnerPermissionsModal';
 import { PartnerAppEntry } from './components/partner/PartnerAppEntry';
@@ -423,11 +424,12 @@ export default function App() {
     setShowSupportModal(true);
   };
 
-  // Strictly verify Super Admin permission
+  // Verify Super Admin or designated RBAC Admin Staff permission
   const isAuthorizedAdmin = currentUser && currentUser.role === 'admin' && (
     currentUser.email.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase() ||
     currentUser.id.includes('owner') ||
-    (currentUser.phone && currentUser.phone.replace(/\D/g, '').endsWith('9678944132'))
+    (currentUser.phone && currentUser.phone.replace(/\D/g, '').endsWith('9678944132')) ||
+    Boolean(currentUser.designation || currentUser.permissions)
   );
 
   // Zero-login Driver Link Web GPS Transmitter route
@@ -473,8 +475,8 @@ export default function App() {
       {/* Main Content Area */}
       <main
         className={
-          !currentUser && portalMode === 'web'
-            ? 'flex-1 w-full'
+          (!currentUser && portalMode === 'web') || (currentUser?.role === 'admin' && isAuthorizedAdmin)
+            ? 'flex-1 w-full pb-20 md:pb-0'
             : 'flex-1 p-2.5 sm:p-5 lg:p-8 pb-24 md:pb-8 max-w-7xl mx-auto w-full'
         }
       >
@@ -988,6 +990,27 @@ export default function App() {
           onClose={() => setActiveInvoiceBookingId(null)}
         />
       )}
+
+      {/* Floating Customer WhatsApp CTA (hidden on /partner, /driver-app, /admin, /track/driver, and for admin/partner roles) */}
+      {(() => {
+        const lowerPath = (currentPath || '/').toLowerCase();
+        const isPartnerPath = lowerPath.startsWith('/partner') || lowerPath.startsWith('/driver-app');
+        const isAdminPath = isAdminRoute(lowerPath);
+        const isDriverTrackPath = Boolean(driverLinkParams) || lowerPath.startsWith('/track/driver');
+        const isPartnerOrAdminUser = Boolean(
+          currentUser && (currentUser.role === 'admin' || isPartnerRole(currentUser.role))
+        );
+        const showFloatingWhatsApp =
+          portalMode !== 'partner' &&
+          !isPartnerPath &&
+          !isAdminPath &&
+          !isDriverTrackPath &&
+          !isPartnerOrAdminUser &&
+          !showCreateLoadModal;
+
+        if (!showFloatingWhatsApp) return null;
+        return <FloatingWhatsAppButton hasBottomNav={Boolean(currentUser)} />;
+      })()}
 
       {/* Global Toast Feedback Container */}
       <ToastContainer />

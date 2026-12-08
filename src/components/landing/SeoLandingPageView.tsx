@@ -21,6 +21,8 @@ import { SEO_LOCATIONS } from '../../data/seoLocations';
 import { SEO_GUIDES } from '../../data/seoGuides';
 import highwayFleetImg from '../../assets/images/zuggi_highway_fleet_1795160250051.jpg';
 import operationsHubImg from '../../assets/images/zuggi_operations_hub_1795160248893.jpg';
+import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
+import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 
 interface SeoLandingPageViewProps {
   pathname: string;
@@ -114,6 +116,18 @@ export const SeoLandingPageView: React.FC<SeoLandingPageViewProps> = ({
                     <span>{page.primaryCtaLabel}</span>
                     <ArrowRight className="w-4 h-4 shrink-0" />
                   </button>
+
+                  {page.audience !== 'transporter' && (
+                    <a
+                      href={getCustomerWhatsAppLoadUrl()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-5 py-3.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] active:scale-[0.99] text-white text-sm font-extrabold inline-flex items-center gap-2 transition whitespace-nowrap shadow-sm"
+                    >
+                      <WhatsAppIcon className="w-4 h-4 shrink-0" />
+                      <span>Send Load on WhatsApp</span>
+                    </a>
+                  )}
 
                   <a
                     href={page.secondaryCtaPath}

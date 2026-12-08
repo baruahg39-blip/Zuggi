@@ -12,6 +12,25 @@ export type UserRole =
   | 'creator'
   | 'admin';
 
+export type AdminModuleKey =
+  | 'dashboard'
+  | 'customers'
+  | 'partners'
+  | 'finance'
+  | 'influencer'
+  | 'supports'
+  | 'reports'
+  | 'staff_roles';
+
+export interface AdminModulePermission {
+  view: boolean;
+  edit: boolean;
+}
+
+export type AdminPermissionsMap = Record<AdminModuleKey, AdminModulePermission>;
+
+export type KycDocVerificationState = 'verified' | 'pending' | 'rejected';
+
 export interface User {
   id: string;
   name: string;
@@ -51,6 +70,26 @@ export interface User {
     isVerified?: boolean;
     updatedAt?: string;
   };
+  designation?: string;
+  permissions?: Record<string, { view: boolean; edit: boolean }>;
+  dlNumber?: string;
+  aadhaarNumber?: string;
+  rcNumber?: string;
+  kycDocStatuses?: {
+    rc?: KycDocVerificationState;
+    dl?: KycDocVerificationState;
+    pan?: KycDocVerificationState;
+    aadhaar?: KycDocVerificationState;
+    selfie?: KycDocVerificationState;
+  };
+  kycDocNotes?: {
+    rc?: string;
+    dl?: string;
+    pan?: string;
+    aadhaar?: string;
+    selfie?: string;
+  };
+  accountStatus?: 'verified' | 'pending' | 'rejected' | 'blocked' | 'commission_hold';
   createdAt: string;
   created_at?: string;
 }
@@ -242,6 +281,17 @@ export interface LoadItem {
   blockedReason?: string;
   postedByAdmin?: boolean;
   paymentTerms?: string;
+  pickupLat?: number;
+  pickupLng?: number;
+  dropLat?: number;
+  dropLng?: number;
+  pickupMapsLink?: string;
+  dropMapsLink?: string;
+  assignedPartnerId?: string;
+  assignedPartnerName?: string;
+  assignedVehicleId?: string;
+  assignedVehicleReg?: string;
+  etaText?: string;
 }
 
 export interface Quotation {
@@ -370,6 +420,10 @@ export interface Booking {
   liveEta?: BookingLiveEta;
   geofenceConfig?: GeofenceZoneConfig;
   geofenceState?: GeofenceZoneState;
+  pickupLat?: number;
+  pickupLng?: number;
+  dropLat?: number;
+  dropLng?: number;
   isTestBooking?: boolean;
   createdAt: string;
   completedAt?: string;
@@ -743,6 +797,7 @@ export interface SupportTicket {
   updatedAt: string;
   resolvedAt?: string;
   assignedAdminName?: string;
+  assignedStaffId?: string;
   messages: TicketMessage[];
 }
 

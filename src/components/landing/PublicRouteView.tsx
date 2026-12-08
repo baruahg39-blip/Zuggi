@@ -34,6 +34,8 @@ import {
   type SeoVehicleCategory as PublicVehicleItem
 } from '../../data/seoCatalog';
 import { showToast } from '../shared/Toast';
+import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
+import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 
 interface PublicRouteViewProps {
   pathname: string;
@@ -689,6 +691,18 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
               >
                 Book Truck on This Route
               </button>
+              <a
+                href={getCustomerWhatsAppLoadUrl({
+                  pickup: selectedCorridor.originCity,
+                  drop: selectedCorridor.destinationCity
+                })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-6 py-3 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white text-sm font-extrabold inline-flex items-center gap-2 transition shadow-sm"
+              >
+                <WhatsAppIcon className="w-4 h-4 shrink-0" />
+                <span>Send Load on WhatsApp</span>
+              </a>
               <button
                 type="button"
                 onClick={() => navigateSpa('/truck-loads')}

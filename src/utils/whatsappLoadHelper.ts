@@ -1,24 +1,24 @@
 import { GoodsCategory, LoadItem, VehicleCategoryType } from '../types';
 import { HUBS_LOCATIONS, VEHICLE_CATEGORIES } from '../data/mockData';
+import { buildCustomerWhatsAppLoadTemplate } from '../constants/whatsapp';
 
-export const CUSTOMER_WHATSAPP_TEMPLATE = `*Zuggi Freight — Load Inquiry*
-Customer Name: 
-Customer Phone: 
-Pickup Location: 
-Drop Location: 
-Material: 
-Weight (Tons): 
-Vehicle Type: 
-Freight Offer (₹): 
-Payment Terms: 80% Advance / 20% on POD`;
+export const CUSTOMER_WHATSAPP_TEMPLATE = buildCustomerWhatsAppLoadTemplate();
 
 export interface ParsedWhatsAppLoad {
   customerName: string;
   customerPhone: string;
   pickupCity: string;
   pickupAddress: string;
+  pickupLandmark: string;
+  pickupMapsLink: string;
+  pickupLat?: number;
+  pickupLng?: number;
   dropCity: string;
   dropAddress: string;
+  dropLandmark: string;
+  dropMapsLink: string;
+  dropLat?: number;
+  dropLng?: number;
   material: string;
   goodsCategory: GoodsCategory;
   weightTons: string;
@@ -55,6 +55,77 @@ const KNOWN_CITIES: Array<{ city: string; state: string; lat: number; lng: numbe
   { city: 'Delhi', state: 'Delhi', lat: 28.6139, lng: 77.2090, pincode: '110001' },
   { city: 'Mumbai', state: 'Maharashtra', lat: 19.0760, lng: 72.8777, pincode: '400001' }
 ];
+
+const GOOGLE_MAPS_URL_REGEX =
+  /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.com\/maps|maps\.google\.com)[^\s<>)"']*/gi;
+
+export function isValidIndiaCoord(lat: number, lng: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= 6 &&
+    lat <= 38.5 &&
+    lng >= 67 &&
+    lng <= 98.5
+  );
+}
+
+/**
+ * Extracts exact latitude & longitude from a Google Maps URL or raw coordinate text
+ * (e.g., "@26.1445,91.7362", "?q=26.1445,91.7362", "!3d26.1445!4d91.7362", or "26.1445, 91.7362").
+ */
+export function extractLatLngFromText(raw: string): { lat: number; lng: number } | null {
+  const input = String(raw || '').trim();
+  if (!input) return null;
+
+  const decoded = (() => {
+    try {
+      return decodeURIComponent(input);
+    } catch {
+      return input;
+    }
+  })();
+
+  const patterns: RegExp[] = [
+    // Google Maps embed / place pin exact coordinates (!3dLAT!4dLNG)
+    /!3d(-?\d{1,2}\.\d{3,})!4d(-?\d{1,3}\.\d{3,})/,
+    // Google Maps query/destination/ll/center parameter
+    /[?&](?:q|query|ll|destination|daddr|saddr|center)=(?:loc:)?(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/i,
+    // Google Maps @lat,lng,zoom
+    /@(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/,
+    // Google Maps /place/lat,lng or /search/lat,lng
+    /\/(?:place|search|dir)\/(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/i,
+    // Raw "lat, lng" pair in text
+    /(?:^|[\s(,;:=])(-?\d{1,2}\.\d{4,})\s*[,\s]\s*(-?\d{1,3}\.\d{4,})(?=$|[\s),;])/
+  ];
+
+  for (const re of patterns) {
+    const m = decoded.match(re);
+    if (m) {
+      const lat = Number(m[1]);
+      const lng = Number(m[2]);
+      if (isValidIndiaCoord(lat, lng)) {
+        return { lat, lng };
+      }
+    }
+  }
+  return null;
+}
+
+export function extractGoogleMapsLinks(raw: string): string[] {
+  const matches = String(raw || '').match(GOOGLE_MAPS_URL_REGEX) || [];
+  return matches.map((u) => u.replace(/[.,;]+$/, ''));
+}
+
+export function stripUrlsAndCoords(raw: string): string {
+  return String(raw || '')
+    .replace(GOOGLE_MAPS_URL_REGEX, ' ')
+    .replace(/https?:\/\/[^\s]+/gi, ' ')
+    .replace(/(?:^|[\s(,;:])-?\d{1,2}\.\d{4,}\s*[,\s]\s*-?\d{1,3}\.\d{4,}(?=$|[\s),;])/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s,\-–|]+|[\s,\-–|]+$/g, '')
+    .trim();
+}
 
 export function normalizeIndianPhone10(raw: string): string {
   let digits = String(raw || '').replace(/\D/g, '');
@@ -106,9 +177,8 @@ export function estimateCorridorDistanceKm(
     sinLat * sinLat +
     Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * sinLng * sinLng;
   const straightKm = 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
-  // Apply realistic Northeast highway road-curvature factor (1.28x)
   const roadKm = Math.round(straightKm * 1.28);
-  return roadKm > 15 ? roadKm : 120;
+  return roadKm > 5 ? roadKm : 25;
 }
 
 export function inferVehicleCategory(rawText: string): VehicleCategoryType | null {
@@ -195,7 +265,7 @@ function parseWeightToTons(raw: string): string {
 }
 
 function splitCityAndAddress(locationText: string): { city: string; address: string } {
-  const cleaned = cleanValue(locationText);
+  const cleaned = stripUrlsAndCoords(cleanValue(locationText));
   if (!cleaned) return { city: '', address: '' };
   const matchedCity = KNOWN_CITIES.find((c) => cleaned.toLowerCase().includes(c.city.toLowerCase()));
   if (matchedCity) {
@@ -212,8 +282,8 @@ function splitCityAndAddress(locationText: string): { city: string; address: str
 }
 
 /**
- * Parses either structured WhatsApp key-value templates OR free-form WhatsApp customer messages
- * into editable load + customer form fields.
+ * Parses structured WhatsApp key-value templates OR free-form WhatsApp customer messages
+ * into editable load + customer + exact GPS coordinate fields.
  */
 export function parseWhatsAppLoadMessage(rawText: string): ParsedWhatsAppLoad {
   const text = String(rawText || '').trim();
@@ -222,7 +292,13 @@ export function parseWhatsAppLoadMessage(rawText: string): ParsedWhatsAppLoad {
   let customerName = '';
   let customerPhone = '';
   let pickupRaw = '';
+  let pickupLandmark = '';
+  let pickupMapsLink = '';
+  let pickupCoords: { lat: number; lng: number } | null = null;
   let dropRaw = '';
+  let dropLandmark = '';
+  let dropMapsLink = '';
+  let dropCoords: { lat: number; lng: number } | null = null;
   let material = '';
   let weightTons = '';
   let vehicleCategory: VehicleCategoryType | null = null;
@@ -236,9 +312,14 @@ export function parseWhatsAppLoadMessage(rawText: string): ParsedWhatsAppLoad {
 
   // Pass 1: Key-value line parsing (handles "Key: Value", "*Key*: Value", "Key - Value")
   for (const line of lines) {
-    const kvMatch = line.match(/^[\s*•\-–]*([a-zA-Z\s/()₹]+?)\s*[:=\-–]\s*(.+)$/);
+    // Ignore the helper tip line from the template
+    if (/^\(?\s*tip\s*:/i.test(line)) continue;
+
+    // Be careful not to split https:// URLs on ":" — only match keys without "http"
+    const kvMatch = line.match(/^[\s*•\-–]*([a-zA-Z\s/()₹&]+?)\s*[:=\-–]\s*(.+)$/);
     if (!kvMatch) continue;
     const key = kvMatch[1].replace(/\*/g, '').trim().toLowerCase();
+    if (key === 'http' || key === 'https') continue;
     const val = cleanValue(kvMatch[2]);
     if (!val) continue;
 
@@ -247,10 +328,39 @@ export function parseWhatsAppLoadMessage(rawText: string): ParsedWhatsAppLoad {
     } else if (/^(customer\s*phone|phone|mobile|contact|mob|whatsapp|number|phone\s*no|contact\s*no)$/.test(key)) {
       const p10 = normalizeIndianPhone10(val);
       if (p10) customerPhone = p10;
-    } else if (/^(pickup|pickup\s*location|pickup\s*city|from|origin|loading|loading\s*point|source)$/.test(key)) {
-      pickupRaw = val;
-    } else if (/^(drop|drop\s*location|drop\s*city|delivery|delivery\s*location|to|destination|unloading|unloading\s*point)$/.test(key)) {
-      dropRaw = val;
+    } else if (
+      /^(pickup|pickup\s*location|pickup\s*city|pickup\s*address|pickup\s*address\s*\/\s*maps\s*link|pickup\s*maps?\s*link|pickup\s*pin|pickup\s*gps|from|origin|loading|loading\s*point|loading\s*address|source)$/.test(
+        key
+      )
+    ) {
+      const links = extractGoogleMapsLinks(val);
+      if (links[0] && !pickupMapsLink) pickupMapsLink = links[0];
+      const coords = extractLatLngFromText(val);
+      if (coords && !pickupCoords) pickupCoords = coords;
+      const addrOnly = stripUrlsAndCoords(val);
+      if (addrOnly) {
+        pickupRaw = pickupRaw ? `${pickupRaw}, ${addrOnly}` : addrOnly;
+      }
+    } else if (/^(pickup\s*landmark|loading\s*landmark)$/.test(key)) {
+      pickupLandmark = val;
+    } else if (
+      /^(drop|drop\s*location|drop\s*city|drop\s*address|drop\s*address\s*\/\s*maps\s*link|drop\s*maps?\s*link|drop\s*pin|drop\s*gps|delivery|delivery\s*location|delivery\s*address|to|destination|unloading|unloading\s*point|unloading\s*address)$/.test(
+        key
+      )
+    ) {
+      const links = extractGoogleMapsLinks(val);
+      if (links[0] && !dropMapsLink) dropMapsLink = links[0];
+      const coords = extractLatLngFromText(val);
+      if (coords && !dropCoords) dropCoords = coords;
+      const addrOnly = stripUrlsAndCoords(val);
+      if (addrOnly) {
+        dropRaw = dropRaw ? `${dropRaw}, ${addrOnly}` : addrOnly;
+      }
+    } else if (/^(drop\s*landmark|delivery\s*landmark|unloading\s*landmark)$/.test(key)) {
+      dropLandmark = val;
+    } else if (/^(landmark|near)$/.test(key)) {
+      if (!pickupLandmark) pickupLandmark = val;
+      else if (!dropLandmark) dropLandmark = val;
     } else if (/^(route|corridor)$/.test(key)) {
       const routeSplit = val.split(/\s*(?:->|→|=>|\bto\b|-)\s*/i);
       if (routeSplit.length >= 2) {
@@ -264,11 +374,57 @@ export function parseWhatsAppLoadMessage(rawText: string): ParsedWhatsAppLoad {
       if (parsedW) weightTons = parsedW;
     } else if (/^(vehicle|vehicle\s*type|truck|truck\s*type|gaadi|gadi|body\s*type)$/.test(key)) {
       vehicleCategory = inferVehicleCategory(val) || vehicleCategory;
-    } else if (/^(freight|freight\s*offer|freight\s*offer\s*\(₹\)|rate|price|budget|offer|amount|fare|bhada)$/.test(key)) {
+    } else if (
+      /^(freight|freight\s*offer|freight\s*offer\s*\(₹\)|expected\s*freight|expected\s*freight\s*\(₹\)|rate|price|budget|offer|amount|fare|bhada)$/.test(
+        key
+      )
+    ) {
       const amt = parseNumericAmount(val);
       if (amt) freightRateInr = amt;
     } else if (/^(payment|payment\s*terms|terms|advance|settlement)$/.test(key)) {
       paymentTerms = val;
+    }
+  }
+
+  // Pass 1.5: Extract any standalone Google Maps links or raw lat,lng coordinates not bound to a key
+  const allMapsLinks = extractGoogleMapsLinks(text);
+  for (const link of allMapsLinks) {
+    if (link === pickupMapsLink || link === dropMapsLink) continue;
+    if (!pickupMapsLink) {
+      pickupMapsLink = link;
+      if (!pickupCoords) pickupCoords = extractLatLngFromText(link);
+    } else if (!dropMapsLink) {
+      dropMapsLink = link;
+      if (!dropCoords) dropCoords = extractLatLngFromText(link);
+    }
+  }
+
+  if (!pickupCoords || !dropCoords) {
+    const coordGlobalRe = /(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,})/g;
+    const foundCoords: Array<{ lat: number; lng: number }> = [];
+    let match: RegExpExecArray | null;
+    while ((match = coordGlobalRe.exec(text)) !== null) {
+      const lat = Number(match[1]);
+      const lng = Number(match[2]);
+      if (isValidIndiaCoord(lat, lng)) {
+        const isDup = foundCoords.some(
+          (c) => Math.abs(c.lat - lat) < 0.00005 && Math.abs(c.lng - lng) < 0.00005
+        );
+        if (!isDup) foundCoords.push({ lat, lng });
+      }
+    }
+    for (const c of foundCoords) {
+      const isPickupSame =
+        pickupCoords &&
+        Math.abs(pickupCoords.lat - c.lat) < 0.00005 &&
+        Math.abs(pickupCoords.lng - c.lng) < 0.00005;
+      const isDropSame =
+        dropCoords &&
+        Math.abs(dropCoords.lat - c.lat) < 0.00005 &&
+        Math.abs(dropCoords.lng - c.lng) < 0.00005;
+      if (isPickupSame || isDropSame) continue;
+      if (!pickupCoords) pickupCoords = c;
+      else if (!dropCoords) dropCoords = c;
     }
   }
 
@@ -282,17 +438,18 @@ export function parseWhatsAppLoadMessage(rawText: string): ParsedWhatsAppLoad {
   }
 
   if (!pickupRaw || !dropRaw) {
-    // Match patterns like "from Guwahati to Silchar" or "Guwahati -> Dibrugarh" or "Guwahati to Jorhat"
+    const cleanTextForRoute = stripUrlsAndCoords(text);
     const routeMatch =
-      text.match(/\bfrom\s+([A-Za-z][A-Za-z\s]{1,28}?)\s+(?:to|->|→)\s+([A-Za-z][A-Za-z\s]{1,28}?)(?:[,.\n|]|$|\b(?:material|weight|ton|mt|kg|truck|vehicle|rate|rs|₹|contact|phone)\b)/i) ||
-      text.match(/([A-Za-z][A-Za-z\s]{1,24}?)\s*(?:->|→|=>)\s*([A-Za-z][A-Za-z\s]{1,24}?)(?:[,.\n|]|$)/i);
+      cleanTextForRoute.match(
+        /\bfrom\s+([A-Za-z][A-Za-z\s]{1,28}?)\s+(?:to|->|→)\s+([A-Za-z][A-Za-z\s]{1,28}?)(?:[,.\n|]|$|\b(?:material|weight|ton|mt|kg|truck|vehicle|rate|rs|₹|contact|phone)\b)/i
+      ) ||
+      cleanTextForRoute.match(/([A-Za-z][A-Za-z\s]{1,24}?)\s*(?:->|→|=>)\s*([A-Za-z][A-Za-z\s]{1,24}?)(?:[,.\n|]|$)/i);
     if (routeMatch) {
       if (!pickupRaw) pickupRaw = routeMatch[1].trim();
       if (!dropRaw) dropRaw = routeMatch[2].trim();
     } else {
-      // Detect order of known Northeast/India cities appearing in text
       const foundCities: Array<{ city: string; idx: number }> = [];
-      const lower = text.toLowerCase();
+      const lower = cleanTextForRoute.toLowerCase();
       for (const c of KNOWN_CITIES) {
         const re = new RegExp(`\\b${c.city.toLowerCase()}\\b`);
         const m = re.exec(lower);
@@ -327,7 +484,6 @@ export function parseWhatsAppLoadMessage(rawText: string): ParsedWhatsAppLoad {
       text.match(/\b(\d+(?:\.\d+)?)\s*k\b/i);
     if (rateMatch) {
       const candidate = parseNumericAmount(rateMatch[1]);
-      // Avoid confusing a 10-digit phone number with freight rate
       if (candidate && Number(candidate) >= 300 && Number(candidate) <= 5000000) {
         freightRateInr = candidate;
       }
@@ -357,11 +513,21 @@ export function parseWhatsAppLoadMessage(rawText: string): ParsedWhatsAppLoad {
 
   const pickup = splitCityAndAddress(pickupRaw);
   const drop = splitCityAndAddress(dropRaw);
+  const fullPickupAddress = [pickup.address, pickupLandmark ? `Near ${pickupLandmark}` : '']
+    .filter(Boolean)
+    .join(', ');
+  const fullDropAddress = [drop.address, dropLandmark ? `Near ${dropLandmark}` : '']
+    .filter(Boolean)
+    .join(', ');
 
   if (customerName) matchedFields.push('Customer Name');
   if (customerPhone) matchedFields.push('Phone');
-  if (pickup.city) matchedFields.push('Pickup');
-  if (drop.city) matchedFields.push('Drop');
+  if (pickup.city || fullPickupAddress) matchedFields.push('Pickup Address');
+  if (pickupCoords) matchedFields.push('Pickup GPS');
+  else if (pickupMapsLink) matchedFields.push('Pickup Maps Link');
+  if (drop.city || fullDropAddress) matchedFields.push('Drop Address');
+  if (dropCoords) matchedFields.push('Drop GPS');
+  else if (dropMapsLink) matchedFields.push('Drop Maps Link');
   if (material) matchedFields.push('Material');
   if (weightTons) matchedFields.push('Weight');
   if (vehicleCategory) matchedFields.push('Vehicle');
@@ -372,9 +538,17 @@ export function parseWhatsAppLoadMessage(rawText: string): ParsedWhatsAppLoad {
     customerName,
     customerPhone,
     pickupCity: pickup.city,
-    pickupAddress: pickup.address,
+    pickupAddress: fullPickupAddress || pickup.address,
+    pickupLandmark,
+    pickupMapsLink,
+    pickupLat: pickupCoords?.lat,
+    pickupLng: pickupCoords?.lng,
     dropCity: drop.city,
-    dropAddress: drop.address,
+    dropAddress: fullDropAddress || drop.address,
+    dropLandmark,
+    dropMapsLink,
+    dropLat: dropCoords?.lat,
+    dropLng: dropCoords?.lng,
     material,
     goodsCategory: inferGoodsCategory(material || text),
     weightTons,

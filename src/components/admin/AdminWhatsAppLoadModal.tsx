@@ -1,16 +1,20 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   Check,
   CheckCircle2,
   ClipboardCopy,
+  Crosshair,
   ExternalLink,
   IndianRupee,
   Loader2,
   MapPin,
   MessageCircle,
+  Navigation,
   Package,
   Phone,
+  Route,
+  Search,
   ShieldCheck,
   Sparkles,
   Truck,
@@ -22,12 +26,22 @@ import { GoodsCategory, LoadItem, User, VehicleCategoryType } from '../../types'
 import { VEHICLE_CATEGORIES } from '../../data/mockData';
 import { logisticsStore } from '../../services/store';
 import { triggerNewLoadPushNotification } from '../../services/fcmClient';
+import {
+  GUWAHATI_DEFAULT_CENTER,
+  OsmPlaceResult,
+  fetchOsrmRoute,
+  reverseGeocodeNominatim,
+  searchPlacesPhoton
+} from '../../services/osmMapService';
+import { LiveTelemetryFallbackMap } from '../maps/LiveTelemetryFallbackMap';
 import { showToast } from '../shared/Toast';
 import {
   CUSTOMER_WHATSAPP_TEMPLATE,
   buildTransporterWhatsAppShareText,
   buildTransporterWhatsAppShareUrl,
   estimateCorridorDistanceKm,
+  extractGoogleMapsLinks,
+  extractLatLngFromText,
   inferGoodsCategory,
   normalizeIndianPhone10,
   parseWhatsAppLoadMessage,
@@ -37,9 +51,12 @@ import {
 interface AdminWhatsAppLoadModalProps {
   isOpen: boolean;
   existingUsers: User[];
+  initialCustomer?: { name: string; phone: string } | null;
   onClose: () => void;
   onLoadCreated: (load: LoadItem, createdCustomer?: User) => void;
 }
+
+const DEFAULT_DROP_CENTER = { lat: 24.8333, lng: 92.7789 }; // Silchar fallback
 
 const GOODS_CATEGORY_OPTIONS: Array<{ value: GoodsCategory; label: string }> = [
   { value: 'general_freight', label: 'General Commercial Freight' },
@@ -93,6 +110,7 @@ async function copyTextSafely(text: string): Promise<boolean> {
 export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
   isOpen,
   existingUsers,
+  initialCustomer = null,
   onClose,
   onLoadCreated
 }) => {
@@ -106,8 +124,22 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
   const [customerPhone, setCustomerPhone] = useState('');
   const [pickupCity, setPickupCity] = useState('');
   const [pickupAddress, setPickupAddress] = useState('');
+  const [pickupState, setPickupState] = useState('Assam');
+  const [pickupPincode, setPickupPincode] = useState('781001');
+  const [pickupMapsLink, setPickupMapsLink] = useState('');
+  const [pickupLat, setPickupLat] = useState<number>(GUWAHATI_DEFAULT_CENTER.lat);
+  const [pickupLng, setPickupLng] = useState<number>(GUWAHATI_DEFAULT_CENTER.lng);
+  const [pickupPinSet, setPickupPinSet] = useState(false);
+
   const [dropCity, setDropCity] = useState('');
   const [dropAddress, setDropAddress] = useState('');
+  const [dropState, setDropState] = useState('Assam');
+  const [dropPincode, setDropPincode] = useState('788001');
+  const [dropMapsLink, setDropMapsLink] = useState('');
+  const [dropLat, setDropLat] = useState<number>(DEFAULT_DROP_CENTER.lat);
+  const [dropLng, setDropLng] = useState<number>(DEFAULT_DROP_CENTER.lng);
+  const [dropPinSet, setDropPinSet] = useState(false);
+
   const [material, setMaterial] = useState('');
   const [goodsCategory, setGoodsCategory] = useState<GoodsCategory>('general_freight');
   const [weightTons, setWeightTons] = useState('');
@@ -115,6 +147,24 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
   const [freightRateInr, setFreightRateInr] = useState('');
   const [paymentTerms, setPaymentTerms] = useState('80% Advance / 20% on POD');
   const [notifyDrivers, setNotifyDrivers] = useState(true);
+
+  // Interactive Map Pin Picker State
+  const [activeMapPin, setActiveMapPin] = useState<'pickup' | 'drop' | 'preview'>('pickup');
+  const [mapSearchQuery, setMapSearchQuery] = useState('');
+  const [mapSearchResults, setMapSearchResults] = useState<OsmPlaceResult[]>([]);
+  const [isSearchingPlaces, setIsSearchingPlaces] = useState(false);
+  const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
+  const [flyToTarget, setFlyToTarget] = useState<{
+    lat: number;
+    lng: number;
+    zoom?: number;
+    seq: number;
+  } | null>(null);
+  const [fitBoundsSeq, setFitBoundsSeq] = useState(0);
+  const [routeCoords, setRouteCoords] = useState<Array<[number, number]>>([]);
+  const [routeDistanceKm, setRouteDistanceKm] = useState<number | null>(null);
+  const [routeDurationMins, setRouteDurationMins] = useState<number | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
@@ -125,6 +175,13 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
   } | null>(null);
 
   const cleanPhone10 = useMemo(() => normalizeIndianPhone10(customerPhone), [customerPhone]);
+
+  useEffect(() => {
+    if (isOpen && initialCustomer) {
+      if (initialCustomer.name) setCustomerName(initialCustomer.name);
+      if (initialCustomer.phone) setCustomerPhone(initialCustomer.phone);
+    }
+  }, [isOpen, initialCustomer]);
 
   const matchedExistingCustomer = useMemo(() => {
     if (!cleanPhone10) return null;
@@ -137,7 +194,284 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
     );
   }, [cleanPhone10, existingUsers]);
 
+  // Debounced Photon autocomplete search for the map picker
+  useEffect(() => {
+    if (!isOpen) return;
+    const q = mapSearchQuery.trim();
+    if (q.length < 2) {
+      setMapSearchResults([]);
+      setIsSearchingPlaces(false);
+      return;
+    }
+
+    // If admin pasted raw "lat, lng" or a Google Maps URL with coordinates, skip Photon text search
+    const directCoord = extractLatLngFromText(q);
+    if (directCoord) {
+      setMapSearchResults([]);
+      setIsSearchingPlaces(false);
+      return;
+    }
+
+    const timer = window.setTimeout(async () => {
+      searchAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      searchAbortRef.current = ctrl;
+      setIsSearchingPlaces(true);
+      try {
+        const bias =
+          activeMapPin === 'drop'
+            ? { lat: dropLat, lon: dropLng }
+            : { lat: pickupLat, lon: pickupLng };
+        const hits = await searchPlacesPhoton(q, {
+          lat: bias.lat,
+          lon: bias.lon,
+          limit: 6,
+          signal: ctrl.signal
+        });
+        if (!ctrl.signal.aborted) {
+          setMapSearchResults(hits);
+        }
+      } catch {
+        if (!ctrl.signal.aborted) setMapSearchResults([]);
+      } finally {
+        if (!ctrl.signal.aborted) setIsSearchingPlaces(false);
+      }
+    }, 320);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, mapSearchQuery, activeMapPin, pickupLat, pickupLng, dropLat, dropLng]);
+
+  // Compute live OSRM road route whenever both pins are placed or moved
+  useEffect(() => {
+    if (!isOpen || createdResult) return;
+    if (!pickupPinSet && !dropPinSet) {
+      setRouteCoords([]);
+      setRouteDistanceKm(null);
+      setRouteDurationMins(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetchOsrmRoute(
+          { lat: pickupLat, lng: pickupLng },
+          { lat: dropLat, lng: dropLng }
+        );
+        if (!cancelled) {
+          setRouteCoords(res.coordinates);
+          setRouteDistanceKm(res.distanceKm);
+          setRouteDurationMins(res.durationMins);
+        }
+      } catch {
+        if (!cancelled) {
+          setRouteCoords([]);
+          setRouteDistanceKm(
+            estimateCorridorDistanceKm(
+              { lat: pickupLat, lng: pickupLng },
+              { lat: dropLat, lng: dropLng }
+            )
+          );
+          setRouteDurationMins(null);
+        }
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, createdResult, pickupLat, pickupLng, dropLat, dropLng, pickupPinSet, dropPinSet]);
+
   if (!isOpen) return null;
+
+  const triggerFlyTo = (lat: number, lng: number, zoom = 14) => {
+    setFlyToTarget({ lat, lng, zoom, seq: Date.now() + Math.random() });
+  };
+
+  const applyPinCoordinates = async (
+    target: 'pickup' | 'drop',
+    lat: number,
+    lng: number,
+    options?: { shouldReverseGeocode?: boolean; zoom?: number; overwriteAddress?: boolean }
+  ) => {
+    const cleanLat = Number(lat.toFixed(6));
+    const cleanLng = Number(lng.toFixed(6));
+
+    if (target === 'pickup') {
+      setPickupLat(cleanLat);
+      setPickupLng(cleanLng);
+      setPickupPinSet(true);
+    } else {
+      setDropLat(cleanLat);
+      setDropLng(cleanLng);
+      setDropPinSet(true);
+    }
+
+    if (options?.zoom) {
+      triggerFlyTo(cleanLat, cleanLng, options.zoom);
+    }
+
+    if (options?.shouldReverseGeocode) {
+      setIsReverseGeocoding(true);
+      try {
+        const rev = await reverseGeocodeNominatim(cleanLat, cleanLng);
+        if (target === 'pickup') {
+          if (rev.city) setPickupCity((prev) => (options.overwriteAddress || !prev.trim() ? rev.city : prev));
+          if (rev.formatted_address) {
+            setPickupAddress((prev) =>
+              options.overwriteAddress || !prev.trim() ? rev.formatted_address : prev
+            );
+          }
+          if (rev.state) setPickupState(rev.state);
+          if (rev.pincode) setPickupPincode(rev.pincode);
+        } else {
+          if (rev.city) setDropCity((prev) => (options.overwriteAddress || !prev.trim() ? rev.city : prev));
+          if (rev.formatted_address) {
+            setDropAddress((prev) =>
+              options.overwriteAddress || !prev.trim() ? rev.formatted_address : prev
+            );
+          }
+          if (rev.state) setDropState(rev.state);
+          if (rev.pincode) setDropPincode(rev.pincode);
+        }
+      } catch {
+        // Keep coordinates even if reverse geocode fails
+      } finally {
+        setIsReverseGeocoding(false);
+      }
+    }
+  };
+
+  const handleSelectPlaceSuggestion = (place: OsmPlaceResult) => {
+    const target = activeMapPin === 'drop' ? 'drop' : 'pickup';
+    if (target === 'pickup') {
+      setPickupLat(place.lat);
+      setPickupLng(place.lng);
+      setPickupPinSet(true);
+      setPickupCity(place.city || place.label.split(',')[0] || pickupCity);
+      setPickupAddress(place.address || place.label);
+      if (place.state) setPickupState(place.state);
+      if (place.pincode) setPickupPincode(place.pincode);
+    } else {
+      setDropLat(place.lat);
+      setDropLng(place.lng);
+      setDropPinSet(true);
+      setDropCity(place.city || place.label.split(',')[0] || dropCity);
+      setDropAddress(place.address || place.label);
+      if (place.state) setDropState(place.state);
+      if (place.pincode) setDropPincode(place.pincode);
+    }
+    setMapSearchQuery('');
+    setMapSearchResults([]);
+    triggerFlyTo(place.lat, place.lng, 15);
+    showToast(
+      `${target === 'pickup' ? 'Pickup' : 'Drop'} pin set to ${place.label}`,
+      'success'
+    );
+  };
+
+  const handleApplyDirectCoordOrLink = async () => {
+    const raw = mapSearchQuery.trim();
+    if (!raw) return;
+    const target = activeMapPin === 'drop' ? 'drop' : 'pickup';
+    const links = extractGoogleMapsLinks(raw);
+    if (links[0]) {
+      if (target === 'pickup') setPickupMapsLink(links[0]);
+      else setDropMapsLink(links[0]);
+    }
+
+    const coord = extractLatLngFromText(raw);
+    if (coord) {
+      setMapSearchQuery('');
+      setMapSearchResults([]);
+      await applyPinCoordinates(target, coord.lat, coord.lng, {
+        shouldReverseGeocode: true,
+        zoom: 15,
+        overwriteAddress: true
+      });
+      showToast(
+        `${target === 'pickup' ? 'Pickup' : 'Drop'} GPS pin locked (${coord.lat.toFixed(5)}, ${coord.lng.toFixed(5)})`,
+        'success'
+      );
+      return;
+    }
+
+    // Otherwise run an immediate Photon search & pick top hit
+    setIsSearchingPlaces(true);
+    try {
+      const hits = await searchPlacesPhoton(raw, { limit: 4 });
+      if (hits.length > 0) {
+        setMapSearchResults(hits);
+        handleSelectPlaceSuggestion(hits[0]);
+      } else {
+        showToast('Location not found. Try a nearby landmark or click directly on the map.', 'info');
+      }
+    } finally {
+      setIsSearchingPlaces(false);
+    }
+  };
+
+  const handleLocateAddressOnMap = async (target: 'pickup' | 'drop') => {
+    const rawAddr = target === 'pickup' ? pickupAddress : dropAddress;
+    const rawCity = target === 'pickup' ? pickupCity : dropCity;
+    const rawLink = target === 'pickup' ? pickupMapsLink : dropMapsLink;
+    const combined = `${rawAddr} ${rawLink}`.trim();
+
+    const coord = extractLatLngFromText(combined);
+    if (coord) {
+      setActiveMapPin(target);
+      await applyPinCoordinates(target, coord.lat, coord.lng, {
+        shouldReverseGeocode: !rawAddr.trim(),
+        zoom: 15,
+        overwriteAddress: false
+      });
+      showToast(
+        `Extracted ${target} GPS pin (${coord.lat.toFixed(5)}, ${coord.lng.toFixed(5)})`,
+        'success'
+      );
+      return;
+    }
+
+    const query = rawAddr.trim() || rawCity.trim();
+    if (!query) {
+      showToast(`Enter a ${target} city or address first.`, 'info');
+      return;
+    }
+
+    setActiveMapPin(target);
+    setIsSearchingPlaces(true);
+    try {
+      const hits = await searchPlacesPhoton(query, { limit: 1 });
+      if (hits[0]) {
+        const hit = hits[0];
+        if (target === 'pickup') {
+          setPickupLat(hit.lat);
+          setPickupLng(hit.lng);
+          setPickupPinSet(true);
+          if (!pickupCity.trim()) setPickupCity(hit.city);
+          if (hit.state) setPickupState(hit.state);
+          if (hit.pincode) setPickupPincode(hit.pincode);
+        } else {
+          setDropLat(hit.lat);
+          setDropLng(hit.lng);
+          setDropPinSet(true);
+          if (!dropCity.trim()) setDropCity(hit.city);
+          if (hit.state) setDropState(hit.state);
+          if (hit.pincode) setDropPincode(hit.pincode);
+        }
+        triggerFlyTo(hit.lat, hit.lng, 14);
+        showToast(`${target === 'pickup' ? 'Pickup' : 'Drop'} pin moved to ${hit.label}`, 'success');
+      } else {
+        const hub = resolveHubCoordinates(query);
+        await applyPinCoordinates(target, hub.lat, hub.lng, { zoom: 12 });
+        showToast(`Centered ${target} pin near ${hub.city}. Drag the pin to refine.`, 'info');
+      }
+    } finally {
+      setIsSearchingPlaces(false);
+    }
+  };
 
   const resetForm = () => {
     setRawWhatsAppText('');
@@ -146,8 +480,26 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
     setCustomerPhone('');
     setPickupCity('');
     setPickupAddress('');
+    setPickupState('Assam');
+    setPickupPincode('781001');
+    setPickupMapsLink('');
+    setPickupLat(GUWAHATI_DEFAULT_CENTER.lat);
+    setPickupLng(GUWAHATI_DEFAULT_CENTER.lng);
+    setPickupPinSet(false);
     setDropCity('');
     setDropAddress('');
+    setDropState('Assam');
+    setDropPincode('788001');
+    setDropMapsLink('');
+    setDropLat(DEFAULT_DROP_CENTER.lat);
+    setDropLng(DEFAULT_DROP_CENTER.lng);
+    setDropPinSet(false);
+    setActiveMapPin('pickup');
+    setMapSearchQuery('');
+    setMapSearchResults([]);
+    setRouteCoords([]);
+    setRouteDistanceKm(null);
+    setRouteDurationMins(null);
     setMaterial('');
     setGoodsCategory('general_freight');
     setWeightTons('');
@@ -164,14 +516,14 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
     const ok = await copyTextSafely(CUSTOMER_WHATSAPP_TEMPLATE);
     if (ok) {
       setCopiedTemplate(true);
-      showToast('Customer WhatsApp inquiry format copied!', 'success');
+      showToast('Customer WhatsApp load template copied!', 'success');
       setTimeout(() => setCopiedTemplate(false), 2500);
     } else {
       showToast('Could not access clipboard. Please copy manually.', 'error');
     }
   };
 
-  const handleAutoFill = () => {
+  const handleAutoFill = async () => {
     if (!rawWhatsAppText.trim()) {
       showToast('Paste a WhatsApp message first to auto-fill the form.', 'info');
       return;
@@ -181,8 +533,10 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
     if (parsed.customerPhone) setCustomerPhone(parsed.customerPhone);
     if (parsed.pickupCity) setPickupCity(parsed.pickupCity);
     if (parsed.pickupAddress) setPickupAddress(parsed.pickupAddress);
+    if (parsed.pickupMapsLink) setPickupMapsLink(parsed.pickupMapsLink);
     if (parsed.dropCity) setDropCity(parsed.dropCity);
     if (parsed.dropAddress) setDropAddress(parsed.dropAddress);
+    if (parsed.dropMapsLink) setDropMapsLink(parsed.dropMapsLink);
     if (parsed.material) setMaterial(parsed.material);
     setGoodsCategory(parsed.goodsCategory);
     if (parsed.weightTons) setWeightTons(parsed.weightTons);
@@ -193,8 +547,91 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
     setParsedBadges(parsed.matchedFields);
     setFormError('');
 
+    // Auto-pin pickup & drop coordinates on the interactive map
+    let pinnedAny = false;
+    if (parsed.pickupLat !== undefined && parsed.pickupLng !== undefined) {
+      pinnedAny = true;
+      await applyPinCoordinates('pickup', parsed.pickupLat, parsed.pickupLng, {
+        shouldReverseGeocode: !parsed.pickupAddress,
+        overwriteAddress: !parsed.pickupAddress
+      });
+    } else if (parsed.pickupAddress || parsed.pickupCity) {
+      const q = parsed.pickupAddress || parsed.pickupCity;
+      try {
+        const hits = await searchPlacesPhoton(q, { limit: 1 });
+        if (hits[0]) {
+          pinnedAny = true;
+          setPickupLat(hits[0].lat);
+          setPickupLng(hits[0].lng);
+          setPickupPinSet(true);
+          if (hits[0].state) setPickupState(hits[0].state);
+          if (hits[0].pincode) setPickupPincode(hits[0].pincode);
+        } else {
+          const hub = resolveHubCoordinates(q);
+          pinnedAny = true;
+          setPickupLat(hub.lat);
+          setPickupLng(hub.lng);
+          setPickupState(hub.state);
+          setPickupPincode(hub.pincode);
+          setPickupPinSet(true);
+        }
+      } catch {
+        const hub = resolveHubCoordinates(q);
+        pinnedAny = true;
+        setPickupLat(hub.lat);
+        setPickupLng(hub.lng);
+        setPickupState(hub.state);
+        setPickupPincode(hub.pincode);
+        setPickupPinSet(true);
+      }
+    }
+
+    if (parsed.dropLat !== undefined && parsed.dropLng !== undefined) {
+      pinnedAny = true;
+      await applyPinCoordinates('drop', parsed.dropLat, parsed.dropLng, {
+        shouldReverseGeocode: !parsed.dropAddress,
+        overwriteAddress: !parsed.dropAddress
+      });
+    } else if (parsed.dropAddress || parsed.dropCity) {
+      const q = parsed.dropAddress || parsed.dropCity;
+      try {
+        const hits = await searchPlacesPhoton(q, { limit: 1 });
+        if (hits[0]) {
+          pinnedAny = true;
+          setDropLat(hits[0].lat);
+          setDropLng(hits[0].lng);
+          setDropPinSet(true);
+          if (hits[0].state) setDropState(hits[0].state);
+          if (hits[0].pincode) setDropPincode(hits[0].pincode);
+        } else {
+          const hub = resolveHubCoordinates(q);
+          pinnedAny = true;
+          setDropLat(hub.lat);
+          setDropLng(hub.lng);
+          setDropState(hub.state);
+          setDropPincode(hub.pincode);
+          setDropPinSet(true);
+        }
+      } catch {
+        const hub = resolveHubCoordinates(q);
+        pinnedAny = true;
+        setDropLat(hub.lat);
+        setDropLng(hub.lng);
+        setDropState(hub.state);
+        setDropPincode(hub.pincode);
+        setDropPinSet(true);
+      }
+    }
+
+    if (pinnedAny) {
+      setFitBoundsSeq((prev) => prev + 1);
+    }
+
     if (parsed.matchedFields.length > 0) {
-      showToast(`Auto-filled ${parsed.matchedFields.length} field(s) from WhatsApp message.`, 'success');
+      showToast(
+        `Auto-filled ${parsed.matchedFields.length} field(s) & updated map pins. Drag pins to fine-tune.`,
+        'success'
+      );
     } else {
       showToast('Could not detect structured fields. Please fill the editable fields below.', 'info');
     }
@@ -232,8 +669,20 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
 
     setSubmitting(true);
     try {
-      const pickupHub = resolveHubCoordinates(pickupAddress || cleanPickupCity);
-      const dropHub = resolveHubCoordinates(dropAddress || cleanDropCity);
+      const pickupHubFallback = resolveHubCoordinates(pickupAddress || cleanPickupCity);
+      const dropHubFallback = resolveHubCoordinates(dropAddress || cleanDropCity);
+
+      // Use exact confirmed map pin coordinates when placed, else fallback hub coordinates
+      const finalPickupLat = Number((pickupPinSet ? pickupLat : pickupHubFallback.lat).toFixed(6));
+      const finalPickupLng = Number((pickupPinSet ? pickupLng : pickupHubFallback.lng).toFixed(6));
+      const finalDropLat = Number((dropPinSet ? dropLat : dropHubFallback.lat).toFixed(6));
+      const finalDropLng = Number((dropPinSet ? dropLng : dropHubFallback.lng).toFixed(6));
+      const finalPickupState = pickupState.trim() || pickupHubFallback.state;
+      const finalDropState = dropState.trim() || dropHubFallback.state;
+      const finalPickupPincode = pickupPincode.trim() || pickupHubFallback.pincode;
+      const finalDropPincode = dropPincode.trim() || dropHubFallback.pincode;
+      const fullPickupAddress = pickupAddress.trim() || `${cleanPickupCity}, ${finalPickupState}`;
+      const fullDropAddress = dropAddress.trim() || `${cleanDropCity}, ${finalDropState}`;
       const nowIso = new Date().toISOString();
 
       // 1. Reuse existing customer by 10-digit phone OR auto-create & sync new customer to zuggi_users
@@ -249,8 +698,8 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
           phone: `+91 ${phone10}`,
           email: `${phone10}@zuggi.in`,
           role: 'customer',
-          city: cleanPickupCity || pickupHub.city,
-          state: pickupHub.state,
+          city: cleanPickupCity || pickupHubFallback.city,
+          state: finalPickupState,
           isVerified: true,
           kycStatus: 'APPROVED',
           kyc_status: 'approved',
@@ -270,8 +719,17 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
       }
 
       const effectiveCustomerName = customerName.trim() || customerRecord.name || `Customer ${phone10.slice(-4)}`;
-      const distanceKm = estimateCorridorDistanceKm(pickupHub, dropHub);
-      const estimatedHours = Math.max(2, Math.round((distanceKm / 42) * 10) / 10);
+      const distanceKm =
+        routeDistanceKm && routeDistanceKm > 0
+          ? Math.round(routeDistanceKm)
+          : estimateCorridorDistanceKm(
+              { lat: finalPickupLat, lng: finalPickupLng },
+              { lat: finalDropLat, lng: finalDropLng }
+            );
+      const estimatedHours =
+        routeDurationMins && routeDurationMins > 0
+          ? Math.max(1, Math.round((routeDurationMins / 60) * 10) / 10)
+          : Math.max(2, Math.round((distanceKm / 42) * 10) / 10);
       const weightKg = Math.round(parsedTons * 1000);
       const pickupDateTime = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString().slice(0, 16);
       const expectedDeliveryDateTime = new Date(
@@ -280,7 +738,7 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
         .toISOString()
         .slice(0, 16);
 
-      // 2. Create load linked to the customer with postedByAdmin: true and sync to zuggi_loads
+      // 2. Create load linked to customer with exact pickupLat/pickupLng/dropLat/dropLng & sync to zuggi_loads
       const newLoad = logisticsStore.createLoad(
         {
           customerId: customerRecord.id,
@@ -289,27 +747,37 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
           customerCompany: customerRecord.businessName || '',
           customerGstin: customerRecord.gstin || '',
           pickup: {
-            address: pickupAddress.trim() || `${cleanPickupCity}, ${pickupHub.state}`,
+            address: fullPickupAddress,
             city: cleanPickupCity,
             district: cleanPickupCity,
-            state: pickupHub.state,
-            pincode: pickupHub.pincode,
-            lat: pickupHub.lat,
-            lng: pickupHub.lng,
+            state: finalPickupState,
+            pincode: finalPickupPincode,
+            lat: finalPickupLat,
+            lng: finalPickupLng,
             contactName: effectiveCustomerName,
             contactPhone: `+91 ${phone10}`
           },
           delivery: {
-            address: dropAddress.trim() || `${cleanDropCity}, ${dropHub.state}`,
+            address: fullDropAddress,
             city: cleanDropCity,
             district: cleanDropCity,
-            state: dropHub.state,
-            pincode: dropHub.pincode,
-            lat: dropHub.lat,
-            lng: dropHub.lng,
+            state: finalDropState,
+            pincode: finalDropPincode,
+            lat: finalDropLat,
+            lng: finalDropLng,
             contactName: effectiveCustomerName,
             contactPhone: `+91 ${phone10}`
           },
+          pickupLat: finalPickupLat,
+          pickupLng: finalPickupLng,
+          dropLat: finalDropLat,
+          dropLng: finalDropLng,
+          pickupMapsLink:
+            pickupMapsLink.trim() ||
+            `https://www.google.com/maps/search/?api=1&query=${finalPickupLat},${finalPickupLng}`,
+          dropMapsLink:
+            dropMapsLink.trim() ||
+            `https://www.google.com/maps/search/?api=1&query=${finalDropLat},${finalDropLng}`,
           receiverName: effectiveCustomerName,
           receiverPhone: `+91 ${phone10}`,
           pickupDateTime,
@@ -372,8 +840,8 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
 
       showToast(
         wasNewCustomer
-          ? `Customer created & Load #${newLoad.id} synced to Supabase!`
-          : `Load #${newLoad.id} linked to ${effectiveCustomerName} & synced!`,
+          ? `Customer created & Load #${newLoad.id} synced with exact GPS pins!`
+          : `Load #${newLoad.id} linked to ${effectiveCustomerName} with exact GPS pins!`,
         'success'
       );
 
@@ -410,7 +878,7 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[105] bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl border border-[#E6DCE4] shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden my-auto">
+      <div className="bg-white rounded-2xl border border-[#E6DCE4] shadow-2xl w-full max-w-4xl max-h-[94vh] flex flex-col overflow-hidden my-auto">
         {/* Modal Header */}
         <div className="px-5 py-4 bg-[#171318] text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3">
@@ -419,10 +887,12 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
             </div>
             <div>
               <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-300 block">
-                Admin Concierge Dispatch · WhatsApp Desk
+                Admin Concierge Dispatch · WhatsApp Desk + Exact GPS Pin
               </span>
               <h2 className="text-base font-black tracking-tight">
-                {createdResult ? 'Load Published — Share to WhatsApp Groups' : 'Post Load from WhatsApp (On Behalf of Customer)'}
+                {createdResult
+                  ? 'Load Published — Share to WhatsApp Groups'
+                  : 'Post Load from WhatsApp (On Behalf of Customer)'}
               </h2>
             </div>
           </div>
@@ -449,7 +919,7 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
                   <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0 mt-0.5" />
                   <div>
                     <h3 className="text-sm font-black text-emerald-950">
-                      Load Created &amp; Synced to Live Marketplace
+                      Load Created &amp; Synced with Exact GPS Coordinates
                     </h3>
                     <p className="text-xs text-emerald-800 mt-0.5">
                       Load <span className="font-mono font-bold">{createdResult.load.id}</span> is now live on{' '}
@@ -508,6 +978,54 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
                       ? `₹${createdResult.load.targetBudgetInr.toLocaleString('en-IN')}`
                       : 'Open for Bids'}
                   </span>
+                </div>
+              </div>
+
+              {/* Saved GPS Coordinates Confirmation */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-emerald-800 block">
+                      Pickup GPS Saved for Driver Navigation
+                    </span>
+                    <span className="font-mono text-[11px] font-bold text-[#171318]">
+                      {(createdResult.load.pickupLat ?? createdResult.load.pickup.lat).toFixed(5)},{' '}
+                      {(createdResult.load.pickupLng ?? createdResult.load.pickup.lng).toFixed(5)}
+                    </span>
+                  </div>
+                  <a
+                    href={`https://www.google.com/maps/dir/?api=1&destination=${
+                      createdResult.load.pickupLat ?? createdResult.load.pickup.lat
+                    },${createdResult.load.pickupLng ?? createdResult.load.pickup.lng}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 text-[11px] font-bold inline-flex items-center gap-1 hover:bg-emerald-100"
+                  >
+                    <Navigation className="w-3 h-3" />
+                    <span>Maps</span>
+                  </a>
+                </div>
+                <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-rose-800 block">
+                      Drop GPS Saved for Driver Navigation
+                    </span>
+                    <span className="font-mono text-[11px] font-bold text-[#171318]">
+                      {(createdResult.load.dropLat ?? createdResult.load.delivery.lat).toFixed(5)},{' '}
+                      {(createdResult.load.dropLng ?? createdResult.load.delivery.lng).toFixed(5)}
+                    </span>
+                  </div>
+                  <a
+                    href={`https://www.google.com/maps/dir/?api=1&destination=${
+                      createdResult.load.dropLat ?? createdResult.load.delivery.lat
+                    },${createdResult.load.dropLng ?? createdResult.load.delivery.lng}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-rose-300 text-rose-800 text-[11px] font-bold inline-flex items-center gap-1 hover:bg-rose-100"
+                  >
+                    <Navigation className="w-3 h-3" />
+                    <span>Maps</span>
+                  </a>
                 </div>
               </div>
 
@@ -582,7 +1100,7 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
               </div>
             </div>
           ) : (
-            /* STEP 1: WHATSAPP PARSER + EDITABLE FORM */
+            /* STEP 1: WHATSAPP PARSER + EDITABLE FORM + EXACT MAP PIN PICKER */
             <form onSubmit={handleSubmit} className="space-y-5">
               {/* Section A: Copy Template + Paste WhatsApp Message Parser */}
               <div className="rounded-2xl bg-[#F8F6F8] border border-[#E6DCE4] p-4 space-y-3">
@@ -590,10 +1108,10 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
                   <div>
                     <h3 className="text-xs font-extrabold text-[#171318] flex items-center gap-1.5">
                       <Sparkles className="w-4 h-4 text-[#E83E83]" />
-                      <span>Quick WhatsApp Message Parser</span>
+                      <span>Quick WhatsApp Message Parser (Addresses, Maps Links &amp; GPS)</span>
                     </h3>
                     <p className="text-[11px] text-[#6B6470] mt-0.5">
-                      Send the inquiry template to shippers on WhatsApp, then paste their reply here to auto-fill.
+                      Copy the exact customer WhatsApp template, paste their reply (including Google Maps links or lat, lng pins), and auto-fill.
                     </p>
                   </div>
                   <button
@@ -616,10 +1134,10 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
                 </div>
 
                 <textarea
-                  rows={4}
+                  rows={5}
                   value={rawWhatsAppText}
                   onChange={(e) => setRawWhatsAppText(e.target.value)}
-                  placeholder={`Paste WhatsApp message here, e.g.:\nCustomer Name: Ramesh Sharma\nCustomer Phone: 9864012345\nPickup Location: Guwahati, Amingaon ICD\nDrop Location: Silchar, Ramnagar\nMaterial: CTC Tea Bags\nWeight (Tons): 6.5\nVehicle Type: Eicher 17ft\nFreight Offer (₹): 18500`}
+                  placeholder={`Paste customer WhatsApp message here, e.g.:\n*ZUGGI NEW LOAD REQUEST*\nCustomer Name: Ramesh Sharma\nCustomer Phone: 9864012345\nPickup Address / Maps Link: Amingaon ICD Gate 2, Guwahati https://maps.google.com/?q=26.1856,91.6812\nDrop Address / Maps Link: Ramnagar Industrial Yard, Silchar 24.8333, 92.7789\nMaterial: CTC Tea Bags\nWeight (Tons): 6.5\nTruck Type: Eicher 17ft\nExpected Freight (₹): 18500`}
                   className="w-full p-3 rounded-xl bg-white border border-[#E6DCE4] text-xs text-[#171318] placeholder:text-[#6B6470]/60 focus:outline-none focus:border-[#E83E83] font-mono leading-relaxed"
                 />
 
@@ -639,17 +1157,17 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
                       </>
                     ) : (
                       <span className="text-[11px] text-[#6B6470]">
-                        Supports both key-value templates and natural messages (phone, cities, tons, truck, rate).
+                        Extracts phone, full addresses, landmarks, Google Maps links, raw lat/lng, weight, truck &amp; rate.
                       </span>
                     )}
                   </div>
                   <button
                     type="button"
-                    onClick={handleAutoFill}
+                    onClick={() => void handleAutoFill()}
                     className="min-h-[36px] px-4 rounded-xl bg-[#171318] hover:bg-black text-white font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-[#FF85B7]" />
-                    <span>Auto-Fill Form</span>
+                    <span>Auto-Fill Form &amp; Map Pins</span>
                   </button>
                 </div>
               </div>
@@ -722,12 +1240,26 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
                 </div>
               </div>
 
-              {/* Section C: Route Details */}
+              {/* Section C: Route Details + Interactive Pickup & Drop Map Pin Picker */}
               <div className="space-y-3">
-                <h3 className="text-xs font-extrabold text-[#171318] uppercase tracking-wider flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-[#E83E83]" />
-                  <span>Pickup &amp; Drop Route</span>
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-extrabold text-[#171318] uppercase tracking-wider flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-[#E83E83]" />
+                    <span>Pickup &amp; Drop Exact Location + GPS Pin Picker</span>
+                  </h3>
+                  {routeDistanceKm !== null && (
+                    <span className="px-2.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold inline-flex items-center gap-1">
+                      <Route className="w-3 h-3" />
+                      <span>
+                        Road Distance: {Math.round(routeDistanceKm)} km
+                        {routeDurationMins
+                          ? ` · ~${Math.max(1, Math.round((routeDurationMins / 60) * 10) / 10)} hrs`
+                          : ''}
+                      </span>
+                    </span>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-bold text-[#171318] mb-1">
@@ -743,14 +1275,31 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-[#171318] mb-1">
-                      Pickup Address / Hub
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-[11px] font-bold text-[#171318]">
+                        Full Pickup Address / Gate / Landmark
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void handleLocateAddressOnMap('pickup')}
+                        className="text-[10px] font-bold text-emerald-700 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                      >
+                        <Crosshair className="w-3 h-3" />
+                        <span>Pin on Map</span>
+                      </button>
+                    </div>
                     <input
                       type="text"
                       value={pickupAddress}
-                      onChange={(e) => setPickupAddress(e.target.value)}
-                      placeholder="e.g. Amingaon ICD, Guwahati"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setPickupAddress(val);
+                        const coord = extractLatLngFromText(val);
+                        if (coord) {
+                          void applyPinCoordinates('pickup', coord.lat, coord.lng, { zoom: 15 });
+                        }
+                      }}
+                      placeholder="e.g. Gate 2, Amingaon ICD, Guwahati, Assam"
                       className="w-full px-3 py-2 rounded-xl bg-[#F8F6F8] border border-[#E6DCE4] text-[#171318] focus:outline-none focus:border-[#E83E83]"
                     />
                   </div>
@@ -768,16 +1317,253 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-[#171318] mb-1">
-                      Drop Address / Hub
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-[11px] font-bold text-[#171318]">
+                        Full Drop Address / Godown / Landmark
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void handleLocateAddressOnMap('drop')}
+                        className="text-[10px] font-bold text-rose-700 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                      >
+                        <Crosshair className="w-3 h-3" />
+                        <span>Pin on Map</span>
+                      </button>
+                    </div>
                     <input
                       type="text"
                       value={dropAddress}
-                      onChange={(e) => setDropAddress(e.target.value)}
-                      placeholder="e.g. Ramnagar Industrial Yard, Silchar"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDropAddress(val);
+                        const coord = extractLatLngFromText(val);
+                        if (coord) {
+                          void applyPinCoordinates('drop', coord.lat, coord.lng, { zoom: 15 });
+                        }
+                      }}
+                      placeholder="e.g. Ramnagar Industrial Yard, Silchar, Assam"
                       className="w-full px-3 py-2 rounded-xl bg-[#F8F6F8] border border-[#E6DCE4] text-[#171318] focus:outline-none focus:border-[#E83E83]"
                     />
+                  </div>
+                </div>
+
+                {/* Interactive OpenStreetMap / Leaflet Pickup & Drop Pin Picker */}
+                <div className="rounded-2xl border border-[#E6DCE4] bg-[#F8F6F8] p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveMapPin('pickup');
+                          triggerFlyTo(pickupLat, pickupLng, 14);
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition cursor-pointer flex items-center gap-1.5 ${
+                          activeMapPin === 'pickup'
+                            ? 'bg-emerald-600 text-white shadow-xs'
+                            : 'bg-white text-[#171318] border border-[#E6DCE4] hover:border-emerald-400'
+                        }`}
+                      >
+                        <span className="w-2 h-2 rounded-full bg-current" />
+                        <span>1. Pin Pickup (Green)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveMapPin('drop');
+                          triggerFlyTo(dropLat, dropLng, 14);
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition cursor-pointer flex items-center gap-1.5 ${
+                          activeMapPin === 'drop'
+                            ? 'bg-rose-600 text-white shadow-xs'
+                            : 'bg-white text-[#171318] border border-[#E6DCE4] hover:border-rose-400'
+                        }`}
+                      >
+                        <span className="w-2 h-2 rounded-full bg-current" />
+                        <span>2. Pin Drop (Red)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveMapPin('preview');
+                          setFitBoundsSeq((prev) => prev + 1);
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                          activeMapPin === 'preview'
+                            ? 'bg-[#171318] text-white'
+                            : 'bg-white text-[#6B6470] border border-[#E6DCE4] hover:text-[#171318]'
+                        }`}
+                      >
+                        Fit Route
+                      </button>
+                    </div>
+
+                    <span className="text-[10px] font-semibold text-[#6B6470]">
+                      Click map or drag <strong className="text-emerald-700">P</strong> /{' '}
+                      <strong className="text-rose-700">D</strong> pins to verify exact gate
+                    </span>
+                  </div>
+
+                  {/* Photon Search / Google Maps Link / Raw Lat,Lng Bar */}
+                  <div className="relative">
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <Search className="w-3.5 h-3.5 text-[#6B6470] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={mapSearchQuery}
+                          onChange={(e) => setMapSearchQuery(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void handleApplyDirectCoordOrLink();
+                            }
+                          }}
+                          placeholder={
+                            activeMapPin === 'drop'
+                              ? 'Search Drop address/landmark OR paste Google Maps link / "24.8333, 92.7789"...'
+                              : 'Search Pickup address/landmark OR paste Google Maps link / "26.1445, 91.7362"...'
+                          }
+                          className="w-full pl-8 pr-8 py-2 rounded-xl bg-white border border-[#E6DCE4] text-xs text-[#171318] focus:outline-none focus:border-[#E83E83]"
+                        />
+                        {(isSearchingPlaces || isReverseGeocoding) && (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E83E83] absolute right-2.5 top-1/2 -translate-y-1/2" />
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleApplyDirectCoordOrLink()}
+                        className="px-3.5 py-2 rounded-xl bg-[#171318] hover:bg-black text-white font-bold text-[11px] shrink-0 cursor-pointer"
+                      >
+                        Set {activeMapPin === 'drop' ? 'Drop' : 'Pickup'} Pin
+                      </button>
+                    </div>
+
+                    {mapSearchResults.length > 0 && (
+                      <div className="absolute z-[450] left-0 right-0 mt-1 bg-white border border-[#E6DCE4] rounded-xl shadow-xl overflow-hidden max-h-48 overflow-y-auto">
+                        {mapSearchResults.map((hit, idx) => (
+                          <button
+                            key={`${hit.lat}-${hit.lng}-${idx}`}
+                            type="button"
+                            onClick={() => handleSelectPlaceSuggestion(hit)}
+                            className="w-full text-left px-3 py-2 hover:bg-[#FFF0F6] border-b last:border-b-0 border-gray-100 flex items-start gap-2 cursor-pointer"
+                          >
+                            <MapPin
+                              className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                                activeMapPin === 'drop' ? 'text-rose-600' : 'text-emerald-600'
+                              }`}
+                            />
+                            <div className="min-w-0">
+                              <span className="font-bold text-[#171318] block truncate">{hit.label}</span>
+                              <span className="text-[10px] text-[#6B6470] block truncate">{hit.address}</span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Interactive Leaflet OSM Map */}
+                  <div className="h-[270px] sm:h-[310px] w-full rounded-xl overflow-hidden border border-[#E6DCE4] bg-slate-900 relative">
+                    <LiveTelemetryFallbackMap
+                      pickup={{
+                        lat: pickupLat,
+                        lng: pickupLng,
+                        city: pickupCity || 'Pickup',
+                        address: pickupAddress || 'Pickup Gate'
+                      }}
+                      drop={{
+                        lat: dropLat,
+                        lng: dropLng,
+                        city: dropCity || 'Drop',
+                        address: dropAddress || 'Drop Yard'
+                      }}
+                      currentLocation={null}
+                      routeCoordinates={routeCoords}
+                      pickerMode={activeMapPin}
+                      draggablePins={true}
+                      flyToTarget={flyToTarget}
+                      fitBoundsSeq={fitBoundsSeq}
+                      onMapClick={(lat, lng) => {
+                        const target = activeMapPin === 'drop' ? 'drop' : 'pickup';
+                        void applyPinCoordinates(target, lat, lng, {
+                          shouldReverseGeocode: true,
+                          overwriteAddress: true
+                        });
+                      }}
+                      onPickupDragEnd={(lat, lng) => {
+                        setActiveMapPin('pickup');
+                        void applyPinCoordinates('pickup', lat, lng, {
+                          shouldReverseGeocode: true,
+                          overwriteAddress: true
+                        });
+                      }}
+                      onDropDragEnd={(lat, lng) => {
+                        setActiveMapPin('drop');
+                        void applyPinCoordinates('drop', lat, lng, {
+                          shouldReverseGeocode: true,
+                          overwriteAddress: true
+                        });
+                      }}
+                    />
+                  </div>
+
+                  {/* Exact Coordinates Readout & Quick Verification Links */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+                    <div className="px-3 py-2 rounded-xl bg-white border border-emerald-200 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-bold uppercase text-emerald-700 flex items-center gap-1">
+                          <span>Pickup Pin GPS</span>
+                          {pickupPinSet && (
+                            <span className="px-1.5 py-0.2 bg-emerald-100 text-emerald-800 rounded text-[9px]">
+                              Verified
+                            </span>
+                          )}
+                        </span>
+                        <span className="font-mono font-bold text-[#171318] block truncate">
+                          {pickupLat.toFixed(5)}, {pickupLng.toFixed(5)}
+                        </span>
+                      </div>
+                      <a
+                        href={
+                          pickupMapsLink ||
+                          `https://www.google.com/maps/search/?api=1&query=${pickupLat},${pickupLng}`
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[10px] font-bold text-emerald-700 hover:underline inline-flex items-center gap-1 shrink-0"
+                      >
+                        <span>Open Maps</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+
+                    <div className="px-3 py-2 rounded-xl bg-white border border-rose-200 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-bold uppercase text-rose-700 flex items-center gap-1">
+                          <span>Drop Pin GPS</span>
+                          {dropPinSet && (
+                            <span className="px-1.5 py-0.2 bg-rose-100 text-rose-800 rounded text-[9px]">
+                              Verified
+                            </span>
+                          )}
+                        </span>
+                        <span className="font-mono font-bold text-[#171318] block truncate">
+                          {dropLat.toFixed(5)}, {dropLng.toFixed(5)}
+                        </span>
+                      </div>
+                      <a
+                        href={
+                          dropMapsLink ||
+                          `https://www.google.com/maps/search/?api=1&query=${dropLat},${dropLng}`
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[10px] font-bold text-rose-700 hover:underline inline-flex items-center gap-1 shrink-0"
+                      >
+                        <span>Open Maps</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
                   </div>
                 </div>
               </div>

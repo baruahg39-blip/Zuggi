@@ -251,7 +251,7 @@ export const zuggiOpsClient = {
   },
 
   async patchAdminEntity(
-    table: 'zuggi_users' | 'zuggi_vehicles' | 'zuggi_loads' | 'zuggi_bookings' | 'zuggi_bids',
+    table: 'zuggi_users' | 'zuggi_vehicles' | 'zuggi_loads' | 'zuggi_bookings' | 'zuggi_bids' | 'zuggi_support_tickets',
     id: string,
     updates: Record<string, any>
   ): Promise<{ success: boolean; record?: any; message?: string }> {

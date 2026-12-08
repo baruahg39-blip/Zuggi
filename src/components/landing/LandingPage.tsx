@@ -19,6 +19,8 @@ import {
 import { AppPortalMode } from '../../utils/portalMode';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { navigateSpa } from '../../utils/seo';
+import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
+import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 import {
   INDUSTRY_SEO_LANDING_PAGES,
   REGIONAL_SEO_LANDING_PAGES,
@@ -352,6 +354,26 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               Post full-truck or part-load shipments, compare direct quotes from Parivahan-verified fleet owners, pay securely through escrow, and monitor every highway trip live from pickup to delivery.
             </p>
 
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => onOpenAuth('customer')}
+                className="px-6 py-3.5 rounded-xl bg-[#E83E83] hover:bg-[#D62D72] active:scale-[0.99] text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition cursor-pointer shadow-sm whitespace-nowrap"
+              >
+                <span>Book a Truck Now</span>
+                <ArrowRight className="w-4 h-4 shrink-0" />
+              </button>
+              <a
+                href={getCustomerWhatsAppLoadUrl()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-6 py-3.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] active:scale-[0.99] text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 transition shadow-sm whitespace-nowrap"
+              >
+                <WhatsAppIcon className="w-5 h-5 shrink-0" />
+                <span>Post Load via WhatsApp (No Login Needed)</span>
+              </a>
+            </div>
+
             <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-1 text-xs sm:text-sm font-medium text-[#5E5861]">
               <span>5,000+ Verified Vehicles</span>
               <span aria-hidden="true" className="text-gray-300">·</span>
@@ -389,7 +411,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </ul>
               </div>
 
-              <div className="pt-6">
+              <div className="pt-6 space-y-2.5">
                 <button
                   type="button"
                   onClick={() => onOpenAuth('customer')}
@@ -398,6 +420,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <span>Book a Truck Now</span>
                   <ArrowRight className="w-4 h-4 shrink-0" />
                 </button>
+                <a
+                  href={getCustomerWhatsAppLoadUrl()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-3 px-4 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] active:scale-[0.99] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition whitespace-nowrap"
+                >
+                  <WhatsAppIcon className="w-4 h-4 shrink-0" />
+                  <span>Post Load via WhatsApp (No Login Needed)</span>
+                </a>
               </div>
             </div>
 

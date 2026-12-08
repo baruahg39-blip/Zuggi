@@ -17,6 +17,8 @@ import {
 import { SEO_GUIDES } from '../../data/seoGuides';
 import { applyClientSeo, CANONICAL_SITE_ORIGIN, navigateSpa } from '../../utils/seo';
 import highwayFleetImg from '../../assets/images/zuggi_highway_fleet_1795160250051.jpg';
+import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
+import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 
 interface CityHubPageProps {
   pathname: string;
@@ -172,6 +174,15 @@ export const CityHubPage: React.FC<CityHubPageProps> = ({
                     <span>{cityHub.primaryCtaLabel}</span>
                     <ArrowRight className="w-4 h-4 shrink-0" />
                   </button>
+                  <a
+                    href={getCustomerWhatsAppLoadUrl({ pickup: cityHub.city })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-5 py-3.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] active:scale-[0.99] text-white text-sm font-extrabold inline-flex items-center gap-2 transition whitespace-nowrap shadow-sm"
+                  >
+                    <WhatsAppIcon className="w-4 h-4 shrink-0" />
+                    <span>Send Load on WhatsApp</span>
+                  </a>
                   <a
                     href="/tools/freight-calculator"
                     onClick={(e) => {
@@ -346,7 +357,7 @@ export const CityHubPage: React.FC<CityHubPageProps> = ({
                     </p>
                   </div>
 
-                  <div className="pt-3 border-t border-gray-100 flex items-center justify-between gap-3">
+                  <div className="pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2.5">
                     <a
                       href={corridorHref}
                       onClick={(e) => {
@@ -358,13 +369,27 @@ export const CityHubPage: React.FC<CityHubPageProps> = ({
                       <span>View Corridor Rates &amp; Specs</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </a>
-                    <button
-                      type="button"
-                      onClick={() => onOpenAuth('customer')}
-                      className="text-xs font-bold text-[#171318] hover:text-[#E83E83] transition-colors cursor-pointer"
-                    >
-                      Get Live Quotes
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <a
+                        href={getCustomerWhatsAppLoadUrl({
+                          pickup: cityHub.city,
+                          drop: route.destination
+                        })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs font-extrabold text-[#15803d] hover:text-[#166534] inline-flex items-center gap-1 transition-colors"
+                      >
+                        <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366] shrink-0" />
+                        <span>Send Load on WhatsApp</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => onOpenAuth('customer')}
+                        className="text-xs font-bold text-[#171318] hover:text-[#E83E83] transition-colors cursor-pointer"
+                      >
+                        Get Live Quotes
+                      </button>
+                    </div>
                   </div>
                 </article>
               );

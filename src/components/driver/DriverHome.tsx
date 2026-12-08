@@ -785,139 +785,236 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
       )}
 
       {/* SECTION 2: PICKUP DETAILS */}
-      {activeDriverTab === 'pickup' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-bold text-[#171318]">Consignment Pickup Details</h2>
-            <button
-              onClick={() => setActiveDriverTab('trips')}
-              className="text-xs text-[#E83E83] font-bold hover:underline"
-            >
-              ← Back to Trips
-            </button>
-          </div>
+      {activeDriverTab === 'pickup' && (() => {
+        const pLat = activeBooking?.pickupLat ?? activeBooking?.pickup?.lat;
+        const pLng = activeBooking?.pickupLng ?? activeBooking?.pickup?.lng;
+        const hasPickupCoords =
+          typeof pLat === 'number' && typeof pLng === 'number' && Number.isFinite(pLat) && Number.isFinite(pLng);
+        const pickupMapsUrl = hasPickupCoords
+          ? `https://www.google.com/maps/dir/?api=1&destination=${pLat},${pLng}&travelmode=driving`
+          : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+              activeBooking?.pickup?.address || activeBooking?.pickup?.city || 'Guwahati'
+            )}&travelmode=driving`;
 
-          <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-6">
-            <div className="space-y-2">
-              <span className="text-xs font-bold text-[#77717A] uppercase tracking-wider block">Pickup Hub & Address</span>
-              <div className="flex items-start gap-3 bg-[#FFF0F6] p-4 rounded-2xl">
-                <MapPin className="w-5 h-5 text-[#E83E83] shrink-0 mt-0.5" />
-                <div>
-                  <h3 className="font-extrabold text-base text-[#171318]">
-                    {activeBooking?.pickup?.city ? `${activeBooking.pickup.city} Logistics Terminal` : 'Dibrugarh Tea Logistics Terminal'}
-                  </h3>
-                  <p className="text-xs text-[#77717A] mt-1">
-                    {activeBooking?.pickup?.address || 'Plot 14-B, Industrial Estate, Jalan Tea Road, Dibrugarh, Assam - 786001'}
+        return (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold text-[#171318]">Consignment Pickup Details</h2>
+              <button
+                onClick={() => setActiveDriverTab('trips')}
+                className="text-xs text-[#E83E83] font-bold hover:underline"
+              >
+                ← Back to Trips
+              </button>
+            </div>
+
+            <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-6">
+              <div className="space-y-2">
+                <span className="text-xs font-bold text-[#77717A] uppercase tracking-wider block">
+                  Pickup Hub, Exact Gate Address &amp; GPS Pin
+                </span>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#FFF0F6] p-4 rounded-2xl">
+                  <div className="flex items-start gap-3">
+                    <MapPin className="w-5 h-5 text-[#E83E83] shrink-0 mt-0.5" />
+                    <div>
+                      <h3 className="font-extrabold text-base text-[#171318]">
+                        {activeBooking?.pickup?.city
+                          ? `${activeBooking.pickup.city} Pickup Point`
+                          : 'Dibrugarh Tea Logistics Terminal'}
+                      </h3>
+                      <p className="text-xs text-[#4b454e] mt-1">
+                        {activeBooking?.pickup?.address ||
+                          'Plot 14-B, Industrial Estate, Jalan Tea Road, Dibrugarh, Assam - 786001'}
+                      </p>
+                      {hasPickupCoords && (
+                        <span className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-0.5 rounded-md bg-white border border-[#E83E83]/25 font-mono text-[11px] font-bold text-[#171318]">
+                          <span>GPS Pin: {pLat.toFixed(5)}, {pLng.toFixed(5)}</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <a
+                    href={pickupMapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-4 py-3 bg-[#171318] hover:bg-black text-white text-xs font-bold rounded-xl inline-flex items-center justify-center gap-2 shadow-sm transition shrink-0"
+                  >
+                    <Navigation className="w-4 h-4 text-emerald-400" />
+                    <span>Navigate to Pickup</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="bg-gray-50 rounded-2xl p-4 space-y-2">
+                  <span className="text-xs font-bold text-[#77717A] block">Sender Contact</span>
+                  <span className="font-bold text-sm text-[#171318] block">
+                    {activeBooking?.pickup?.contactName || 'Shipper Consignor'}
+                  </span>
+                  <a
+                    href={`tel:${(activeBooking?.pickup?.contactPhone || '9678944132').replace(/\s+/g, '')}`}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-[#16A36A] text-white text-xs font-bold rounded-xl hover:bg-emerald-700 transition"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>Call Sender: {activeBooking?.pickup?.contactPhone || 'On File'}</span>
+                  </a>
+                </div>
+
+                <div className="bg-gray-50 rounded-2xl p-4 space-y-2">
+                  <span className="text-xs font-bold text-[#77717A] block">Cargo &amp; Consignment Instructions</span>
+                  <p className="text-xs text-[#171318] leading-relaxed">
+                    {activeBooking?.goodsDescription ||
+                      'Verify seal, loading weight and tarpaulin cover before departure.'}
+                    {activeBooking?.eWayBillNumber ? (
+                      <>
+                        {' '}
+                        • e-Way Bill:{' '}
+                        <span className="font-mono font-bold text-[#E83E83]">{activeBooking.eWayBillNumber}</span>
+                      </>
+                    ) : null}
                   </p>
                 </div>
               </div>
+
+              <div className="pt-2 flex items-center gap-3">
+                <button
+                  onClick={() => handleUpdateTripStatus('at_pickup')}
+                  className="flex-1 py-3 bg-[#171318] hover:bg-black text-white text-xs font-bold rounded-xl transition cursor-pointer"
+                >
+                  Mark &quot;Arrived at Pickup&quot;
+                </button>
+                <button
+                  onClick={() => handleUpdateTripStatus('in_transit')}
+                  className="flex-1 py-3 bg-[#E83E83] hover:bg-[#d62e73] text-white text-xs font-bold rounded-xl shadow-md transition cursor-pointer"
+                >
+                  Confirm Loaded &amp; Start Trip
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* SECTION 3: NAVIGATION */}
+      {activeDriverTab === 'navigation' && (() => {
+        const pLat = activeBooking?.pickupLat ?? activeBooking?.pickup?.lat;
+        const pLng = activeBooking?.pickupLng ?? activeBooking?.pickup?.lng;
+        const dLat = activeBooking?.dropLat ?? activeBooking?.delivery?.lat;
+        const dLng = activeBooking?.dropLng ?? activeBooking?.delivery?.lng;
+        const hasPickupCoords =
+          typeof pLat === 'number' && typeof pLng === 'number' && Number.isFinite(pLat) && Number.isFinite(pLng);
+        const hasDropCoords =
+          typeof dLat === 'number' && typeof dLng === 'number' && Number.isFinite(dLat) && Number.isFinite(dLng);
+
+        const pickupNavUrl = hasPickupCoords
+          ? `https://www.google.com/maps/dir/?api=1&destination=${pLat},${pLng}&travelmode=driving`
+          : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+              activeBooking?.pickup?.address || activeBooking?.pickup?.city || 'Guwahati'
+            )}&travelmode=driving`;
+
+        const dropNavUrl = hasDropCoords
+          ? `https://www.google.com/maps/dir/?api=1&destination=${dLat},${dLng}&travelmode=driving`
+          : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+              activeBooking?.delivery?.address || activeBooking?.delivery?.city || 'Guwahati'
+            )}&travelmode=driving`;
+
+        return (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-xl font-bold text-[#171318]">Route Navigation &amp; GPS</h2>
+                <p className="text-xs text-[#77717A]">
+                  1-click Google Maps turn-by-turn navigation to exact Pickup &amp; Drop pins
+                </p>
+              </div>
+              <button
+                onClick={() => setActiveDriverTab('trips')}
+                className="text-xs text-[#E83E83] font-bold hover:underline"
+              >
+                ← Back to Trips
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-gray-50 rounded-2xl p-4 space-y-2">
-                <span className="text-xs font-bold text-[#77717A] block">Sender Contact</span>
-                <span className="font-bold text-sm text-[#171318] block">
-                  {activeBooking?.pickup?.contactName || 'Shipper Consignor'}
-                </span>
+            <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-4">
+              {/* Pickup Gate Navigation Card */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-emerald-50 border border-emerald-200 p-4 rounded-2xl">
+                <div>
+                  <span className="text-xs font-bold text-emerald-700 uppercase block">1. Pickup Location Pin</span>
+                  <h3 className="font-extrabold text-base text-[#171318]">
+                    {activeBooking?.pickup?.address || `${activeBooking?.pickup?.city || 'Origin'} Pickup Point`}
+                  </h3>
+                  <p className="text-xs text-[#5E5861] mt-0.5">
+                    {activeBooking?.pickup?.city || 'Origin'} • {activeBooking?.pickup?.state || 'Assam'}
+                    {hasPickupCoords ? (
+                      <span className="font-mono font-bold text-emerald-800 ml-2">
+                        ({pLat.toFixed(5)}, {pLng.toFixed(5)})
+                      </span>
+                    ) : null}
+                  </p>
+                </div>
+
                 <a
-                  href={`tel:${(activeBooking?.pickup?.contactPhone || '9678944132').replace(/\s+/g, '')}`}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-[#16A36A] text-white text-xs font-bold rounded-xl hover:bg-emerald-700 transition"
+                  href={pickupNavUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-5 py-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-sm cursor-pointer shrink-0"
                 >
-                  <Phone className="w-3.5 h-3.5" />
-                  <span>Call Sender: {activeBooking?.pickup?.contactPhone || 'On File'}</span>
+                  <Navigation className="w-4 h-4 text-white" />
+                  <span>Navigate to Pickup</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               </div>
 
-              <div className="bg-gray-50 rounded-2xl p-4 space-y-2">
-                <span className="text-xs font-bold text-[#77717A] block">Cargo & Consignment Instructions</span>
-                <p className="text-xs text-[#171318] leading-relaxed">
-                  {activeBooking?.goodsDescription || 'Verify seal, loading weight and tarpaulin cover before departure.'}
-                  {activeBooking?.eWayBillNumber ? (
-                    <> • e-Way Bill: <span className="font-mono font-bold text-[#E83E83]">{activeBooking.eWayBillNumber}</span></>
-                  ) : null}
-                </p>
-              </div>
-            </div>
+              {/* Drop Destination Navigation Card */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#FFF0F6] border border-[#E83E83]/25 p-4 rounded-2xl">
+                <div>
+                  <span className="text-xs font-bold text-[#E83E83] uppercase block">2. Drop Destination Pin</span>
+                  <h3 className="font-extrabold text-base text-[#171318]">
+                    {activeBooking?.delivery?.address || `${activeBooking?.delivery?.city || 'Guwahati'} Unloading Depot`}
+                  </h3>
+                  <p className="text-xs text-[#5E5861] mt-0.5">
+                    {activeBooking?.pickup?.city || 'Origin'} → {activeBooking?.delivery?.city || 'Destination'} •{' '}
+                    {activeBooking?.delivery?.state || 'Assam'}
+                    {hasDropCoords ? (
+                      <span className="font-mono font-bold text-[#171318] ml-2">
+                        ({dLat.toFixed(5)}, {dLng.toFixed(5)})
+                      </span>
+                    ) : null}
+                  </p>
+                </div>
 
-            <div className="pt-2 flex items-center gap-3">
-              <button
-                onClick={() => handleUpdateTripStatus('at_pickup')}
-                className="flex-1 py-3 bg-[#171318] hover:bg-black text-white text-xs font-bold rounded-xl transition cursor-pointer"
-              >
-                Mark "Arrived at Pickup"
-              </button>
-              <button
-                onClick={() => handleUpdateTripStatus('in_transit')}
-                className="flex-1 py-3 bg-[#E83E83] hover:bg-[#d62e73] text-white text-xs font-bold rounded-xl shadow-md transition cursor-pointer"
-              >
-                Confirm Loaded & Start Trip
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* SECTION 3: NAVIGATION */}
-      {activeDriverTab === 'navigation' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-xl font-bold text-[#171318]">Route Navigation & GPS</h2>
-              <p className="text-xs text-[#77717A]">Turn-by-turn route directions for commercial vehicles</p>
-            </div>
-            <button
-              onClick={() => setActiveDriverTab('trips')}
-              className="text-xs text-[#E83E83] font-bold hover:underline"
-            >
-              ← Back to Trips
-            </button>
-          </div>
-
-          <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#FFF0F6] p-4 rounded-2xl">
-              <div>
-                <span className="text-xs font-bold text-[#E83E83] uppercase block">Current Destination</span>
-                <h3 className="font-extrabold text-base text-[#171318]">
-                  {activeBooking?.delivery?.address || `${activeBooking?.delivery?.city || 'Guwahati'} Unloading Depot`}
-                </h3>
-                <p className="text-xs text-[#77717A]">
-                  {activeBooking?.pickup?.city || 'Origin'} → {activeBooking?.delivery?.city || 'Destination'} • {activeBooking?.delivery?.state || 'Assam'}
-                </p>
+                <a
+                  href={dropNavUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-5 py-3 bg-[#171318] hover:bg-black text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-md cursor-pointer shrink-0"
+                >
+                  <Navigation className="w-4 h-4 text-[#E83E83]" />
+                  <span>Navigate to Drop</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
               </div>
 
-              <a
-                href={
-                  activeBooking?.delivery?.lat && activeBooking?.delivery?.lng
-                    ? `https://www.google.com/maps/dir/?api=1&destination=${activeBooking.delivery.lat},${activeBooking.delivery.lng}`
-                    : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(activeBooking?.delivery?.city || 'Guwahati')}`
-                }
-                target="_blank"
-                rel="noreferrer"
-                className="px-5 py-3 bg-[#171318] hover:bg-black text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-md cursor-pointer shrink-0"
-              >
-                <Navigation className="w-4 h-4 text-[#E83E83]" />
-                <span>Open Google Maps App</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
-              <div className="bg-gray-50 p-4 rounded-2xl">
-                <span className="text-xs text-[#77717A] block">Speed Limit</span>
-                <span className="font-extrabold text-lg text-[#171318]">60 km/h</span>
-              </div>
-              <div className="bg-gray-50 p-4 rounded-2xl">
-                <span className="text-xs text-[#77717A] block">Toll Plazas</span>
-                <span className="font-extrabold text-lg text-[#171318]">FASTag Auto</span>
-              </div>
-              <div className="bg-gray-50 p-4 rounded-2xl">
-                <span className="text-xs text-[#77717A] block">GPS Ping</span>
-                <span className="font-extrabold text-lg text-[#16A36A]">Active (Live)</span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center pt-1">
+                <div className="bg-gray-50 p-4 rounded-2xl">
+                  <span className="text-xs text-[#77717A] block">Speed Limit</span>
+                  <span className="font-extrabold text-lg text-[#171318]">60 km/h</span>
+                </div>
+                <div className="bg-gray-50 p-4 rounded-2xl">
+                  <span className="text-xs text-[#77717A] block">Toll Plazas</span>
+                  <span className="font-extrabold text-lg text-[#171318]">FASTag Auto</span>
+                </div>
+                <div className="bg-gray-50 p-4 rounded-2xl">
+                  <span className="text-xs text-[#77717A] block">GPS Ping</span>
+                  <span className="font-extrabold text-lg text-[#16A36A]">Active (Live)</span>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* SECTION 4: UPDATE PICKUP & DELIVERY STATUS */}
       {activeDriverTab === 'status' && (

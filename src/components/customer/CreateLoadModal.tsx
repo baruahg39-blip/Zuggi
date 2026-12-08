@@ -28,6 +28,8 @@ import {
   type SavedBusinessAddress
 } from '../../services/businessClient';
 import { zuggiOpsClient } from '../../services/zuggiOpsClient';
+import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
+import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 
 interface CreateLoadModalProps {
   isOpen: boolean;
@@ -623,6 +625,48 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
 
         {/* Modal Body / Steps */}
         <div className="flex-1 overflow-y-auto p-5 space-y-6 text-slate-200">
+          {/* Quick No-Login WhatsApp Booking Option (auto-fills pickup, drop & truck type if entered) */}
+          {(() => {
+            const selectedVehName =
+              vehicleCategories.find((v) => v.id === requiredVehicleCategory)?.name || '';
+            const prefillPickup =
+              pickupCustomAddress.trim() ||
+              pickupPointState?.address ||
+              pickupCity.trim() ||
+              pickupSearchText.trim();
+            const prefillDrop =
+              deliveryCustomAddress.trim() ||
+              deliveryPointState?.address ||
+              deliveryCity.trim() ||
+              deliverySearchText.trim();
+            const waHref = getCustomerWhatsAppLoadUrl({
+              pickup: prefillPickup,
+              drop: prefillDrop,
+              vehicleType: selectedVehName
+            });
+            return (
+              <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-extrabold text-emerald-300">
+                    Prefer WhatsApp? Send your load directly to Zuggi Dispatch
+                  </p>
+                  <p className="text-[11px] text-slate-300">
+                    Share your route &amp; WhatsApp location pin — no login required.
+                  </p>
+                </div>
+                <a
+                  href={waHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white font-extrabold text-xs inline-flex items-center justify-center gap-2 transition shrink-0 shadow-sm whitespace-nowrap"
+                >
+                  <WhatsAppIcon className="w-4 h-4 shrink-0" />
+                  <span>Post Load via WhatsApp (No Login Needed)</span>
+                </a>
+              </div>
+            );
+          })()}
+
           {/* STEP 1: ROUTE & TIMING */}
           {step === 1 && (
             <div className="space-y-4">

@@ -557,6 +557,14 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
           syncResult.message || 'Unable to publish load for this account. Please sign in again.',
           'error'
         );
+        return;
+      } else if (!syncResult.ok) {
+        console.error('[CreateLoadModal] Failed to persist load to Supabase:', syncResult);
+        showToast(
+          `Database sync error: ${syncResult.message || 'Could not save load to database. Please try again.'}`,
+          'error'
+        );
+        return;
       } else {
         showToast('Commercial load published to marketplace!', 'success');
       }

@@ -678,7 +678,7 @@ export default function App() {
         ) : (
           <>
             {/* VIEW 1: SHIPPER / CUSTOMER DASHBOARD & ISOLATED /business/dashboard */}
-            {currentUser.role === 'customer' && (
+            {(currentUser.role === 'customer' || currentUser.role === 'shipper') && (
               <>
                 {customerActiveLoadId ? (
                   <CustomerLoadDetails

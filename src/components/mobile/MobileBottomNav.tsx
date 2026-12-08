@@ -42,7 +42,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#171318] border-t border-gray-800 px-1.5 py-1.5 shadow-2xl safe-area-pb">
       <div className="w-full text-[10px] font-semibold text-gray-400">
         {/* 1. CUSTOMER / SHIPPER MOBILE BAR (4 evenly distributed items, centered Post Load) */}
-        {currentUser.role === 'customer' && (
+        {(currentUser.role === 'customer' || currentUser.role === 'shipper') && (
           <div className="grid grid-cols-4 w-full items-center text-center">
             <button
               onClick={onCustomerHome}

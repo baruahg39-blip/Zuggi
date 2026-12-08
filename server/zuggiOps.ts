@@ -1318,8 +1318,33 @@ zuggiOpsRouter.post('/creator/verify-otp', async (req, res) => {
     return res.status(403).json({ ok: false, success: false, message: 'This creator account has been disabled by Admin.' });
   }
 
+  const existingCreatorUser = await findSupabaseUserByPhone(phone10);
+  if (!existingCreatorUser) {
+    const nowIso = new Date().toISOString();
+    const creatorUserRow = {
+      id: creator.userId || `usr_${phone10}`,
+      name: creator.fullName || 'Zuggi Creator',
+      phone: `+91 ${phone10}`,
+      email: `${phone10}@creator.zuggi.in`,
+      role: 'creator',
+      kyc_status: 'pending',
+      kycStatus: 'PENDING',
+      city: 'Guwahati',
+      state: 'Assam',
+      isVerified: true,
+      created_at: creator.createdAt || nowIso,
+      createdAt: creator.createdAt || nowIso
+    };
+    const persistCreator = await upsertSupabaseRecords('zuggi_users', [creatorUserRow], { isAdmin: true });
+    if (!persistCreator.ok) {
+      console.error(
+        `[Creator Verify OTP -> Supabase Persist Error] userId=${creatorUserRow.id} error=${persistCreator.error || 'unknown_error'}`
+      );
+    }
+  }
+
   const sessionToken = issueUserSessionToken({
-    id: creator.userId || creator.id,
+    id: existingCreatorUser?.id || creator.userId || creator.id,
     phone: creator.phone,
     role: 'creator'
   });

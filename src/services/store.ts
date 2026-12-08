@@ -49,6 +49,23 @@ import {
   HUBS_LOCATIONS,
   VEHICLE_CATEGORIES
 } from '../data/mockData';
+import { showToast } from '../components/shared/Toast';
+
+export interface CloudSyncResult {
+  ok: boolean;
+  status?: number;
+  authRequired?: boolean;
+  forbidden?: boolean;
+  error?: string;
+  message?: string;
+}
+
+export type SyncErrorHandler = (details: {
+  table: string;
+  message: string;
+  status?: number;
+  isNetworkError?: boolean;
+}) => void;
 
 const BOT_USER_IDS = new Set([
   'user_cust_01',
@@ -304,6 +321,29 @@ class LogisticsStore {
   private userRegistryMemory: Record<string, any> = {};
   private cashfreeVendorsMemory: CashfreeVendor[] = [];
   private partnerApplicationsMemory: PartnerApplication[] = [];
+  private syncErrorHandler: SyncErrorHandler | null = null;
+
+  public setSyncErrorHandler(handler: SyncErrorHandler | null) {
+    this.syncErrorHandler = handler;
+  }
+
+  private notifySyncError(details: {
+    table: string;
+    message: string;
+    status?: number;
+    isNetworkError?: boolean;
+  }) {
+    if (this.syncErrorHandler) {
+      try {
+        this.syncErrorHandler(details);
+        return;
+      } catch {
+        // Fallback to toast below if custom handler throws
+      }
+    }
+    const prefix = details.isNetworkError ? 'Database network error' : 'Database sync error';
+    showToast(`${prefix} (${details.table}): ${details.message}`, 'error');
+  }
 
   public setAdminSessionToken(token: string | null) {
     this.sessionEpoch++;
@@ -742,26 +782,68 @@ class LogisticsStore {
 
   private async syncToSupabase(
     table: 'zuggi_users' | 'zuggi_vehicles' | 'zuggi_loads' | 'zuggi_bids' | 'zuggi_bookings' | 'zuggi_support_tickets',
-    payload: any | any[]
-  ) {
-    if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+    payload: any | any[],
+    options?: { silent?: boolean }
+  ): Promise<CloudSyncResult> {
+    if (typeof window === 'undefined' || typeof fetch === 'undefined') {
+      return { ok: true };
+    }
     const body = Array.isArray(payload) ? { table, records: payload } : { table, record: payload };
-    try {
+    const postSync = async () => {
       const res = await fetch('/api/db/sync', {
         method: 'POST',
         credentials: 'include',
         headers: this.buildAuthHeaders(true),
         body: JSON.stringify(body)
       });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        const msg = errData?.error || errData?.message || `HTTP ${res.status}`;
-        console.error(`[Supabase Sync Failed] ${table}:`, msg, errData);
-        alert(`Database sync error (${table}): ${msg}`);
+      const data = await res.json().catch(() => ({}));
+      return { res, data };
+    };
+
+    try {
+      if (!this.userSessionToken && !this.adminSessionToken) {
+        await this.hydrateSessionFromServer();
       }
+
+      let { res, data } = await postSync();
+
+      // If 401, attempt one forced session refresh from HttpOnly cookie before surfacing error
+      if (res.status === 401) {
+        const refreshedUser = await this.hydrateSessionFromServer(true);
+        if (refreshedUser?.id) {
+          ({ res, data } = await postSync());
+        }
+      }
+
+      const isSuccess = res.ok && res.status !== 202 && data?.ok !== false && data?.success !== false;
+      if (!isSuccess) {
+        const msg = data?.error || data?.message || `HTTP ${res.status}`;
+        console.error(`[Supabase Sync Failed] ${table}:`, msg, data);
+        if (!options?.silent) {
+          this.notifySyncError({ table, message: msg, status: res.status });
+        }
+        return {
+          ok: false,
+          status: res.status,
+          authRequired: res.status === 401,
+          forbidden: res.status === 403,
+          error: msg,
+          message: msg
+        };
+      }
+
+      return { ok: true, status: res.status, message: data?.message };
     } catch (err: any) {
+      const msg = err?.message || 'Failed to connect to database server';
       console.error(`[Supabase Sync Network Error] ${table}:`, err);
-      alert(`Database network error (${table}): ${err?.message || 'Failed to connect'}`);
+      if (!options?.silent) {
+        this.notifySyncError({ table, message: msg, isNetworkError: true });
+      }
+      return {
+        ok: false,
+        error: msg,
+        message: msg
+      };
     }
   }
 
@@ -787,9 +869,7 @@ class LogisticsStore {
     return updated;
   }
 
-  public async syncLoadToCloud(
-    load: LoadItem
-  ): Promise<{ ok: boolean; authRequired?: boolean; forbidden?: boolean; message?: string }> {
+  public async syncLoadToCloud(load: LoadItem): Promise<CloudSyncResult> {
     if (typeof window === 'undefined' || typeof fetch === 'undefined') {
       return { ok: true };
     }
@@ -833,7 +913,9 @@ class LogisticsStore {
         this.pendingCloudSyncLoads.set(loadToSync.id, loadToSync);
         return {
           ok: false,
+          status: 401,
           authRequired: true,
+          error: data?.error || data?.message,
           message: data?.message || 'Your login session expired. Please sign in to publish this load.'
         };
       }
@@ -841,22 +923,37 @@ class LogisticsStore {
       if (res.status === 403) {
         return {
           ok: false,
+          status: 403,
           forbidden: true,
+          error: data?.error || data?.message,
           message: data?.message || 'Permission denied while publishing this load.'
         };
       }
 
-      if (res.ok || res.status === 202) {
+      const isSuccess = res.ok && res.status !== 202 && data?.ok !== false && data?.success !== false;
+      if (isSuccess) {
         this.pendingCloudSyncLoads.delete(loadToSync.id);
+        return {
+          ok: true,
+          status: res.status,
+          message: data?.message
+        };
       }
 
+      const errMsg = data?.error || data?.message || `HTTP ${res.status}`;
+      console.error('[Supabase Load Sync Failed]', errMsg, data);
+      this.pendingCloudSyncLoads.set(loadToSync.id, loadToSync);
       return {
-        ok: res.ok || res.status === 202,
-        message: data?.message
+        ok: false,
+        status: res.status,
+        error: errMsg,
+        message: errMsg
       };
-    } catch {
+    } catch (err: any) {
+      const msg = err?.message || 'Network unavailable; failed to save load to database.';
+      console.error('[Supabase Load Sync Network Error]', err);
       this.pendingCloudSyncLoads.set(load.id, load);
-      return { ok: false, message: 'Network unavailable; load saved locally.' };
+      return { ok: false, error: msg, message: msg };
     }
   }
 
@@ -1292,7 +1389,7 @@ class LogisticsStore {
     };
   }
 
-  public saveUser(user: User) {
+  public saveUser(user: User, options?: { skipImmediateSync?: boolean }): Promise<CloudSyncResult> {
     const users = this.getUsers();
     const index = users.findIndex((u) => u.id === user.id);
     if (index >= 0) {
@@ -1305,9 +1402,17 @@ class LogisticsStore {
     if (user.phone) {
       this.saveRegisteredProfile(user.phone, user);
     }
-    this.syncToSupabase('zuggi_users', user);
-
     this.triggerChange();
+
+    if (options?.skipImmediateSync) {
+      return Promise.resolve({ ok: true });
+    }
+    return this.syncToSupabase('zuggi_users', user);
+  }
+
+  public async saveUserAndSync(user: User, options?: { silent?: boolean }): Promise<CloudSyncResult> {
+    this.saveUser(user, { skipImmediateSync: true });
+    return this.syncToSupabase('zuggi_users', user, options);
   }
 
   // --- Vehicles ---
@@ -1321,7 +1426,7 @@ class LogisticsStore {
     return this.getVehicles().find((v) => v.id === id);
   }
 
-  public saveVehicle(vehicle: CommercialVehicle) {
+  public saveVehicle(vehicle: CommercialVehicle, options?: { skipImmediateSync?: boolean }): Promise<CloudSyncResult> {
     const vehicles = this.getVehicles();
     const idx = vehicles.findIndex((v) => v.id === vehicle.id);
     if (idx >= 0) {
@@ -1331,7 +1436,6 @@ class LogisticsStore {
     }
     localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(vehicles));
     setDoc(doc(db, 'vehicles', vehicle.id), vehicle).catch(() => {});
-    this.syncToSupabase('zuggi_vehicles', vehicle);
 
     const contactPhone = vehicle.driverPhone || this.getUserById(vehicle.ownerId)?.phone;
     if (contactPhone) {
@@ -1342,6 +1446,16 @@ class LogisticsStore {
     }
 
     this.triggerChange();
+
+    if (options?.skipImmediateSync) {
+      return Promise.resolve({ ok: true });
+    }
+    return this.syncToSupabase('zuggi_vehicles', vehicle);
+  }
+
+  public async saveVehicleAndSync(vehicle: CommercialVehicle, options?: { silent?: boolean }): Promise<CloudSyncResult> {
+    this.saveVehicle(vehicle, { skipImmediateSync: true });
+    return this.syncToSupabase('zuggi_vehicles', vehicle, options);
   }
 
   public toggleVehicleOnline(vehicleId: string, isOnline: boolean) {

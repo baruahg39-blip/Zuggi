@@ -323,7 +323,7 @@ app.post('/api/auth/send-otp', conditionalResetOtpRateLimiter, async (req, res) 
 // 2. Endpoint: Verify OTP via DiOTP (POST https://api-diotp.diorbit.com/v1/otp/verify)
 app.post('/api/auth/verify-otp', loginRateLimiter, async (req, res) => {
   try {
-    const { phone, request_id, code, otp } = req.body || {};
+    const { phone, request_id, code, otp, role: rawRole, portal: rawPortal, name: rawName } = req.body || {};
     const submittedCode = code !== undefined && code !== null ? code : otp;
 
     if (!phone || !request_id || !submittedCode) {
@@ -362,23 +362,68 @@ app.post('/api/auth/verify-otp', loginRateLimiter, async (req, res) => {
       expiresAt: Date.now() + PASSCODE_RESET_TOKEN_TTL_MS
     });
 
-    let userRecord: any = passcodeUserStore.get(clean10) || (await findSupabaseUserByPhone(clean10)) || null;
+    // Resolve safe initial role from request payload or portal referer (never allows public self-assignment of admin/creator)
+    const referer = String(req.headers.referer || '').toLowerCase();
+    const isPartnerContext =
+      String(rawPortal || '').trim().toLowerCase() === 'partner' ||
+      referer.includes('/partner') ||
+      referer.includes('/driver-app');
+    const normalizedRequestedRole = String(rawRole || '').trim().toLowerCase();
+    const ALLOWED_PUBLIC_ROLES = new Set([
+      'shipper',
+      'customer',
+      'driver',
+      'vehicle_owner',
+      'fleet_partner',
+      'transporter'
+    ]);
+    const defaultRoleForNewUser = ALLOWED_PUBLIC_ROLES.has(normalizedRequestedRole)
+      ? normalizedRequestedRole
+      : isPartnerContext
+      ? 'driver'
+      : 'shipper';
+    const sanitizedSubmittedName =
+      typeof rawName === 'string' ? rawName.trim().slice(0, 120) : '';
+
+    // Always check Supabase directly so an in-memory entry never skips persistent DB creation
+    const dbUser = await findSupabaseUserByPhone(clean10);
+    const cachedUser = passcodeUserStore.get(clean10) || null;
+    let userRecord: any = dbUser || null;
+
     if (!userRecord) {
-      // Provision initial user shell in zuggi_users (name='' keeps new-user onboarding intact)
       const nowIso = new Date().toISOString();
+      const initialRole =
+        cachedUser?.role && String(cachedUser.role).toLowerCase() !== 'admin'
+          ? String(cachedUser.role)
+          : defaultRoleForNewUser;
+      const partnerRole = isPartnerRole(initialRole);
       userRecord = {
-        id: `usr_${clean10}`,
-        name: '',
+        ...(cachedUser || {}),
+        id: cachedUser?.id || `usr_${clean10}`,
+        name: cachedUser?.name || sanitizedSubmittedName || '',
         phone: `+91 ${clean10}`,
-        email: `${clean10}@zuggi.in`,
-        role: 'customer',
-        city: 'Guwahati',
-        state: 'Assam',
-        isVerified: true,
-        hasPasscode: false,
-        createdAt: nowIso
+        email: cachedUser?.email || `${clean10}@zuggi.in`,
+        role: initialRole,
+        city: cachedUser?.city || 'Guwahati',
+        state: cachedUser?.state || 'Assam',
+        kyc_status: 'pending',
+        kycStatus: 'PENDING',
+        isVerified: partnerRole ? false : Boolean(cachedUser?.isVerified),
+        hasPasscode: Boolean(cachedUser?.passcodeHash || cachedUser?.hasPasscode),
+        created_at: cachedUser?.created_at || cachedUser?.createdAt || nowIso,
+        createdAt: cachedUser?.createdAt || cachedUser?.created_at || nowIso
       };
-      await upsertSupabaseRecords('zuggi_users', [userRecord], { isAdmin: false });
+
+      const persistResult = await upsertSupabaseRecords('zuggi_users', [userRecord], { isAdmin: false });
+      if (!persistResult.ok) {
+        console.error(
+          `[Verify OTP -> Supabase Persist Error] correlationId=${req.correlationId} userId=${userRecord.id} role=${userRecord.role} error=${persistResult.error || 'unknown_error'}`
+        );
+      } else {
+        console.info(
+          `[Verify OTP -> Supabase Persisted] correlationId=${req.correlationId} userId=${userRecord.id} role=${userRecord.role}`
+        );
+      }
     }
     passcodeUserStore.set(clean10, userRecord);
 
@@ -405,7 +450,7 @@ app.post('/api/auth/verify-otp', loginRateLimiter, async (req, res) => {
       existingUser: sanitizeUserForClient(userRecord)
     });
   } catch (error: any) {
-    console.error(`[Verify OTP Server Error] correlationId=${req.correlationId} code=${error?.code || 'verify_otp_error'}`);
+    console.error(`[Verify OTP Server Error] correlationId=${req.correlationId} code=${error?.code || 'verify_otp_error'} message=${error?.message || ''}`);
     return res.status(500).json({
       ok: false,
       success: false,
@@ -610,20 +655,29 @@ app.post('/api/auth/set-passcode', authActionRateLimiter, async (req, res) => {
     const mergedUser = {
       ...existing,
       ...(userRecord && typeof userRecord === 'object' ? userRecord : {}),
-      id: (userRecord?.id || existing?.id || `usr_${clean10}`),
+      id: (existing?.id || userRecord?.id || `usr_${clean10}`),
       role: safeRole,
       phone: `+91 ${clean10}`,
+      kyc_status: existing?.kyc_status || (existing?.isVerified ? 'approved' : 'pending'),
+      kycStatus: existing?.kycStatus || (existing?.isVerified ? 'APPROVED' : 'PENDING'),
       isVerified: authoritativeVerified,
       isBlocked: Boolean(existing?.isBlocked),
       blockedReason: existing?.blockedReason,
       hasPasscode: true,
       passcodeHash: hashed,
-      passcodeUpdatedAt: now
+      passcodeUpdatedAt: now,
+      created_at: existing?.created_at || existing?.createdAt || userRecord?.created_at || userRecord?.createdAt || now,
+      createdAt: existing?.createdAt || existing?.created_at || userRecord?.createdAt || userRecord?.created_at || now
     };
 
     passcodeUserStore.set(clean10, mergedUser);
     passcodeAttemptStore.delete(clean10);
-    await upsertSupabaseRecords('zuggi_users', [mergedUser], { isAdmin: false });
+    const saveRes = await upsertSupabaseRecords('zuggi_users', [mergedUser], { isAdmin: false });
+    if (!saveRes.ok) {
+      console.error(
+        `[Set Passcode -> Supabase Persist Error] correlationId=${req.correlationId} userId=${mergedUser.id} error=${saveRes.error || 'unknown_error'}`
+      );
+    }
 
     const sessionToken = issueUserSessionToken(mergedUser);
     setUserSessionCookie(req, res, sessionToken);
@@ -784,7 +838,12 @@ app.post('/api/auth/reset-passcode', passwordResetRateLimiter, async (req, res) 
     passcodeAttemptStore.delete(clean10);
     revokeUserSessions(mergedUser.id, clean10);
     passcodeUserStore.set(clean10, mergedUser);
-    await upsertSupabaseRecords('zuggi_users', [mergedUser]);
+    const resetSaveRes = await upsertSupabaseRecords('zuggi_users', [mergedUser]);
+    if (!resetSaveRes.ok) {
+      console.error(
+        `[Reset Passcode -> Supabase Persist Error] correlationId=${req.correlationId} userId=${mergedUser.id} error=${resetSaveRes.error || 'unknown_error'}`
+      );
+    }
 
     const sessionToken = issueUserSessionToken(mergedUser);
     setUserSessionCookie(req, res, sessionToken);

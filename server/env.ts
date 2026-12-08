@@ -70,6 +70,8 @@ for (const key of [
   'VITE_SUPABASE_URL',
   'SUPABASE_SERVICE_ROLE_KEY',
   'SUPABASE_SECRET_KEY',
+  'SUPABASE_ANON_KEY',
+  'VITE_SUPABASE_ANON_KEY',
   'DIOTP_API_KEY',
   'HTTPSMS_API_KEY',
   'MY_JIO_PHONE_NUMBER',
@@ -115,5 +117,13 @@ if (!isUsableEnvValue('SUPABASE_URL', process.env.SUPABASE_URL)) {
   const viteCandidate = normalizeCandidateSupabaseUrl(process.env.VITE_SUPABASE_URL);
   if (isUsableEnvValue('SUPABASE_URL', viteCandidate)) {
     process.env.SUPABASE_URL = viteCandidate;
+  }
+}
+
+// Fallback to VITE_SUPABASE_ANON_KEY if SUPABASE_ANON_KEY is missing/placeholder
+if (!isUsableEnvValue('SUPABASE_ANON_KEY', process.env.SUPABASE_ANON_KEY)) {
+  const viteAnonCandidate = stripSurroundingQuotes(process.env.VITE_SUPABASE_ANON_KEY || '');
+  if (isUsableEnvValue('SUPABASE_ANON_KEY', viteAnonCandidate)) {
+    process.env.SUPABASE_ANON_KEY = viteAnonCandidate;
   }
 }

@@ -5,6 +5,7 @@ import {
   Eye,
   IndianRupee,
   Megaphone,
+  MessageCircle,
   Plus,
   Radar,
   RefreshCw,
@@ -36,6 +37,8 @@ import { AdminFleetRadarMap } from '../maps/AdminFleetRadarMap';
 import { DocumentLightboxModal, type LightboxDocItem } from './DocumentLightboxModal';
 import { AdminEntityEditModal, type EditableEntityTable } from './AdminEntityEditModal';
 import { AdminDetailDrawer, type AdminDetailTarget } from './AdminDetailDrawer';
+import { AdminWhatsAppLoadModal } from './AdminWhatsAppLoadModal';
+import { buildTransporterWhatsAppShareUrl } from '../../utils/whatsappLoadHelper';
 import { formatIstDateTime } from '../../utils/dateTime';
 import { showToast } from '../shared/Toast';
 
@@ -45,7 +48,71 @@ interface AdminDashboardProps {
 }
 
 type OpsAdminTab = 'live_trips' | 'kyc_approvals' | 'commissions' | 'full_edit' | 'influencers';
-type EntitySubTab = 'shippers' | 'drivers' | 'transporters' | 'vehicles' | 'loads' | 'bookings' | 'bids';
+type EntitySubTab = 'all_users' | 'shippers' | 'drivers' | 'transporters' | 'vehicles' | 'loads' | 'bookings' | 'bids';
+
+function isShipperLikeRole(role?: string | null): boolean {
+  const r = String(role || '').trim().toLowerCase();
+  return r === 'customer' || r === 'shipper';
+}
+
+function getNormalizedKycUpper(u: any): 'PENDING' | 'APPROVED' | 'REJECTED' {
+  const nested = u?.data && typeof u.data === 'object' ? u.data : {};
+  const raw = String(u?.kycStatus ?? u?.kyc_status ?? nested.kycStatus ?? nested.kyc_status ?? '')
+    .trim()
+    .toUpperCase();
+  if (raw === 'APPROVED' || raw === 'VERIFIED') return 'APPROVED';
+  if (raw === 'REJECTED') return 'REJECTED';
+  if (raw === 'PENDING') return 'PENDING';
+  return u?.isVerified || nested.isVerified ? 'APPROVED' : 'PENDING';
+}
+
+/**
+ * Normalizes any `zuggi_users` row by reading fields from BOTH top-level SQL columns
+ * and nested `row.data` JSONB (supporting both camelCase and snake_case keys).
+ */
+function normalizeAdminUserRow(raw: any): User {
+  const nested = raw?.data && typeof raw.data === 'object' ? raw.data : {};
+  const id = String(raw?.id || nested.id || '').trim();
+  const rawRole = String(raw?.role || nested.role || 'shipper').trim().toLowerCase() || 'shipper';
+  const kycUpper = getNormalizedKycUpper(raw);
+  const createdIso = String(
+    raw?.createdAt || raw?.created_at || nested.createdAt || nested.created_at || raw?.updated_at || new Date().toISOString()
+  );
+  const rawName =
+    typeof nested.name === 'string' && nested.name.trim().length > 0
+      ? nested.name
+      : typeof raw?.name === 'string'
+      ? raw.name
+      : '';
+  return {
+    ...nested,
+    ...raw,
+    id,
+    name: rawName,
+    phone: String(raw?.phone || nested.phone || ''),
+    email: String(raw?.email || nested.email || ''),
+    role: rawRole as User['role'],
+    selfieUrl: raw?.selfieUrl || raw?.selfie_url || nested.selfieUrl || nested.selfie_url || undefined,
+    dlUrl: raw?.dlUrl || raw?.dl_url || nested.dlUrl || nested.dl_url || undefined,
+    panUrl: raw?.panUrl || raw?.pan_url || nested.panUrl || nested.pan_url || undefined,
+    aadhaarUrl: raw?.aadhaarUrl || raw?.aadhaar_url || nested.aadhaarUrl || nested.aadhaar_url || undefined,
+    kycStatus: kycUpper,
+    kyc_status: kycUpper.toLowerCase(),
+    kycRejectionReason: raw?.kycRejectionReason ?? raw?.kyc_rejection_reason ?? nested.kycRejectionReason ?? nested.kyc_rejection_reason,
+    hasUnpaidCommission: Boolean(
+      raw?.hasUnpaidCommission ?? raw?.has_unpaid_commission ?? nested.hasUnpaidCommission ?? nested.has_unpaid_commission ?? false
+    ),
+    pendingCommissionAmount: Number(
+      raw?.pendingCommissionAmount ?? raw?.pending_commission_amount ?? nested.pendingCommissionAmount ?? nested.pending_commission_amount ?? 0
+    ),
+    isBlocked: Boolean(raw?.isBlocked ?? raw?.is_blocked ?? nested.isBlocked ?? nested.is_blocked ?? false),
+    isVerified: Boolean(raw?.isVerified ?? nested.isVerified ?? kycUpper === 'APPROVED'),
+    city: String(raw?.city || nested.city || 'Guwahati'),
+    state: String(raw?.state || nested.state || 'Assam'),
+    createdAt: createdIso,
+    created_at: createdIso
+  };
+}
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   currentUser,
@@ -63,6 +130,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // One-Click Detail Drawer target (Load / Driver / Customer)
   const [detailTarget, setDetailTarget] = useState<AdminDetailTarget | null>(null);
+  const [showWhatsAppLoadModal, setShowWhatsAppLoadModal] = useState<boolean>(false);
 
   // Operations API state
   const [liveTrips, setLiveTrips] = useState<LiveAdminTripRow[]>([]);
@@ -97,7 +165,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [savingSettings, setSavingSettings] = useState<boolean>(false);
 
   // Tab 4: Full Entity Edit Access
-  const [entityTab, setEntityTab] = useState<EntitySubTab>('shippers');
+  const [entityTab, setEntityTab] = useState<EntitySubTab>('all_users');
   const [entitySearch, setEntitySearch] = useState<string>('');
   const [editTarget, setEditTarget] = useState<{
     table: EditableEntityTable;
@@ -115,7 +183,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [togglingProgram, setTogglingProgram] = useState<boolean>(false);
 
   const syncFromStore = useCallback(() => {
-    setUsers(logisticsStore.getUsers());
+    setUsers(logisticsStore.getUsers().map(normalizeAdminUserRow).filter((u) => Boolean(u.id)));
     setVehicles(logisticsStore.getVehicles());
     setLoads(logisticsStore.getLoads());
     setBookings(logisticsStore.getBookings());
@@ -157,6 +225,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   useEffect(() => {
     syncFromStore();
     const unsub = logisticsStore.subscribe(syncFromStore);
+    void logisticsStore.forceLiveRefresh();
     void fetchOpsData();
     return unsub;
   }, [syncFromStore, fetchOpsData]);
@@ -199,8 +268,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // --- Tab 2: KYC Queue ---
   const driverKycRows = useMemo(() => {
     return users.filter((u) => {
-      if (u.role === 'customer' || u.role === 'admin' || u.role === 'creator') return false;
-      const status = u.kycStatus || (u.isVerified ? 'APPROVED' : 'PENDING');
+      if (isShipperLikeRole(u.role) || u.role === 'admin' || u.role === 'creator') return false;
+      const status = getNormalizedKycUpper(u);
       if (kycFilter === 'PENDING') return status === 'PENDING';
       return true;
     });
@@ -414,7 +483,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const filteredEntityRows = useMemo(() => {
     const q = entitySearch.trim().toLowerCase();
     const matches = (obj: any) => !q || JSON.stringify(obj).toLowerCase().includes(q);
-    if (entityTab === 'shippers') return users.filter((u) => u.role === 'customer' && matches(u));
+    if (entityTab === 'all_users') return users.filter(matches);
+    if (entityTab === 'shippers') return users.filter((u) => isShipperLikeRole(u.role) && matches(u));
     if (entityTab === 'drivers') return users.filter((u) => u.role === 'driver' && matches(u));
     if (entityTab === 'transporters')
       return users.filter(
@@ -438,7 +508,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       : 'zuggi_users';
 
   const pendingKycCount =
-    users.filter((u) => u.role !== 'customer' && u.role !== 'admin' && u.role !== 'creator' && (u.kycStatus || (u.isVerified ? 'APPROVED' : 'PENDING')) === 'PENDING').length +
+    users.filter(
+      (u) => !isShipperLikeRole(u.role) && u.role !== 'admin' && u.role !== 'creator' && getNormalizedKycUpper(u) === 'PENDING'
+    ).length +
     vehicles.filter((v) => v.verificationStatus !== 'verified').length;
 
   const eligibleCreatorPayoutCount = creatorEarnings.filter((e) => e.payoutStatus === 'ELIGIBLE').length;
@@ -471,6 +543,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <span className="text-[10px] uppercase text-gray-400 block">Unsettled Comm.</span>
             <span className="font-mono font-black text-base tabular-nums text-[#FF85B7]">{commissions.length}</span>
           </div>
+          <button
+            type="button"
+            onClick={() => setShowWhatsAppLoadModal(true)}
+            className="min-h-[40px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer shadow-sm transition"
+          >
+            <MessageCircle className="w-3.5 h-3.5" />
+            <span>Post Load (WhatsApp)</span>
+          </button>
           <button
             type="button"
             onClick={() => void handleRefreshAll()}
@@ -1095,7 +1175,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
-                  { id: 'shippers', label: `Shippers (${users.filter((u) => u.role === 'customer').length})` },
+                  { id: 'all_users', label: `All Users (${users.length})` },
+                  { id: 'shippers', label: `Customers / Shippers (${users.filter((u) => isShipperLikeRole(u.role)).length})` },
                   { id: 'drivers', label: `Drivers (${users.filter((u) => u.role === 'driver').length})` },
                   {
                     id: 'transporters',
@@ -1122,15 +1203,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               ))}
             </div>
 
-            <div className="relative w-full sm:w-64">
-              <Search className="w-3.5 h-3.5 text-[#6B6470] absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={entitySearch}
-                onChange={(e) => setEntitySearch(e.target.value)}
-                placeholder="Search ID, name, phone, truck..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[#F8F6F8] border border-[#E6DCE4] text-xs text-[#171318] focus:outline-none focus:border-[#E83E83]"
-              />
+            <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+              {entityTab === 'loads' && (
+                <button
+                  type="button"
+                  onClick={() => setShowWhatsAppLoadModal(true)}
+                  className="min-h-[36px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs transition shrink-0"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>Post Load (WhatsApp / Customer)</span>
+                </button>
+              )}
+              <div className="relative flex-1 sm:flex-none sm:w-64">
+                <Search className="w-3.5 h-3.5 text-[#6B6470] absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={entitySearch}
+                  onChange={(e) => setEntitySearch(e.target.value)}
+                  placeholder="Search ID, name, phone, truck..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[#F8F6F8] border border-[#E6DCE4] text-xs text-[#171318] focus:outline-none focus:border-[#E83E83]"
+                />
+              </div>
             </div>
           </div>
 
@@ -1155,7 +1248,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   filteredEntityRows.map((row: any) => {
                     const openRowDetail = () => {
                       if (entityTableName === 'zuggi_users') {
-                        setDetailTarget({ kind: row.role === 'customer' ? 'customer' : 'driver', id: row.id });
+                        setDetailTarget({ kind: isShipperLikeRole(row.role) ? 'customer' : 'driver', id: row.id });
                       } else if (entityTableName === 'zuggi_loads' || entityTableName === 'zuggi_bookings') {
                         setDetailTarget({ kind: 'load', id: row.id });
                       } else if (entityTableName === 'zuggi_vehicles') {
@@ -1165,6 +1258,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         setDetailTarget({ kind: 'load', id: row.loadId });
                       }
                     };
+                    const rowCreatedAt = row.createdAt || row.created_at || row.completedAt;
                     return (
                     <tr key={row.id} className="hover:bg-[#F8F6F8]/60">
                       <td className="px-4 py-3">
@@ -1176,9 +1270,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         >
                           {row.id}
                         </button>
-                        {(row.createdAt || row.completedAt) && (
+                        {rowCreatedAt && (
                           <span className="text-[10px] text-[#6B6470] block mt-0.5">
-                            {formatIstDateTime(row.createdAt || row.completedAt)}
+                            {formatIstDateTime(rowCreatedAt)}
                           </span>
                         )}
                       </td>
@@ -1192,16 +1286,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             {row.selfieUrl && (
                               <img
                                 src={row.selfieUrl}
-                                alt={row.name}
+                                alt={row.name || 'User'}
                                 className="w-8 h-8 rounded-lg object-cover border border-[#E6DCE4] shrink-0"
                               />
                             )}
                             <div>
                               <span className="font-bold text-[#171318] group-hover:text-[#E83E83] group-hover:underline block">
-                                {row.name}{row.businessName ? ` (${row.businessName})` : ''}
+                                {row.name?.trim() ? row.name : 'OTP Verified User'}
+                                {row.businessName ? ` (${row.businessName})` : ''}
+                                <span className="ml-1.5 text-[10px] font-mono uppercase text-[#6B6470]">
+                                  [{row.role || 'user'}]
+                                </span>
                               </span>
                               <span className="font-mono text-[11px] text-[#6B6470]">
-                                {row.phone} · {row.email || '—'} · {row.city || '—'}
+                                {row.phone || '—'} · {row.email || '—'} · {row.city || '—'}
                               </span>
                             </div>
                           </button>
@@ -1220,13 +1318,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         )}
                         {entityTableName === 'zuggi_loads' && (
                           <div>
-                            <button
-                              type="button"
-                              onClick={() => setDetailTarget({ kind: 'load', id: row.id })}
-                              className="font-bold text-[#171318] hover:text-[#E83E83] hover:underline block cursor-pointer text-left"
-                            >
-                              {row.pickup?.city} → {row.delivery?.city} · {row.goodsDescription}
-                            </button>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setDetailTarget({ kind: 'load', id: row.id })}
+                                className="font-bold text-[#171318] hover:text-[#E83E83] hover:underline cursor-pointer text-left"
+                              >
+                                {row.pickup?.city} → {row.delivery?.city} · {row.goodsDescription}
+                              </button>
+                              {row.postedByAdmin && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">
+                                  Admin / WhatsApp
+                                </span>
+                              )}
+                            </div>
                             <span className="text-[11px] text-[#6B6470] font-mono block">
                               Receiver: {row.receiverName || row.delivery?.contactName || '—'} ({row.receiverPhone || row.delivery?.contactPhone || '—'}) · OTP: {row.deliveryOtp || row.deliveryPodPin || '—'}
                             </span>
@@ -1304,7 +1409,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <td className="px-4 py-3 text-[11px]">
                         {entityTableName === 'zuggi_users' && (
                           <span className="font-mono">
-                            KYC: <strong>{row.kycStatus || (row.isVerified ? 'APPROVED' : 'PENDING')}</strong>
+                            KYC: <strong>{getNormalizedKycUpper(row)}</strong>
                             {row.hasUnpaidCommission ? ` · LOCKED (₹${row.pendingCommissionAmount || 0})` : ''}
                             {row.isBlocked ? ' · BLOCKED' : ''}
                           </span>
@@ -1327,7 +1432,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center gap-2">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                          {entityTableName === 'zuggi_loads' &&
+                            (row.status === 'posted' || row.status === 'bidding') && (
+                              <a
+                                href={buildTransporterWhatsAppShareUrl(row as LoadItem)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1 transition"
+                                title="Share sanitized load summary to Transporter WhatsApp groups (customer phone hidden)"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                <span>Share on WhatsApp</span>
+                              </a>
+                            )}
                           <button
                             type="button"
                             onClick={openRowDetail}
@@ -1729,6 +1847,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           onViewInvoice={onViewInvoice}
         />
       )}
+
+      {/* Admin Post Load from WhatsApp (On Behalf of Customer) Modal */}
+      <AdminWhatsAppLoadModal
+        isOpen={showWhatsAppLoadModal}
+        existingUsers={users}
+        onClose={() => setShowWhatsAppLoadModal(false)}
+        onLoadCreated={() => {
+          setActiveTab('full_edit');
+          setEntityTab('loads');
+          syncFromStore();
+          void fetchOpsData();
+        }}
+      />
     </div>
   );
 };

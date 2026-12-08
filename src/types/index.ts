@@ -4,6 +4,7 @@
 
 export type UserRole =
   | 'customer'
+  | 'shipper'
   | 'driver'
   | 'vehicle_owner'
   | 'transporter'
@@ -23,6 +24,7 @@ export interface User {
   panUrl?: string;
   aadhaarUrl?: string;
   kycStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
+  kyc_status?: string;
   kycRejectionReason?: string;
   hasUnpaidCommission?: boolean;
   pendingCommissionAmount?: number;
@@ -50,6 +52,7 @@ export interface User {
     updatedAt?: string;
   };
   createdAt: string;
+  created_at?: string;
 }
 
 export type VehicleCategoryType =
@@ -237,6 +240,8 @@ export interface LoadItem {
   cancelledAt?: string;
   isBlocked?: boolean;
   blockedReason?: string;
+  postedByAdmin?: boolean;
+  paymentTerms?: string;
 }
 
 export interface Quotation {

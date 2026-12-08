@@ -84,7 +84,7 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
       ...currentUser,
       name: name.trim(),
       email: email.trim(),
-      businessName: currentUser.role === 'customer'
+      businessName: currentUser.role === 'customer' || currentUser.role === 'shipper'
         ? (shipperType === 'company' ? businessName.trim() : `${name.trim()} (Individual)`)
         : (businessName.trim() || `${name.trim()} Transport`),
       gstin: gstin.trim().toUpperCase() || undefined,
@@ -109,7 +109,7 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
     await authService.logout();
   };
 
-  const isShipper = currentUser.role === 'customer';
+  const isShipper = currentUser.role === 'customer' || currentUser.role === 'shipper';
   const isDriver =
     currentUser.role === 'driver' ||
     currentUser.role === 'transporter' ||

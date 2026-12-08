@@ -380,11 +380,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     setIsVerifying(true);
     try {
+      const requestedRole = targetPortal === 'driver' ? 'driver' : 'shipper';
       const res = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-        body: JSON.stringify({ phone, request_id: otpRequestId, code, otp: code })
+        body: JSON.stringify({
+          phone,
+          request_id: otpRequestId,
+          code,
+          otp: code,
+          role: requestedRole,
+          portal: portalMode
+        })
       });
 
       const data = await res.json().catch(() => ({}));
@@ -510,8 +518,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         handleCloseModal();
       } else {
         // New user without registered profile -> transition to onboarding (documents + passcode setup)
-        // Does NOT activate active session until onboarding form is completed and submitted
-        setPendingUser(verifiedUser);
+        // Preserve the canonical Supabase user ID created during /api/auth/verify-otp to prevent duplicate rows
+        const canonicalNewUser: User = {
+          ...verifiedUser,
+          id: serverExistingUser?.id || `usr_${cleanPhoneDigits}`,
+          createdAt: serverExistingUser?.createdAt || verifiedUser.createdAt
+        };
+        setPendingUser(canonicalNewUser);
         setSelectedRole(targetPortal);
         setNewPasscode('');
         setConfirmPasscode('');
@@ -592,11 +605,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     setIsVerifying(true);
     try {
+      const requestedRole = targetPortal === 'driver' ? 'driver' : 'shipper';
       const res = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-        body: JSON.stringify({ phone, request_id: otpRequestId, code, otp: code })
+        body: JSON.stringify({
+          phone,
+          request_id: otpRequestId,
+          code,
+          otp: code,
+          role: requestedRole,
+          portal: portalMode
+        })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || (!data.ok && !data.success)) {

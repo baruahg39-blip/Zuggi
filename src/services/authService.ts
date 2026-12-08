@@ -450,7 +450,8 @@ class AuthService {
         photoUrl: 'https://images.unsplash.com/photo-1559297434-fae8a1916a79?auto=format&fit=crop&w=600&q=80'
       };
 
-      logisticsStore.saveVehicle(vehicleObj);
+      // Save locally first; cloud sync is awaited after user profile/session is established below
+      logisticsStore.saveVehicle(vehicleObj, { skipImmediateSync: true });
     }
 
     // Auto-create SUBMITTED PartnerApplication in Admin Compliance Queue for new real drivers/owners
@@ -570,11 +571,23 @@ class AuthService {
       // Local fallback
     }
 
-    logisticsStore.saveUser(updatedUser);
+    logisticsStore.saveUser(updatedUser, { skipImmediateSync: true });
     logisticsStore.setCurrentUser(updatedUser);
 
     if (hasPasscode && profile.passcode) {
       await this.setupUserPasscode(cleanPhone, profile.passcode.trim(), updatedUser);
+    } else {
+      const userSync = await logisticsStore.saveUserAndSync(updatedUser, { silent: true });
+      if (!userSync.ok) {
+        throw new Error(userSync.message || 'Failed to save your registration to the database. Please try again.');
+      }
+    }
+
+    if (vehicleObj) {
+      const vehSync = await logisticsStore.saveVehicleAndSync(vehicleObj, { silent: true });
+      if (!vehSync.ok) {
+        throw new Error(vehSync.message || 'Account created, but failed to save vehicle details to the database.');
+      }
     }
 
     return updatedUser;
@@ -673,8 +686,11 @@ class AuthService {
     if (data?.sessionToken) {
       logisticsStore.setUserSessionToken(String(data.sessionToken));
     }
-    logisticsStore.saveUser(updatedUser);
     logisticsStore.setCurrentUser(updatedUser);
+    const syncRes = await logisticsStore.saveUserAndSync(updatedUser, { silent: true });
+    if (!syncRes.ok) {
+      throw new Error(syncRes.message || 'Passcode saved, but failed to sync user profile to the database.');
+    }
     return updatedUser;
   }
 

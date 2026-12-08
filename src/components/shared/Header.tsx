@@ -379,7 +379,7 @@ export const Header: React.FC<HeaderProps> = ({
             {/* Active Portal Badge */}
             {currentUser && (
               <div className="hidden sm:flex items-center">
-                {currentUser.role === 'customer' && (
+                {(currentUser.role === 'customer' || currentUser.role === 'shipper') && (
                   <a
                     href="/business/dashboard"
                     onClick={(e) => {
@@ -506,7 +506,9 @@ export const Header: React.FC<HeaderProps> = ({
                   <div className="hidden md:block text-left text-xs">
                     <div className="font-bold text-white truncate max-w-[110px]">{currentUser.name}</div>
                     <div className="text-[10px] text-gray-400 truncate max-w-[110px] capitalize">
-                      {currentUser.role === 'customer' ? 'Book a Truck' : currentUser.role.replace('_', ' ')}
+                      {currentUser.role === 'customer' || currentUser.role === 'shipper'
+                        ? 'Book a Truck'
+                        : currentUser.role.replace('_', ' ')}
                     </div>
                   </div>
                 </button>

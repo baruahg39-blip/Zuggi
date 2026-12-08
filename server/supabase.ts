@@ -1479,11 +1479,20 @@ export async function findSupabaseUserById(userId: string): Promise<any | null> 
   const client = getSupabaseClient();
   if (!client || !userId) return null;
   try {
-    const { data, error } = await client
+    let { data, error } = await client
       .from('zuggi_users')
       .select('*')
       .eq('id', userId)
       .limit(1);
+    if ((error || !Array.isArray(data) || data.length === 0) && !isValidUuid(userId)) {
+      const retry = await client
+        .from('zuggi_users')
+        .select('*')
+        .eq('id', toDeterministicUuid(userId))
+        .limit(1);
+      data = retry.data;
+      error = retry.error;
+    }
     if (error || !Array.isArray(data) || data.length === 0) return null;
     return mergeUserRowFromSupabase(data[0]);
   } catch {
@@ -1495,11 +1504,20 @@ export async function findSupabaseVehiclesByOwner(ownerId: string): Promise<any[
   const client = getSupabaseClient();
   if (!client || !ownerId) return [];
   try {
-    const { data, error } = await client
+    let { data, error } = await client
       .from('zuggi_vehicles')
       .select('data')
       .eq('owner_id', ownerId)
       .limit(50);
+    if ((error || !Array.isArray(data) || data.length === 0) && !isValidUuid(ownerId)) {
+      const retry = await client
+        .from('zuggi_vehicles')
+        .select('data')
+        .eq('owner_id', toDeterministicUuid(ownerId))
+        .limit(50);
+      data = retry.data;
+      error = retry.error;
+    }
     if (error || !Array.isArray(data)) return [];
     return data.map((r: any) => r.data).filter(Boolean);
   } catch {
@@ -1513,33 +1531,52 @@ export async function findSupabaseUserByPhone(cleanTenDigits: string): Promise<a
   try {
     const spacedPattern = `%${cleanTenDigits.slice(0, 5)}%${cleanTenDigits.slice(5)}%`;
     const deterministicId = `usr_${cleanTenDigits}`;
+    const deterministicUuid = toDeterministicUuid(deterministicId);
     const candidates: Array<Record<string, any>> = [];
 
-    // 1. Primary lookup: match top-level phone (continuous or spaced) OR deterministic ID
+    // 1. Primary lookup: match top-level phone (continuous or spaced) OR deterministic UUID
     const { data: phoneRows, error: phoneErr } = await client
       .from('zuggi_users')
       .select('*')
-      .or(`id.eq.${deterministicId},phone.ilike.%${cleanTenDigits}%,phone.ilike.${spacedPattern}`)
+      .or(`id.eq.${deterministicUuid},phone.ilike.%${cleanTenDigits}%,phone.ilike.${spacedPattern}`)
       .limit(10);
 
     if (!phoneErr && Array.isArray(phoneRows)) {
       for (const row of phoneRows) {
         const merged = mergeUserRowFromSupabase(row);
-        if (merged && (merged.id === deterministicId || extractTenDigits(merged.phone) === cleanTenDigits)) {
+        if (
+          merged &&
+          (merged.id === deterministicUuid ||
+            merged.id === deterministicId ||
+            extractTenDigits(merged.phone) === cleanTenDigits)
+        ) {
           candidates.push(merged);
         }
       }
     } else if (phoneErr) {
       // Fallback if top-level `phone` column does not exist yet on live schema
-      const { data: idRows } = await client
+      const { data: uuidRows } = await client
         .from('zuggi_users')
         .select('*')
-        .eq('id', deterministicId)
+        .eq('id', deterministicUuid)
         .limit(1);
-      if (Array.isArray(idRows)) {
-        for (const row of idRows) {
+      if (Array.isArray(uuidRows)) {
+        for (const row of uuidRows) {
           const merged = mergeUserRowFromSupabase(row);
           if (merged) candidates.push(merged);
+        }
+      }
+      if (candidates.length === 0) {
+        const { data: idRows } = await client
+          .from('zuggi_users')
+          .select('*')
+          .eq('id', deterministicId)
+          .limit(1);
+        if (Array.isArray(idRows)) {
+          for (const row of idRows) {
+            const merged = mergeUserRowFromSupabase(row);
+            if (merged) candidates.push(merged);
+          }
         }
       }
     }
@@ -1553,7 +1590,12 @@ export async function findSupabaseUserByPhone(cleanTenDigits: string): Promise<a
       if (Array.isArray(recentRows)) {
         for (const row of recentRows) {
           const merged = mergeUserRowFromSupabase(row);
-          if (merged && extractTenDigits(merged.phone) === cleanTenDigits) {
+          if (
+            merged &&
+            (merged.id === deterministicId ||
+              merged.id === deterministicUuid ||
+              extractTenDigits(merged.phone) === cleanTenDigits)
+          ) {
             candidates.push(merged);
           }
         }
@@ -1577,11 +1619,20 @@ export async function findSupabaseBookingById(bookingId: string): Promise<any | 
   const safeId = String(bookingId || '').trim();
   if (!client || !safeId || !/^[a-zA-Z0-9_-]{1,80}$/.test(safeId)) return null;
   try {
-    const { data, error } = await client
+    let { data, error } = await client
       .from('zuggi_bookings')
       .select('data')
       .eq('id', safeId)
       .limit(1);
+    if ((error || !Array.isArray(data) || data.length === 0) && !isValidUuid(safeId)) {
+      const retry = await client
+        .from('zuggi_bookings')
+        .select('data')
+        .eq('id', toDeterministicUuid(safeId))
+        .limit(1);
+      data = retry.data;
+      error = retry.error;
+    }
     if (error || !Array.isArray(data) || data.length === 0) return null;
     return data[0]?.data || null;
   } catch {
@@ -1609,11 +1660,20 @@ export async function findSupabaseLoadById(loadId: string): Promise<{ data: any;
   const client = getSupabaseClient();
   if (!client || !loadId) return null;
   try {
-    const { data, error } = await client
+    let { data, error } = await client
       .from('zuggi_loads')
       .select('data, updated_at')
       .eq('id', loadId)
       .limit(1);
+    if ((error || !Array.isArray(data) || data.length === 0) && !isValidUuid(loadId)) {
+      const retry = await client
+        .from('zuggi_loads')
+        .select('data, updated_at')
+        .eq('id', toDeterministicUuid(loadId))
+        .limit(1);
+      data = retry.data;
+      error = retry.error;
+    }
     if (error || !Array.isArray(data) || data.length === 0 || !data[0]?.data) return null;
     return data[0];
   } catch {
@@ -2037,25 +2097,28 @@ supabaseRouter.post('/sync', async (req, res) => {
 
   const isAdmin = verifyAdminTokenFromReq(req);
   const callerSession = !isAdmin ? verifyUserTokenFromReq(req) : null;
-  const requestedTable = String(req.body?.table || '') as SupabaseSyncTable;
-  const isPublicSignupOrLoad =
-    requestedTable === 'zuggi_users' || requestedTable === 'zuggi_loads';
-
-  if (!isAdmin && !callerSession && !isPublicSignupOrLoad) {
-    return res.status(401).json({
-      success: false,
-      message: 'Authentication required to sync records.'
-    });
-  }
 
   const { table: rawTable, record, records } = req.body || {};
   const table = rawTable as SupabaseSyncTable;
   if (!table || !ALLOWED_SYNC_TABLES.has(table)) {
-    return res.status(400).json({ success: false, message: 'Invalid or unsupported table name.' });
+    return res.status(400).json({ success: false, ok: false, message: 'Invalid or unsupported table name.' });
   }
+
+  const isPublicCreateTable = table === 'zuggi_users' || table === 'zuggi_loads';
+  if (!isAdmin && !callerSession && !isPublicCreateTable) {
+    return res.status(401).json({
+      success: false,
+      ok: false,
+      message: 'Authentication required to sync records.'
+    });
+  }
+
   const list = Array.isArray(records) ? records : record ? [record] : [];
+  if (list.length === 0) {
+    return res.status(400).json({ success: false, ok: false, message: 'At least one record is required.' });
+  }
   if (list.length > 200) {
-    return res.status(400).json({ success: false, message: 'Batch size exceeds maximum limit of 200 records.' });
+    return res.status(400).json({ success: false, ok: false, message: 'Batch size exceeds maximum limit of 200 records.' });
   }
 
   // Server-side validation for any embedded file uploads (blocks SVG/HTML XSS & oversized payloads)
@@ -2063,11 +2126,98 @@ supabaseRouter.post('/sync', async (req, res) => {
   if (!uploadCheck.ok) {
     return res.status(400).json({
       success: false,
+      ok: false,
       message: uploadCheck.reason || 'Invalid file upload content.'
     });
   }
 
-  // Strict ownership & anti-IDOR authorization for non-admin callers
+  // Unauthenticated callers may ONLY create brand-new records in zuggi_users or zuggi_loads.
+  // Any attempt to overwrite an existing user (by id or phone) or existing load (by id) requires authentication.
+  if (!isAdmin && !callerSession) {
+    if (list.length > 10) {
+      return res.status(400).json({
+        success: false,
+        ok: false,
+        message: 'Batch size exceeds unauthenticated creation limit.'
+      });
+    }
+
+    for (const item of list) {
+      if (!item || typeof item !== 'object') {
+        return res.status(400).json({ success: false, ok: false, message: 'Invalid record payload.' });
+      }
+
+      if (table === 'zuggi_users') {
+        const rawRole = String(item.role || '').trim().toLowerCase();
+        if (rawRole === 'admin') {
+          return res.status(403).json({
+            success: false,
+            ok: false,
+            message: 'Forbidden: Admin accounts cannot be created via public signup.'
+          });
+        }
+
+        const itemId = String(item.id || '').trim();
+        const phone10 = extractTenDigits(item.phone);
+        if (!itemId && !phone10) {
+          return res.status(400).json({
+            success: false,
+            ok: false,
+            message: 'A valid user id or 10-digit phone number is required for signup.'
+          });
+        }
+
+        const [existingById, existingByPhone] = await Promise.all([
+          itemId ? findSupabaseUserById(itemId) : Promise.resolve(null),
+          phone10 ? findSupabaseUserByPhone(phone10) : Promise.resolve(null)
+        ]);
+        if (existingById || existingByPhone) {
+          return res.status(401).json({
+            success: false,
+            ok: false,
+            code: 'AUTH_REQUIRED_FOR_UPDATE',
+            message: 'Authentication required to update an existing user account.'
+          });
+        }
+
+        // Enforce safe defaults on unauthenticated new-user creation (never self-verify partners or inject privileged flags)
+        if (isPartnerRole(rawRole)) {
+          item.isVerified = false;
+          item.kycStatus = 'PENDING';
+          item.kyc_status = 'pending';
+        }
+        item.isBlocked = false;
+        delete item.blockedReason;
+        item.hasUnpaidCommission = false;
+        item.pendingCommissionAmount = 0;
+        delete item.passcodeHash;
+      } else if (table === 'zuggi_loads') {
+        const loadId = String(item.id || '').trim();
+        if (!loadId) {
+          return res.status(400).json({
+            success: false,
+            ok: false,
+            message: 'A valid load id is required to create a load.'
+          });
+        }
+
+        const existingLoadRow = await findSupabaseLoadById(loadId);
+        if (existingLoadRow?.data) {
+          return res.status(401).json({
+            success: false,
+            ok: false,
+            code: 'AUTH_REQUIRED_FOR_UPDATE',
+            message: 'Authentication required to update an existing load.'
+          });
+        }
+
+        // Unauthenticated public load creation can only create newly posted loads
+        item.status = 'posted';
+      }
+    }
+  }
+
+  // Strict ownership & anti-IDOR authorization for authenticated non-admin callers
   if (!isAdmin && callerSession) {
     const callerId = callerSession.userId;
     const callerPhone10 = callerSession.phone10;
@@ -2383,4 +2533,3 @@ export async function clearStaleFcmTokensInSupabase(staleTokens: string[]): Prom
     // Non-fatal cleanup
   }
 }
-

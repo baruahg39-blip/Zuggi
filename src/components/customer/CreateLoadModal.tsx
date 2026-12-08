@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { 
   X, 
   MapPin, 
@@ -30,6 +30,7 @@ import {
 import { zuggiOpsClient } from '../../services/zuggiOpsClient';
 import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
+import { generateIdempotencyKey } from '../../utils/idempotency';
 
 interface CreateLoadModalProps {
   isOpen: boolean;
@@ -119,6 +120,8 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
   const [pricingMode, setPricingMode] = useState<'instant_fixed' | 'bidding' | 'shipper_budget'>('bidding');
   const [targetBudgetInr, setTargetBudgetInr] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const isSubmittingRef = useRef<boolean>(false);
+  const idempotencyKeyRef = useRef<string>(generateIdempotencyKey());
   const [referralProgramActive, setReferralProgramActive] = useState<boolean>(false);
   const [referralCode, setReferralCode] = useState<string>('');
   const [referralValidation, setReferralValidation] = useState<{
@@ -131,6 +134,15 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
   // Default map center fallback (Guwahati, Assam) only when user hasn't picked a pin yet
   const defaultPickupCoord = { lat: 26.1445, lng: 91.7362 };
   const defaultDropCoord = { lat: 26.7509, lng: 94.2037 };
+
+  // Reset submission lock & issue a fresh idempotency key whenever modal opens for a new load
+  useEffect(() => {
+    if (isOpen) {
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
+      idempotencyKeyRef.current = generateIdempotencyKey();
+    }
+  }, [isOpen]);
 
   // Fetch saved business locations, GST profile & zuggi_app_settings (referral program switch)
   useEffect(() => {
@@ -442,7 +454,7 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
 
   const handleSubmitLoad = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
+    if (isSubmittingRef.current || isSubmitting) return;
 
     const cleanReceiverName = deliveryContactName.trim();
     const cleanReceiverPhone = deliveryContactPhone.replace(/\D/g, '').slice(-10);
@@ -472,7 +484,10 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
       return;
     }
 
+    // Synchronous ref lock prevents rapid double-clicks, Enter-key re-submissions, and re-render races
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
+    let submittedSuccessfully = false;
 
     try {
       const resolvedPickupCity = (pickupCity || pickupSearchText || 'Pickup Location').trim();
@@ -508,49 +523,54 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
           ? Math.round((routeDurationMins / 60) * 10) / 10
           : estimate.estimatedHours;
 
-      const newLoad = logisticsStore.createLoad({
-        customerId: currentUser?.id || `shipper_${Date.now()}`,
-        customerName: currentUser?.name || pickupContactName || 'Consignor Shipper',
-        customerPhone: currentUser?.phone || pickupContactPhone || '',
-        customerCompany: currentUser?.businessName || '',
-        customerGstin: currentUser?.gstin || '',
-        pickup: pickupPoint,
-        delivery: deliveryPoint,
-        receiverName: cleanReceiverName,
-        receiverPhone: cleanReceiverPhone,
-        referralCode: cleanedReferral || null,
-        pickupDateTime,
-        expectedDeliveryDateTime: new Date(Date.now() + 1000 * 60 * 60 * (finalDurationHours + 6)).toISOString().slice(0, 16),
-        goodsCategory,
-        goodsDescription: resolvedDescription,
-        weightKg: actualWeightKg,
-        packageCount: Math.max(1, packageCount || 1),
-        declaredValueInr: Math.max(1000, declaredValueInr || 1000),
-        requiredVehicleCategory,
-        requiredBodyType: coveredTruck ? 'closed_container' : 'open',
-        loadType,
-        specialRequirements: {
-          fragile,
-          coveredTruck,
-          refrigerationNeeded: refrigeration,
-          loadingHelpersNeeded: helpersNeeded,
-          unloadingHelpersNeeded: helpersNeeded,
-          eWayBillAvailable: Boolean(eWayBillNumber),
-          eWayBillNumber
+      // Single source of truth: route exclusively through idempotent POST /api/loads
+      const syncResult = await logisticsStore.createLoadViaApi(
+        {
+          customerId: currentUser?.id || `shipper_${Date.now()}`,
+          customerName: currentUser?.name || pickupContactName || 'Consignor Shipper',
+          customerPhone: currentUser?.phone || pickupContactPhone || '',
+          customerCompany: currentUser?.businessName || '',
+          customerGstin: currentUser?.gstin || '',
+          pickup: pickupPoint,
+          delivery: deliveryPoint,
+          receiverName: cleanReceiverName,
+          receiverPhone: cleanReceiverPhone,
+          referralCode: cleanedReferral || null,
+          pickupDateTime,
+          expectedDeliveryDateTime: new Date(Date.now() + 1000 * 60 * 60 * (finalDurationHours + 6))
+            .toISOString()
+            .slice(0, 16),
+          goodsCategory,
+          goodsDescription: resolvedDescription,
+          weightKg: actualWeightKg,
+          packageCount: Math.max(1, packageCount || 1),
+          declaredValueInr: Math.max(1000, declaredValueInr || 1000),
+          requiredVehicleCategory,
+          requiredBodyType: coveredTruck ? 'closed_container' : 'open',
+          loadType,
+          specialRequirements: {
+            fragile,
+            coveredTruck,
+            refrigerationNeeded: refrigeration,
+            loadingHelpersNeeded: helpersNeeded,
+            unloadingHelpersNeeded: helpersNeeded,
+            eWayBillAvailable: Boolean(eWayBillNumber),
+            eWayBillNumber
+          },
+          pricingMode,
+          targetBudgetInr: pricingMode === 'instant_fixed' ? estimate.totalEstimate : targetBudgetInr,
+          estimatedDistanceKm: finalDistanceKm,
+          estimatedDurationHours: finalDurationHours
         },
-        pricingMode,
-        targetBudgetInr: pricingMode === 'instant_fixed' ? estimate.totalEstimate : targetBudgetInr,
-        estimatedDistanceKm: finalDistanceKm,
-        estimatedDurationHours: finalDurationHours
-      }, { skipImmediateSync: true });
+        { idempotencyKey: idempotencyKeyRef.current }
+      );
 
-      const syncResult = await logisticsStore.syncLoadToCloud(newLoad);
       if (syncResult.authRequired) {
+        submittedSuccessfully = true;
         showToast(
-          'Load saved locally. Please sign in to publish it to transporters — it will sync automatically right after sign-in.',
+          'Please sign in to publish your load to transporters — it will sync automatically right after sign-in.',
           'info'
         );
-        onLoadCreated(newLoad.id);
         onClose();
         onRequireAuth?.();
         return;
@@ -560,22 +580,27 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
           'error'
         );
         return;
-      } else if (!syncResult.ok) {
-        console.error('[CreateLoadModal] Failed to persist load to Supabase:', syncResult);
+      } else if (!syncResult.ok || !syncResult.load) {
+        console.error('[CreateLoadModal] Failed to persist load via POST /api/loads:', syncResult);
         showToast(
           `Database sync error: ${syncResult.message || 'Could not save load to database. Please try again.'}`,
           'error'
         );
         return;
-      } else {
-        showToast('Commercial load published to marketplace!', 'success');
       }
-      onLoadCreated(newLoad.id);
+
+      submittedSuccessfully = true;
+      showToast('Commercial load published to marketplace!', 'success');
+      onLoadCreated(syncResult.load.id);
       onClose();
     } catch (err: any) {
       showToast(err?.message || 'Failed to create load', 'error');
     } finally {
-      setIsSubmitting(false);
+      // Keep lock engaged if closing after success; release on error while keeping the same idempotency key for safe retry
+      if (!submittedSuccessfully) {
+        isSubmittingRef.current = false;
+        setIsSubmitting(false);
+      }
     }
   };
 

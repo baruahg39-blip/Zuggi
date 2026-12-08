@@ -25,7 +25,7 @@ import {
 import { GoodsCategory, LoadItem, User, VehicleCategoryType } from '../../types';
 import { VEHICLE_CATEGORIES } from '../../data/mockData';
 import { logisticsStore } from '../../services/store';
-import { triggerNewLoadPushNotification } from '../../services/fcmClient';
+import { generateIdempotencyKey } from '../../utils/idempotency';
 import {
   GUWAHATI_DEFAULT_CENTER,
   OsmPlaceResult,
@@ -167,6 +167,8 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
   const searchAbortRef = useRef<AbortController | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
+  const idempotencyKeyRef = useRef<string>(generateIdempotencyKey());
   const [formError, setFormError] = useState('');
   const [createdResult, setCreatedResult] = useState<{
     load: LoadItem;
@@ -177,9 +179,14 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
   const cleanPhone10 = useMemo(() => normalizeIndianPhone10(customerPhone), [customerPhone]);
 
   useEffect(() => {
-    if (isOpen && initialCustomer) {
-      if (initialCustomer.name) setCustomerName(initialCustomer.name);
-      if (initialCustomer.phone) setCustomerPhone(initialCustomer.phone);
+    if (isOpen) {
+      isSubmittingRef.current = false;
+      setSubmitting(false);
+      idempotencyKeyRef.current = generateIdempotencyKey();
+      if (initialCustomer) {
+        if (initialCustomer.name) setCustomerName(initialCustomer.name);
+        if (initialCustomer.phone) setCustomerPhone(initialCustomer.phone);
+      }
     }
   }, [isOpen, initialCustomer]);
 
@@ -510,6 +517,9 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
     setFormError('');
     setCreatedResult(null);
     setCopiedShareText(false);
+    isSubmittingRef.current = false;
+    setSubmitting(false);
+    idempotencyKeyRef.current = generateIdempotencyKey();
   };
 
   const handleCopyCustomerTemplate = async () => {
@@ -639,7 +649,7 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (isSubmittingRef.current || submitting) return;
     setFormError('');
 
     const phone10 = normalizeIndianPhone10(customerPhone);
@@ -667,6 +677,8 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
     const parsedRate = freightRateInr.trim() ? Math.round(parseFloat(freightRateInr.replace(/,/g, ''))) : 0;
     const validRate = Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : undefined;
 
+    // Synchronous ref lock prevents double-clicks, Enter-key repeats, and re-render races
+    isSubmittingRef.current = true;
     setSubmitting(true);
     try {
       const pickupHubFallback = resolveHubCoordinates(pickupAddress || cleanPickupCity);
@@ -738,8 +750,8 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
         .toISOString()
         .slice(0, 16);
 
-      // 2. Create load linked to customer with exact pickupLat/pickupLng/dropLat/dropLng & sync to zuggi_loads
-      const newLoad = logisticsStore.createLoad(
+      // 2. Single source of truth: create load exclusively via idempotent POST /api/loads
+      const loadSync = await logisticsStore.createLoadViaApi(
         {
           customerId: customerRecord.id,
           customerName: effectiveCustomerName,
@@ -810,38 +822,26 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
           postedByAdmin: true,
           paymentTerms: paymentTerms.trim() || '80% Advance / 20% on POD'
         },
-        { skipImmediateSync: true }
+        {
+          idempotencyKey: idempotencyKeyRef.current,
+          skipDriverPush: !notifyDrivers
+        }
       );
 
-      const loadSync = await logisticsStore.syncLoadToCloud(newLoad);
-      if (!loadSync.ok) {
+      if (!loadSync.ok || !loadSync.load) {
         const msg = loadSync.message || 'Failed to sync load to zuggi_loads.';
-        console.error('[AdminWhatsAppLoad] Failed to sync load to Supabase:', loadSync);
+        console.error('[AdminWhatsAppLoad] Failed to create load via POST /api/loads:', loadSync);
         setFormError(`Load database sync failed: ${msg}`);
         showToast(`Load sync error: ${msg}`, 'error');
-        setSubmitting(false);
         return;
       }
 
-      // 3. Trigger FCM push notification for drivers/transporters if enabled
-      if (notifyDrivers) {
-        const vehicleMeta = VEHICLE_CATEGORIES.find((v) => v.id === vehicleCategory);
-        triggerNewLoadPushNotification(
-          {
-            loadId: newLoad.id,
-            pickupCity: newLoad.pickup.city,
-            dropCity: newLoad.delivery.city,
-            vehicleType: vehicleMeta?.name || vehicleCategory,
-            freightAmount: newLoad.targetBudgetInr || 0
-          },
-          (includeJson) => logisticsStore.buildAuthHeaders(includeJson)
-        );
-      }
+      const newLoad = loadSync.load;
 
       showToast(
         wasNewCustomer
-          ? `Customer created & Load #${newLoad.id} synced with exact GPS pins!`
-          : `Load #${newLoad.id} linked to ${effectiveCustomerName} with exact GPS pins!`,
+          ? `Customer created & Load #${newLoad.id.slice(0, 8)} synced with exact GPS pins!`
+          : `Load #${newLoad.id.slice(0, 8)} linked to ${effectiveCustomerName} with exact GPS pins!`,
         'success'
       );
 
@@ -857,6 +857,7 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
       setFormError(msg);
       showToast(msg, 'error');
     } finally {
+      isSubmittingRef.current = false;
       setSubmitting(false);
     }
   };

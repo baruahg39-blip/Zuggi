@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Search, 
   MapPin, 
@@ -33,6 +33,7 @@ import {
   loadItemToPublicFreight
 } from '../../utils/seo';
 import { formatIstDateTime } from '../../utils/dateTime';
+import { dedupeById } from '../../utils/idempotency';
 
 interface FindLoadsProps {
   currentUser: User;
@@ -64,6 +65,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
   const [bidNotes, setBidNotes] = useState<string>('Experienced highway driver, GPS tracking enabled, clean waterproof tarpaulin.');
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [isSubmittingBid, setIsSubmittingBid] = useState<boolean>(false);
+  const isSubmittingBidRef = useRef<boolean>(false);
 
   // Revise / Withdraw Bid State
   const [reviseQuoteTarget, setReviseQuoteTarget] = useState<Quotation | null>(null);
@@ -71,6 +73,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
   const [revisedNotes, setRevisedNotes] = useState<string>('');
   const [confirmWithdrawQuoteId, setConfirmWithdrawQuoteId] = useState<string | null>(null);
   const [acceptingLoadId, setAcceptingLoadId] = useState<string | null>(null);
+  const isAcceptingLoadRef = useRef<boolean>(false);
 
   // Partner Onboarding Modal & Live Verification Eligibility
   const [isOnboardingModalOpen, setIsOnboardingModalOpen] = useState<boolean>(false);
@@ -86,7 +89,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
       const freshUser = logisticsStore.getUserById(currentUser.id) || currentUser;
       setLiveUser(freshUser);
       setPartnerEligibility(logisticsStore.checkPartnerBookingEligibility(currentUser.id));
-      setLoads(logisticsStore.getLoads());
+      setLoads(dedupeById(logisticsStore.getLoads()));
       const allVehs = logisticsStore.getVehicles().filter((v) => !v.isBlocked);
       const myVehs = allVehs.filter((v) => v.ownerId === currentUser.id || v.assignedDriverId === currentUser.id);
       const driverVehicles = myVehs;
@@ -181,7 +184,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
 
   const handleSubmitBid = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeBidLoad || bidAmount <= 0 || isSubmittingBid) return;
+    if (!activeBidLoad || bidAmount <= 0 || isSubmittingBidRef.current || isSubmittingBid) return;
 
     if (hasCommissionLock) {
       showToast('Account locked due to unpaid Zuggi commission.', 'error');
@@ -204,6 +207,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
       return;
     }
 
+    isSubmittingBidRef.current = true;
     setIsSubmittingBid(true);
 
     try {
@@ -243,6 +247,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
       setFeedbackMessage(errMsg);
       showToast(errMsg, 'error');
     } finally {
+      isSubmittingBidRef.current = false;
       setIsSubmittingBid(false);
     }
   };
@@ -291,7 +296,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
   };
 
   const handleInstantAcceptLoad = (load: LoadItem) => {
-    if (acceptingLoadId) return;
+    if (isAcceptingLoadRef.current || acceptingLoadId) return;
     if (hasCommissionLock) {
       showToast('Settle pending Zuggi commission via UPI UTR before accepting new loads.', 'error');
       return;
@@ -306,20 +311,25 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
       showToast(`Pending Admin approval: ${partnerEligibility.reason}`, 'error');
       return;
     }
+    isAcceptingLoadRef.current = true;
     setAcceptingLoadId(load.id);
-    const res = logisticsStore.instantAcceptLoad(
-      load.id,
-      liveUser,
-      bidVehicleId || eligibleAssignedVehicles[0]?.id || vehicles[0]?.id
-    );
-    setAcceptingLoadId(null);
-    if (!res.success || !res.bookingId) {
-      showToast(res.message || 'Could not accept ride.', 'error');
-      setFeedbackMessage(res.message);
-      return;
+    try {
+      const res = logisticsStore.instantAcceptLoad(
+        load.id,
+        liveUser,
+        bidVehicleId || eligibleAssignedVehicles[0]?.id || vehicles[0]?.id
+      );
+      if (!res.success || !res.bookingId) {
+        showToast(res.message || 'Could not accept ride.', 'error');
+        setFeedbackMessage(res.message);
+        return;
+      }
+      showToast(res.message, 'success');
+      onViewTrip(res.bookingId);
+    } finally {
+      isAcceptingLoadRef.current = false;
+      setAcceptingLoadId(null);
     }
-    showToast(res.message, 'success');
-    onViewTrip(res.bookingId);
   };
 
   return (

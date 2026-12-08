@@ -43,6 +43,7 @@ import {
 } from '../../utils/adminRbac';
 import { buildTransporterWhatsAppShareUrl } from '../../utils/whatsappLoadHelper';
 import { formatIstDateTime } from '../../utils/dateTime';
+import { dedupeById } from '../../utils/idempotency';
 import { AdminFleetRadarMap } from '../maps/AdminFleetRadarMap';
 import { AdminWhatsAppLoadModal } from './AdminWhatsAppLoadModal';
 import {
@@ -360,11 +361,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
 
   const syncFromStore = useCallback(() => {
-    setUsers(logisticsStore.getUsers().map(normalizeAdminUserRow).filter((u) => Boolean(u.id)));
-    setVehicles(logisticsStore.getVehicles());
-    setLoads(logisticsStore.getLoads());
-    setBookings(logisticsStore.getBookings());
-    setTickets(logisticsStore.getTickets('admin'));
+    setUsers(
+      dedupeById(logisticsStore.getUsers().map(normalizeAdminUserRow).filter((u) => Boolean(u.id)))
+    );
+    setVehicles(dedupeById(logisticsStore.getVehicles()));
+    setLoads(dedupeById(logisticsStore.getLoads()));
+    setBookings(dedupeById(logisticsStore.getBookings()));
+    setTickets(dedupeById(logisticsStore.getTickets('admin')));
   }, []);
 
   const fetchOpsData = useCallback(async () => {

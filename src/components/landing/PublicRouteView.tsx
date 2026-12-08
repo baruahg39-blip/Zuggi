@@ -66,9 +66,10 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
   onOpenAuth,
   onSwitchToPartner
 }) => {
-  const [listings, setListings] = useState<PublicFreightItem[]>(() =>
-    logisticsStore.getLoads().map(loadItemToPublicFreight)
-  );
+  const [listings, setListings] = useState<PublicFreightItem[]>(() => {
+    const mapped = logisticsStore.getLoads().map(loadItemToPublicFreight);
+    return Array.from(new Map(mapped.map((item) => [item.id, item])).values());
+  });
   const [corridors, setCorridors] = useState<PublicCorridorItem[]>(SEO_CORRIDORS);
   const [vehicles, setVehicles] = useState<PublicVehicleItem[]>(SEO_VEHICLE_CATEGORIES);
   const [loading, setLoading] = useState(true);

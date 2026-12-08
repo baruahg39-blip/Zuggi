@@ -2221,3 +2221,307 @@ zuggiOpsRouter.delete('/ops/admin/staff/:id', async (req, res) => {
   });
 });
 
+// ============================================================================
+// 14. SINGLE-SOURCE-OF-TRUTH IDEMPOTENT LOAD CREATION (POST /api/loads)
+// ============================================================================
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const LOAD_IDEMPOTENCY_TTL_MS = 15 * 60 * 1000;
+
+interface IdempotentLoadOutcome {
+  status: number;
+  body: Record<string, any>;
+}
+
+const inFlightLoadCreations = new Map<string, Promise<IdempotentLoadOutcome>>();
+const completedLoadCreations = new Map<string, { load: Record<string, any>; createdAtMs: number }>();
+
+function toCanonicalLoadUuid(seed: string): string {
+  const trimmed = seed.trim();
+  if (UUID_REGEX.test(trimmed)) return trimmed.toLowerCase();
+  const hex = crypto.createHash('sha256').update(`zuggi:load:idempotency:${trimmed}`).digest('hex');
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `5${hex.slice(13, 16)}`,
+    `${((parseInt(hex.slice(16, 18), 16) & 0x3f) | 0x80).toString(16).padStart(2, '0')}${hex.slice(18, 20)}`,
+    hex.slice(20, 32)
+  ].join('-');
+}
+
+function pruneCompletedLoadCache(): void {
+  const now = Date.now();
+  for (const [k, v] of completedLoadCreations.entries()) {
+    if (now - v.createdAtMs > LOAD_IDEMPOTENCY_TTL_MS) {
+      completedLoadCreations.delete(k);
+    }
+  }
+  if (completedLoadCreations.size > 500) {
+    const oldestKey = completedLoadCreations.keys().next().value;
+    if (oldestKey) completedLoadCreations.delete(oldestKey);
+  }
+}
+
+zuggiOpsRouter.post('/loads', authActionRateLimiter, async (req, res) => {
+  if (!isCsrfSafeMutation(req)) {
+    return res.status(403).json({ ok: false, success: false, message: 'Cross-site request blocked.' });
+  }
+
+  const rawBody = req.body && typeof req.body === 'object' ? req.body : {};
+  const payload =
+    rawBody.load && typeof rawBody.load === 'object'
+      ? rawBody.load
+      : rawBody.record && typeof rawBody.record === 'object'
+      ? rawBody.record
+      : rawBody;
+
+  const rawIdempotencyKey = sanitizeText(
+    req.headers['x-idempotency-key'] ||
+      rawBody.idempotency_key ||
+      rawBody.idempotencyKey ||
+      payload.idempotency_key ||
+      payload.idempotencyKey ||
+      payload.id ||
+      '',
+    120
+  );
+
+  if (!rawIdempotencyKey || rawIdempotencyKey.length < 8) {
+    return res.status(400).json({
+      ok: false,
+      success: false,
+      message: 'A valid idempotency_key (or UUID load id) is required to prevent duplicate loads.'
+    });
+  }
+
+  // Canonical UUID id derived deterministically from idempotency_key (or used directly if already a UUID)
+  const canonicalId = toCanonicalLoadUuid(
+    UUID_REGEX.test(String(payload.id || '').trim()) ? String(payload.id).trim() : rawIdempotencyKey
+  );
+  const lockKey = `${canonicalId}:${rawIdempotencyKey}`;
+
+  // Fast-path: if this exact request is already in flight (double-click / network retry), await the same promise
+  const activeFlight = inFlightLoadCreations.get(canonicalId);
+  if (activeFlight) {
+    const outcome = await activeFlight;
+    return res.status(outcome.status).json({
+      ...outcome.body,
+      deduplicated: true
+    });
+  }
+
+  // Fast-path: recently completed submission with the same canonical ID / idempotency key
+  pruneCompletedLoadCache();
+  const cachedCompleted = completedLoadCreations.get(lockKey);
+  if (cachedCompleted) {
+    return res.status(200).json({
+      ok: true,
+      success: true,
+      deduplicated: true,
+      load: cachedCompleted.load,
+      message: 'Load already created for this submission.'
+    });
+  }
+
+  // Auth & RBAC verification
+  const isAdmin = verifyAdminTokenFromReq(req);
+  const callerSession = !isAdmin ? verifyUserTokenFromReq(req) : null;
+
+  if (isAdmin) {
+    const staffState = await resolveAdminStaffFromReq(req);
+    if (staffState.isStaffToken) {
+      if (!staffState.valid) {
+        clearSessionCookies(req, res);
+        return res.status(403).json({ ok: false, success: false, message: staffState.reason });
+      }
+      const actor = staffState.user;
+      const isSuper =
+        isPrimarySuperAdminRecord(actor) ||
+        String(actor.designation || '').trim().toLowerCase() === 'super admin';
+      if (!isSuper && !Boolean(actor.permissions?.dashboard?.edit)) {
+        return res.status(403).json({
+          ok: false,
+          success: false,
+          message: 'Forbidden: Your role does not have edit permission to post loads.'
+        });
+      }
+    }
+  }
+
+  // Validate required load fields
+  const pickupCity = sanitizeText(payload?.pickup?.city || payload?.pickupCity || '', 120);
+  const deliveryCity = sanitizeText(payload?.delivery?.city || payload?.deliveryCity || '', 120);
+  const weightKg = Number(payload?.weightKg ?? 0);
+  const goodsDescription = sanitizeText(payload?.goodsDescription || '', 300);
+
+  if (!pickupCity || !deliveryCity) {
+    return res.status(400).json({
+      ok: false,
+      success: false,
+      message: 'Both pickup city and delivery city are required.'
+    });
+  }
+  if (!Number.isFinite(weightKg) || weightKg <= 0 || weightKg > 200000) {
+    return res.status(400).json({
+      ok: false,
+      success: false,
+      message: 'Cargo weight must be between 1 kg and 200,000 kg.'
+    });
+  }
+  if (!goodsDescription) {
+    return res.status(400).json({
+      ok: false,
+      success: false,
+      message: 'Cargo goods description is required.'
+    });
+  }
+
+  // Serialize work per canonicalId so concurrent duplicate network requests cannot race on DB insert
+  const executionPromise: Promise<IdempotentLoadOutcome> = (async () => {
+    // 1. Check Supabase for existing record by canonical UUID
+    const existingRow = await findSupabaseLoadById(canonicalId);
+    if (existingRow?.data) {
+      const existingData = existingRow.data;
+      const existingIdempKey = String(existingData.idempotencyKey || '');
+      const isOwner = Boolean(
+        callerSession?.userId && String(existingData.customerId || '') === callerSession.userId
+      );
+      const createdMs = existingData.createdAt ? new Date(existingData.createdAt).getTime() : 0;
+      const isFreshSameKey =
+        Boolean(existingIdempKey) &&
+        existingIdempKey === rawIdempotencyKey &&
+        Number.isFinite(createdMs) &&
+        Date.now() - createdMs <= LOAD_IDEMPOTENCY_TTL_MS;
+
+      if (isAdmin || isOwner || isFreshSameKey) {
+        completedLoadCreations.set(lockKey, { load: existingData, createdAtMs: Date.now() });
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            success: true,
+            deduplicated: true,
+            load: existingData,
+            message: 'Load already persisted in database.'
+          }
+        };
+      }
+
+      return {
+        status: 409,
+        body: {
+          ok: false,
+          success: false,
+          message: 'A load with this ID already exists.'
+        }
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const deliveryOtp =
+      typeof payload.deliveryOtp === 'string' && /^\d{4,6}$/.test(payload.deliveryOtp.trim())
+        ? payload.deliveryOtp.trim()
+        : String(Math.floor(1000 + Math.random() * 9000));
+
+    // Validate optional map links to http(s) schemes only
+    const sanitizeHttpUrl = (val: unknown): string | undefined => {
+      const s = sanitizeText(val || '', 500);
+      if (!s) return undefined;
+      try {
+        const parsed = new URL(s);
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+
+    // Enforce authoritative customer ownership
+    let resolvedCustomerId = sanitizeText(payload.customerId || '', 120) || `shipper_${Date.now()}`;
+    if (!isAdmin && callerSession?.userId) {
+      resolvedCustomerId = callerSession.userId;
+    }
+
+    const canonicalLoad: Record<string, any> = {
+      ...payload,
+      id: canonicalId,
+      idempotencyKey: rawIdempotencyKey,
+      customerId: resolvedCustomerId,
+      customerName: sanitizeText(payload.customerName || 'Consignor Shipper', 120),
+      customerPhone: sanitizeText(payload.customerPhone || '', 30),
+      pickup: {
+        ...(payload.pickup || {}),
+        city: pickupCity,
+        address: sanitizeText(payload.pickup?.address || pickupCity, 300),
+        state: sanitizeText(payload.pickup?.state || 'Assam', 80)
+      },
+      delivery: {
+        ...(payload.delivery || {}),
+        city: deliveryCity,
+        address: sanitizeText(payload.delivery?.address || deliveryCity, 300),
+        state: sanitizeText(payload.delivery?.state || 'Assam', 80)
+      },
+      pickupMapsLink: sanitizeHttpUrl(payload.pickupMapsLink),
+      dropMapsLink: sanitizeHttpUrl(payload.dropMapsLink),
+      goodsDescription,
+      weightKg,
+      status: 'posted',
+      postedByAdmin: isAdmin ? Boolean(payload.postedByAdmin) : false,
+      deliveryOtp,
+      deliveryPodPin: sanitizeText(payload.deliveryPodPin || deliveryOtp, 10),
+      receiverName: sanitizeText(payload.receiverName || payload.delivery?.contactName || '', 120),
+      receiverPhone: sanitizeText(payload.receiverPhone || payload.delivery?.contactPhone || '', 30),
+      referralCode: payload.referralCode ? sanitizeText(String(payload.referralCode).toUpperCase(), 32) : null,
+      createdAt: typeof payload.createdAt === 'string' && payload.createdAt ? payload.createdAt : nowIso
+    };
+
+    // Strip any unsafe or lifecycle-managed fields injected by client on creation
+    delete canonicalLoad.passcodeHash;
+    delete canonicalLoad.adminPasscodeHash;
+    delete canonicalLoad.assignedBookingId;
+    delete canonicalLoad.isBlocked;
+    delete canonicalLoad.blockedReason;
+    delete canonicalLoad.cancelledAt;
+    delete canonicalLoad.cancellationReason;
+
+    // 2. Persist exclusively to Supabase zuggi_loads with ignoreDuplicates: true on conflict (id)
+    if (getSupabaseClient()) {
+      const writeRes = await upsertSupabaseRecords('zuggi_loads', [canonicalLoad], {
+        isAdmin: true,
+        ignoreDuplicates: true
+      });
+      if (!writeRes.ok) {
+        return {
+          status: 500,
+          body: {
+            ok: false,
+            success: false,
+            error: writeRes.error || 'Failed to save load to database.',
+            message: writeRes.error || 'Failed to save load to database.'
+          }
+        };
+      }
+    }
+
+    completedLoadCreations.set(lockKey, { load: canonicalLoad, createdAtMs: Date.now() });
+    return {
+      status: 201,
+      body: {
+        ok: true,
+        success: true,
+        deduplicated: false,
+        load: canonicalLoad,
+        message: 'Load created successfully.'
+      }
+    };
+  })();
+
+  inFlightLoadCreations.set(canonicalId, executionPromise);
+  try {
+    const outcome = await executionPromise;
+    return res.status(outcome.status).json(outcome.body);
+  } finally {
+    inFlightLoadCreations.delete(canonicalId);
+  }
+});
+
+

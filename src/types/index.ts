@@ -292,6 +292,8 @@ export interface LoadItem {
   assignedVehicleId?: string;
   assignedVehicleReg?: string;
   etaText?: string;
+  idempotencyKey?: string;
+  legacyId?: string;
 }
 
 export interface Quotation {

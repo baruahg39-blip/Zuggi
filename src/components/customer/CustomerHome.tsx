@@ -42,6 +42,7 @@ import {
 } from '../../services/trustClient';
 import type { RebookTripPrefill } from '../../services/businessClient';
 import { formatIstDateTime } from '../../utils/dateTime';
+import { dedupeById } from '../../utils/idempotency';
 
 interface CustomerHomeProps {
   currentUser: User;
@@ -89,20 +90,24 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
 
   useEffect(() => {
     const update = () => {
-      const allLoads = logisticsStore.getLoads();
-      const allBookings = logisticsStore.getBookings();
+      const allLoads = dedupeById(logisticsStore.getLoads());
+      const allBookings = dedupeById(logisticsStore.getBookings());
       setLoads(
-        allLoads.filter(
-          (l) =>
-            l.customerId === currentUser.id ||
-            (currentUser.isTestAccount && (l.isTestLoad || l.customerId === 'user_cust_01'))
+        dedupeById(
+          allLoads.filter(
+            (l) =>
+              l.customerId === currentUser.id ||
+              (currentUser.isTestAccount && (l.isTestLoad || l.customerId === 'user_cust_01'))
+          )
         )
       );
       setBookings(
-        allBookings.filter(
-          (b) =>
-            b.customerId === currentUser.id ||
-            (currentUser.isTestAccount && (b.isTestBooking || b.customerId === 'user_cust_01'))
+        dedupeById(
+          allBookings.filter(
+            (b) =>
+              b.customerId === currentUser.id ||
+              (currentUser.isTestAccount && (b.isTestBooking || b.customerId === 'user_cust_01'))
+          )
         )
       );
       setVehicles(logisticsStore.getVehicles().filter((v) => !v.isBlocked));

@@ -1227,7 +1227,7 @@ function buildMinimalRowForTable(table: SupabaseSyncTable, record: any): Record<
 export async function upsertSupabaseRecords(
   table: SupabaseSyncTable,
   records: any[],
-  options?: { isAdmin?: boolean }
+  options?: { isAdmin?: boolean; ignoreDuplicates?: boolean }
 ): Promise<{ ok: boolean; error?: string }> {
   const client = getSupabaseClient();
   if (!client) {
@@ -1401,25 +1401,29 @@ export async function upsertSupabaseRecords(
       return next;
     };
 
+    const upsertOpts = options?.ignoreDuplicates
+      ? { onConflict: 'id', ignoreDuplicates: true }
+      : { onConflict: 'id' };
+
     const executeUpsertWithFallbacks = async (recordsToWrite: any[]) => {
       const rows = recordsToWrite.map((r) => buildRowForTable(table, r));
-      let res = await client.from(table).upsert(rows, { onConflict: 'id' });
+      let res = await client.from(table).upsert(rows, upsertOpts);
 
       // If live table uses UUID primary/foreign keys and a legacy string ID was supplied, coerce to deterministic valid UUIDs and retry
       if (isUuidSyntaxErr(res.error)) {
         console.warn(`[Supabase Upsert UUID Coercion] table=${table} code=${res.error?.code} message=${res.error?.message}`);
         const coercedRows = rows.map(coerceRowUuids);
-        res = await client.from(table).upsert(coercedRows, { onConflict: 'id' });
+        res = await client.from(table).upsert(coercedRows, upsertOpts);
       }
 
       // Graceful fallback 1: minimal structured columns + data JSONB
       if (isMissingColumnErr(res.error)) {
         console.warn(`[Supabase Upsert Fallback 1] table=${table} code=${res.error?.code} message=${res.error?.message}`);
         let minimalRows = recordsToWrite.map((r) => buildMinimalRowForTable(table, r));
-        res = await client.from(table).upsert(minimalRows, { onConflict: 'id' });
+        res = await client.from(table).upsert(minimalRows, upsertOpts);
         if (isUuidSyntaxErr(res.error)) {
           minimalRows = minimalRows.map(coerceRowUuids);
-          res = await client.from(table).upsert(minimalRows, { onConflict: 'id' });
+          res = await client.from(table).upsert(minimalRows, upsertOpts);
         }
       }
 
@@ -1432,10 +1436,10 @@ export async function upsertSupabaseRecords(
           data: table === 'zuggi_users' ? normalizeUserJsonbData(r, nowIso) : r,
           updated_at: nowIso
         }));
-        res = await client.from(table).upsert(bareRows, { onConflict: 'id' });
+        res = await client.from(table).upsert(bareRows, upsertOpts);
         if (isUuidSyntaxErr(res.error)) {
           bareRows = bareRows.map(coerceRowUuids) as any;
-          res = await client.from(table).upsert(bareRows, { onConflict: 'id' });
+          res = await client.from(table).upsert(bareRows, upsertOpts);
         }
       }
 
@@ -1447,10 +1451,10 @@ export async function upsertSupabaseRecords(
           id: String(r.id),
           data: table === 'zuggi_users' ? normalizeUserJsonbData(r, nowIso) : r
         }));
-        res = await client.from(table).upsert(ultraBareRows, { onConflict: 'id' });
+        res = await client.from(table).upsert(ultraBareRows, upsertOpts);
         if (isUuidSyntaxErr(res.error)) {
           ultraBareRows = ultraBareRows.map(coerceRowUuids) as any;
-          res = await client.from(table).upsert(ultraBareRows, { onConflict: 'id' });
+          res = await client.from(table).upsert(ultraBareRows, upsertOpts);
         }
       }
 

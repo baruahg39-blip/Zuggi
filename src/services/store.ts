@@ -50,6 +50,7 @@ import {
   VEHICLE_CATEGORIES
 } from '../data/mockData';
 import { showToast } from '../components/shared/Toast';
+import { generateIdempotencyKey, dedupeById } from '../utils/idempotency';
 
 export interface CloudSyncResult {
   ok: boolean;
@@ -322,6 +323,10 @@ class LogisticsStore {
   private cashfreeVendorsMemory: CashfreeVendor[] = [];
   private partnerApplicationsMemory: PartnerApplication[] = [];
   private syncErrorHandler: SyncErrorHandler | null = null;
+  private inFlightCreateLoadRequests = new Map<
+    string,
+    Promise<CloudSyncResult & { load?: LoadItem; deduplicated?: boolean }>
+  >();
 
   public setSyncErrorHandler(handler: SyncErrorHandler | null) {
     this.syncErrorHandler = handler;
@@ -747,19 +752,14 @@ class LogisticsStore {
     }
   }
 
-  private mergeCollectionById<T extends { id: string }>(
+  private mergeCollectionById<T extends { id: string; legacyId?: string; idempotencyKey?: string }>(
     storageKey: string,
     localItems: T[],
     remoteItems: T[]
   ): boolean {
     if (!Array.isArray(remoteItems) || remoteItems.length === 0) return false;
-    const remoteMap = new Map(remoteItems.filter((item) => item && item.id).map((item) => [item.id, item]));
-    const merged: T[] = [...remoteMap.values()];
-    localItems.forEach((item) => {
-      if (item && item.id && !remoteMap.has(item.id)) {
-        merged.push(item);
-      }
-    });
+    // Remote records take precedence; dedupeById also collapses legacyId & idempotencyKey collisions
+    const merged = dedupeById<T>([...remoteItems, ...localItems]);
     localStorage.setItem(storageKey, JSON.stringify(merged));
     return true;
   }
@@ -869,92 +869,118 @@ class LogisticsStore {
     return updated;
   }
 
-  public async syncLoadToCloud(load: LoadItem): Promise<CloudSyncResult> {
+  public async syncLoadToCloud(
+    load: LoadItem
+  ): Promise<CloudSyncResult & { load?: LoadItem; deduplicated?: boolean }> {
     if (typeof window === 'undefined' || typeof fetch === 'undefined') {
-      return { ok: true };
+      return { ok: true, load };
     }
-    try {
-      // Ensure in-memory session token is hydrated from HttpOnly cookie if page was recently reloaded
-      if (!this.userSessionToken && !this.adminSessionToken) {
-        await this.hydrateSessionFromServer();
-      }
+    const idempotencyKey = load.idempotencyKey || load.id || generateIdempotencyKey();
+    const existingFlight = this.inFlightCreateLoadRequests.get(idempotencyKey);
+    if (existingFlight) {
+      return existingFlight;
+    }
 
-      let loadToSync = load;
-      const hydratedUser = this.currentUserMemory;
-      if (hydratedUser?.id && hydratedUser.role !== 'admin' && loadToSync.customerId !== hydratedUser.id) {
-        loadToSync = this.updateLocalLoadOwner(loadToSync, hydratedUser);
-      }
-
-      const postLoad = async (record: LoadItem) => {
-        const res = await fetch('/api/db/sync', {
-          method: 'POST',
-          credentials: 'include',
-          headers: this.buildAuthHeaders(true),
-          body: JSON.stringify({ table: 'zuggi_loads', record })
-        });
-        const data = await res.json().catch(() => ({}));
-        return { res, data };
-      };
-
-      let { res, data } = await postLoad(loadToSync);
-
-      // If 401, attempt one forced session refresh from HttpOnly cookie before asking user to sign in
-      if (res.status === 401) {
-        const refreshedUser = await this.hydrateSessionFromServer(true);
-        if (refreshedUser?.id) {
-          if (refreshedUser.role !== 'admin' && loadToSync.customerId !== refreshedUser.id) {
-            loadToSync = this.updateLocalLoadOwner(loadToSync, refreshedUser);
-          }
-          ({ res, data } = await postLoad(loadToSync));
+    const runSync = (async (): Promise<CloudSyncResult & { load?: LoadItem; deduplicated?: boolean }> => {
+      try {
+        // Ensure in-memory session token is hydrated from HttpOnly cookie if page was recently reloaded
+        if (!this.userSessionToken && !this.adminSessionToken) {
+          await this.hydrateSessionFromServer();
         }
-      }
 
-      if (res.status === 401) {
-        this.pendingCloudSyncLoads.set(loadToSync.id, loadToSync);
+        let loadToSync: LoadItem = {
+          ...load,
+          idempotencyKey
+        };
+        const hydratedUser = this.currentUserMemory;
+        if (hydratedUser?.id && hydratedUser.role !== 'admin' && loadToSync.customerId !== hydratedUser.id) {
+          loadToSync = this.updateLocalLoadOwner(loadToSync, hydratedUser);
+        }
+
+        const postLoad = async (record: LoadItem) => {
+          const headers = this.buildAuthHeaders(true);
+          headers['X-Idempotency-Key'] = idempotencyKey;
+          const res = await fetch('/api/loads', {
+            method: 'POST',
+            credentials: 'include',
+            headers,
+            body: JSON.stringify({
+              idempotency_key: idempotencyKey,
+              load: record
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+          return { res, data };
+        };
+
+        let { res, data } = await postLoad(loadToSync);
+
+        // If 401, attempt one forced session refresh from HttpOnly cookie before asking user to sign in
+        if (res.status === 401) {
+          const refreshedUser = await this.hydrateSessionFromServer(true);
+          if (refreshedUser?.id) {
+            if (refreshedUser.role !== 'admin' && loadToSync.customerId !== refreshedUser.id) {
+              loadToSync = this.updateLocalLoadOwner(loadToSync, refreshedUser);
+            }
+            ({ res, data } = await postLoad(loadToSync));
+          }
+        }
+
+        if (res.status === 401) {
+          this.pendingCloudSyncLoads.set(idempotencyKey, loadToSync);
+          return {
+            ok: false,
+            status: 401,
+            authRequired: true,
+            error: data?.error || data?.message,
+            message: data?.message || 'Your login session expired. Please sign in to publish this load.'
+          };
+        }
+
+        if (res.status === 403) {
+          return {
+            ok: false,
+            status: 403,
+            forbidden: true,
+            error: data?.error || data?.message,
+            message: data?.message || 'Permission denied while publishing this load.'
+          };
+        }
+
+        const isSuccess = res.ok && res.status !== 202 && data?.ok !== false && data?.success !== false;
+        if (isSuccess) {
+          const savedLoad: LoadItem = (data?.load as LoadItem) || loadToSync;
+          this.pendingCloudSyncLoads.delete(idempotencyKey);
+          this.pendingCloudSyncLoads.delete(loadToSync.id);
+          this.upsertLocalLoad(savedLoad);
+          return {
+            ok: true,
+            status: res.status,
+            deduplicated: Boolean(data?.deduplicated),
+            load: savedLoad,
+            message: data?.message
+          };
+        }
+
+        const errMsg = data?.error || data?.message || `HTTP ${res.status}`;
+        console.error('[POST /api/loads Failed]', errMsg, data);
         return {
           ok: false,
-          status: 401,
-          authRequired: true,
-          error: data?.error || data?.message,
-          message: data?.message || 'Your login session expired. Please sign in to publish this load.'
-        };
-      }
-
-      if (res.status === 403) {
-        return {
-          ok: false,
-          status: 403,
-          forbidden: true,
-          error: data?.error || data?.message,
-          message: data?.message || 'Permission denied while publishing this load.'
-        };
-      }
-
-      const isSuccess = res.ok && res.status !== 202 && data?.ok !== false && data?.success !== false;
-      if (isSuccess) {
-        this.pendingCloudSyncLoads.delete(loadToSync.id);
-        return {
-          ok: true,
           status: res.status,
-          message: data?.message
+          error: errMsg,
+          message: errMsg
         };
+      } catch (err: any) {
+        const msg = err?.message || 'Network unavailable; failed to save load to database.';
+        console.error('[POST /api/loads Network Error]', err);
+        return { ok: false, error: msg, message: msg };
+      } finally {
+        this.inFlightCreateLoadRequests.delete(idempotencyKey);
       }
+    })();
 
-      const errMsg = data?.error || data?.message || `HTTP ${res.status}`;
-      console.error('[Supabase Load Sync Failed]', errMsg, data);
-      this.pendingCloudSyncLoads.set(loadToSync.id, loadToSync);
-      return {
-        ok: false,
-        status: res.status,
-        error: errMsg,
-        message: errMsg
-      };
-    } catch (err: any) {
-      const msg = err?.message || 'Network unavailable; failed to save load to database.';
-      console.error('[Supabase Load Sync Network Error]', err);
-      this.pendingCloudSyncLoads.set(load.id, load);
-      return { ok: false, error: msg, message: msg };
-    }
+    this.inFlightCreateLoadRequests.set(idempotencyKey, runSync);
+    return runSync;
   }
 
   public async flushPendingCloudSyncLoads(): Promise<number> {
@@ -1165,11 +1191,7 @@ class LogisticsStore {
             });
             if (remoteLoads.length > 0) {
               const localLoads = this.getLoads();
-              const remoteMap = new Map(remoteLoads.map((l) => [l.id, l]));
-              const merged = [...remoteLoads];
-              localLoads.forEach((l) => {
-                if (!remoteMap.has(l.id)) merged.push(l);
-              });
+              const merged = dedupeById<LoadItem>([...remoteLoads, ...localLoads]);
               localStorage.setItem(STORAGE_KEYS.LOADS, JSON.stringify(merged));
               this.notifyListeners();
             }
@@ -1508,22 +1530,116 @@ class LogisticsStore {
 
   // --- Loads ---
   public getLoads(): LoadItem[] {
-    return this.safeJsonParse<LoadItem[]>(STORAGE_KEYS.LOADS, []).filter(
-      (l) => !isBotLoadRecord(l)
+    const raw = this.safeJsonParse<LoadItem[]>(STORAGE_KEYS.LOADS, []).filter(
+      (l) => l && l.id && !isBotLoadRecord(l)
     );
+    return dedupeById<LoadItem>(raw);
   }
 
   public getLoadById(id: string): LoadItem | undefined {
     return this.getLoads().find((l) => l.id === id);
   }
 
+  /**
+   * Upserts a single load into local cache strictly deduplicated by `id` / `idempotencyKey`.
+   */
+  public upsertLocalLoad(load: LoadItem): LoadItem {
+    if (!load || !load.id) return load;
+    const existing = this.getLoads();
+    const filtered = existing.filter(
+      (item) =>
+        item.id !== load.id &&
+        (!load.legacyId || item.id !== load.legacyId) &&
+        (!load.idempotencyKey || item.idempotencyKey !== load.idempotencyKey)
+    );
+    const deduped = dedupeById<LoadItem>([load, ...filtered]);
+    try {
+      localStorage.setItem(STORAGE_KEYS.LOADS, JSON.stringify(deduped));
+    } catch {
+      // ignore storage quota errors
+    }
+    this.triggerChange();
+    return load;
+  }
+
+  /**
+   * Single-source-of-truth load creation:
+   * Sends the load EXCLUSIVELY to `POST /api/loads` with an idempotency key (UUID)
+   * and updates local store state ONLY after backend confirmation so duplicate DB rows
+   * or dual frontend/backend inserts can never occur.
+   */
+  public async createLoadViaApi(
+    newLoadData: Omit<LoadItem, 'id' | 'createdAt' | 'status' | 'matchedVehicleCount' | 'deliveryOtp'>,
+    options?: { idempotencyKey?: string; skipDriverPush?: boolean }
+  ): Promise<CloudSyncResult & { load?: LoadItem; deduplicated?: boolean }> {
+    const idempotencyKey = (options?.idempotencyKey || generateIdempotencyKey()).trim().toLowerCase();
+    const deliveryOtp = Math.floor(1000 + Math.random() * 9000).toString();
+    const vehicles = this.getVehicles();
+    const matched = vehicles.filter(
+      (v) => v.category === newLoadData.requiredVehicleCategory && v.isOnline && v.isAvailable
+    ).length;
+    const currentUser = this.getCurrentUser();
+    const isTestLoad = Boolean(currentUser?.isTestAccount);
+
+    const draftLoad: LoadItem = {
+      ...newLoadData,
+      id: idempotencyKey,
+      idempotencyKey,
+      createdAt: new Date().toISOString(),
+      status: 'posted',
+      matchedVehicleCount: Math.max(matched, 0),
+      deliveryOtp,
+      deliveryPodPin: newLoadData.deliveryPodPin || deliveryOtp,
+      receiverName: newLoadData.receiverName || newLoadData.delivery?.contactName || '',
+      receiverPhone: newLoadData.receiverPhone || newLoadData.delivery?.contactPhone || '',
+      referralCode: newLoadData.referralCode?.trim().toUpperCase() || null,
+      isTestLoad
+    };
+
+    const result = await this.syncLoadToCloud(draftLoad);
+    if (!result.ok || !result.load) {
+      return result;
+    }
+
+    const savedLoad = result.load;
+    if (!result.deduplicated) {
+      this.addNotification({
+        recipientRole: 'driver',
+        recipientId: 'all_drivers',
+        title: 'New Profitable Load Alert',
+        message: `${savedLoad.pickup.city} to ${savedLoad.delivery.city}: ${savedLoad.goodsDescription.slice(0, 40)}... (₹${savedLoad.targetBudgetInr?.toLocaleString('en-IN') || 'Open Bid'})`,
+        type: 'bid_received',
+        linkId: savedLoad.id
+      });
+
+      if (!options?.skipDriverPush) {
+        const vehicleMeta = this.getVehicleCategories().find(
+          (c) => c.id === savedLoad.requiredVehicleCategory
+        );
+        triggerNewLoadPushNotification(
+          {
+            loadId: savedLoad.id,
+            pickupCity: savedLoad.pickup.city,
+            dropCity: savedLoad.delivery.city,
+            vehicleType: vehicleMeta?.name || savedLoad.requiredVehicleCategory,
+            freightAmount: savedLoad.targetBudgetInr || 0
+          },
+          (includeJson) => this.buildAuthHeaders(includeJson)
+        );
+      }
+    }
+
+    return {
+      ...result,
+      load: savedLoad
+    };
+  }
+
   public createLoad(
     newLoadData: Omit<LoadItem, 'id' | 'createdAt' | 'status' | 'matchedVehicleCount' | 'deliveryOtp'>,
-    options?: { skipImmediateSync?: boolean }
+    options?: { skipImmediateSync?: boolean; idempotencyKey?: string }
   ): LoadItem {
-    const loads = this.getLoads();
-    const id = `load_${Date.now()}`;
-    // Generate secure 4-digit OTP for consignee delivery handover
+    const idempotencyKey = (options?.idempotencyKey || generateIdempotencyKey()).trim().toLowerCase();
     const deliveryOtp = Math.floor(1000 + Math.random() * 9000).toString();
 
     // Match count based on vehicle category & capacity
@@ -1537,7 +1653,8 @@ class LogisticsStore {
 
     const newLoad: LoadItem = {
       ...newLoadData,
-      id,
+      id: idempotencyKey,
+      idempotencyKey,
       createdAt: new Date().toISOString(),
       status: 'posted',
       matchedVehicleCount: Math.max(matched, 0),
@@ -1549,15 +1666,11 @@ class LogisticsStore {
       isTestLoad
     };
 
-    loads.unshift(newLoad);
-    localStorage.setItem(STORAGE_KEYS.LOADS, JSON.stringify(loads));
+    this.upsertLocalLoad(newLoad);
 
-    // Save to Firestore & Supabase
-    setDoc(doc(db, 'loads', newLoad.id), newLoad).catch((err) => {
-      console.warn('Firestore load sync notice:', err?.message);
-    });
+    // Single source of truth: route persistence exclusively through POST /api/loads (no direct Firestore insert)
     if (!options?.skipImmediateSync) {
-      this.syncToSupabase('zuggi_loads', newLoad);
+      void this.syncLoadToCloud(newLoad);
     }
 
     // Notify drivers in network
@@ -1567,7 +1680,7 @@ class LogisticsStore {
       title: 'New Profitable Load Alert',
       message: `${newLoad.pickup.city} to ${newLoad.delivery.city}: ${newLoad.goodsDescription.slice(0, 40)}... (₹${newLoad.targetBudgetInr?.toLocaleString('en-IN') || 'Open Bid'})`,
       type: 'bid_received',
-      linkId: id
+      linkId: newLoad.id
     });
 
     // Trigger real FCM Web Push multicast to all registered drivers
@@ -1587,7 +1700,6 @@ class LogisticsStore {
       );
     }
 
-    this.triggerChange();
     return newLoad;
   }
 

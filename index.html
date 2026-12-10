@@ -143,154 +143,61 @@
       }
     </script>
 
-    <!-- Instant Pre-Hydration Critical Styles (zero blank screen on 3G/4G networks) -->
+    <!-- Lightweight Branded Initial Splash Styles (zero homepage flash on route reload) -->
     <style>
-      .z-pre {
-        font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        color: #171318;
-        background: #f8f6f8;
-        min-height: 100vh;
-        margin: 0;
+      .z-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        width: 100%;
+        min-height: 100dvh;
+        background: #0b1120;
+        color: #ffffff;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        -webkit-font-smoothing: antialiased;
       }
-      .z-pre-nav {
-        background: rgba(255, 255, 255, 0.96);
-        border-bottom: 1px solid #e7e2e8;
-        padding: 14px 20px;
-      }
-      .z-pre-wrap {
-        max-width: 1180px;
-        margin: 0 auto;
-        padding: 0 16px;
-      }
-      .z-pre-nav-in {
+      .z-splash-mark {
         display: flex;
         align-items: center;
-        justify-content: space-between;
-        gap: 16px;
+        gap: 12px;
       }
-      .z-pre-brand {
-        font-size: 22px;
-        font-weight: 800;
-        letter-spacing: -0.03em;
-        color: #171318;
-        text-decoration: none;
-      }
-      .z-pre-brand span {
-        color: #e83e83;
-      }
-      .z-pre-links {
+      .z-splash-emblem {
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
         display: flex;
-        flex-wrap: wrap;
-        gap: 18px;
-        font-size: 13px;
-        font-weight: 600;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 10px 28px -6px rgba(249, 115, 22, 0.45);
       }
-      .z-pre-links a {
-        color: #4b454e;
-        text-decoration: none;
-      }
-      .z-pre-hero {
-        background: linear-gradient(135deg, #171318 0%, #261b26 60%, #171318 100%);
-        color: #ffffff;
-        padding: 56px 0 48px;
-      }
-      .z-pre-kicker {
-        display: inline-block;
-        font-size: 12px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: #f4a7c5;
-        margin-bottom: 14px;
-      }
-      .z-pre-h1 {
-        font-size: clamp(30px, 5vw, 52px);
-        line-height: 1.08;
-        font-weight: 800;
-        letter-spacing: -0.03em;
-        margin: 0 0 16px;
-        max-width: 780px;
-      }
-      .z-pre-lead {
-        font-size: 16px;
-        line-height: 1.6;
-        color: #d6cfd8;
-        max-width: 680px;
-        margin: 0 0 28px;
-      }
-      .z-pre-stats {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-        gap: 14px;
-        margin-top: 28px;
-      }
-      .z-pre-stat {
-        background: rgba(255, 255, 255, 0.06);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        border-radius: 16px;
-        padding: 16px;
-      }
-      .z-pre-stat strong {
-        display: block;
-        font-size: 24px;
-        font-weight: 800;
-        color: #ffffff;
-      }
-      .z-pre-stat span {
-        font-size: 12px;
-        color: #cbc2ce;
-      }
-      .z-pre-sec {
-        padding: 40px 0;
-        border-bottom: 1px solid #eae4ec;
-      }
-      .z-pre-h2 {
+      .z-splash-wordmark {
         font-size: 26px;
         font-weight: 800;
-        letter-spacing: -0.02em;
-        margin: 0 0 12px;
-        color: #171318;
+        letter-spacing: -0.03em;
+        color: #ffffff;
+        line-height: 1;
       }
-      .z-pre-p {
-        font-size: 15px;
-        line-height: 1.65;
-        color: #4f4853;
-        margin: 0 0 14px;
-        max-width: 820px;
+      .z-splash-wordmark span {
+        color: #f97316;
       }
-      .z-pre-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-        gap: 16px;
-        margin-top: 18px;
+      .z-splash-spinner {
+        width: 24px;
+        height: 24px;
+        border-radius: 9999px;
+        border: 2.5px solid rgba(255, 255, 255, 0.14);
+        border-top-color: #f97316;
+        animation: z-spin 0.75s linear infinite;
       }
-      .z-pre-card {
-        background: #ffffff;
-        border: 1px solid #e7e1e9;
-        border-radius: 16px;
-        padding: 18px;
-      }
-      .z-pre-card h3 {
-        font-size: 16px;
-        font-weight: 700;
-        margin: 0 0 6px;
-        color: #171318;
-      }
-      .z-pre-card p {
-        font-size: 13px;
-        line-height: 1.5;
-        color: #625b66;
-        margin: 0;
-      }
-      .z-pre-foot {
-        background: #171318;
-        color: #c5bcc9;
-        padding: 32px 0;
-        font-size: 13px;
-      }
-      .z-pre-foot a {
-        color: #f4a7c5;
-        text-decoration: none;
+      @keyframes z-spin {
+        to {
+          transform: rotate(360deg);
+        }
       }
     </style>
 
@@ -372,13 +279,28 @@
     <!-- ZUGGI_ROUTE_JSONLD -->
   </head>
   <body class="bg-[#F8FAFC] text-[#0B1120] antialiased selection:bg-[#F97316] selection:text-white w-full min-h-[100dvh] overflow-x-hidden">
-    <!-- Pre-rendered semantic initial HTML for instant First Contentful Paint, SEO crawlers, and social link previews. Replaced automatically when React mounts. -->
+    <!-- Branded Initial Splash Loader (replaced automatically when React mounts; zero static homepage flash) -->
     <div id="root">
+      <div class="z-splash" role="status" aria-label="Loading Zuggi">
+        <div class="z-splash-mark">
+          <div class="z-splash-emblem" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M5 6.5H19L8.5 17.5H19" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>
+          <div class="z-splash-wordmark">Zuggi<span>.in</span></div>
+        </div>
+        <div class="z-splash-spinner" aria-hidden="true"></div>
+      </div>
+    </div>
+
+    <!-- SEO & No-JS Semantic Fallback (hidden from human users during normal page reload) -->
+    <noscript>
       <!-- ZUGGI_SSR_SHELL_START -->
-      <div class="z-pre">
-        <header class="z-pre-nav">
-          <div class="z-pre-wrap z-pre-nav-in">
-            <a href="https://zuggi.in/" class="z-pre-brand">Zuggi<span>.in</span></a>
+      <div>
+        <header>
+          <div>
+            <a href="https://zuggi.in/">Zuggi.in</a>
             <nav class="z-pre-links" aria-label="Primary Navigation">
               <a href="/corridors">Corridors</a>
               <a href="/locations/dibrugarh">City Hubs</a>
@@ -629,7 +551,7 @@
         </footer>
       </div>
       <!-- ZUGGI_SSR_SHELL_END -->
-    </div>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

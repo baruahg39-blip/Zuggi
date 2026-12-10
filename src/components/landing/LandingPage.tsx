@@ -28,6 +28,7 @@ import { VehicleCategoryType } from '../../types';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { navigateSpa } from '../../utils/seo';
 import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
+import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 import { generateIdempotencyKey } from '../../utils/idempotency';
 import { showToast } from '../shared/Toast';
@@ -1347,6 +1348,26 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     </a>
                   </div>
                 </div>
+                <div className="flex items-start gap-3 p-4 rounded-xl bg-slate-900 text-slate-200 border border-slate-800">
+                  <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                      Registered Commercial Entity
+                    </div>
+                    <div className="text-xs sm:text-sm font-bold text-white">
+                      Trade Name: {ZUGGI_BUSINESS_INFO.tradeName}
+                    </div>
+                    <div className="text-xs font-mono text-slate-300">
+                      GSTIN: {ZUGGI_BUSINESS_INFO.gstin}
+                    </div>
+                    <div className="text-xs font-mono text-slate-300">
+                      MSME / Udyam: {ZUGGI_BUSINESS_INFO.udyamNumber}
+                    </div>
+                    <div className="text-xs text-slate-400">
+                      Registered HQ: {ZUGGI_BUSINESS_INFO.headquarters}
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1705,9 +1726,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
           </div>
 
+          {/* Registered Commercial Entity Trust Strip */}
+          <div className="pt-6 border-t border-slate-800/90">
+            <div className="rounded-xl bg-slate-900/90 border border-slate-800 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-400 shrink-0">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>Registered Commercial Entity</span>
+              </div>
+              <p className="text-xs sm:text-[13px] font-mono text-slate-200 tracking-tight">
+                {ZUGGI_BUSINESS_INFO.registeredEntityLine}
+              </p>
+            </div>
+          </div>
+
           {/* Bottom Copyright & Legal Bar */}
-          <div className="pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-            <p>© {new Date().getFullYear()} Zuggi Freight. All rights reserved.</p>
+          <div className="pt-5 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+            <p>© {new Date().getFullYear()} {ZUGGI_BUSINESS_INFO.tradeName}. All rights reserved.</p>
             <div className="flex flex-wrap items-center justify-center gap-4 text-slate-400">
               <a
                 href="/privacy-policy"

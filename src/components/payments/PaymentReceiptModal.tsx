@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Booking, PracticalPaymentMethod } from '../../types';
 import { logisticsStore } from '../../services/store';
+import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 
 interface PaymentReceiptModalProps {
   booking: Booking;
@@ -96,10 +97,12 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
             <div>
               <div className="text-base font-black tracking-tight text-white flex items-center gap-1.5">
                 <Truck className="w-4 h-4 text-amber-400" />
-                <span>{(business.businessName || 'ZUGGI FREIGHT').toUpperCase()}</span>
+                <span>{ZUGGI_BUSINESS_INFO.tradeName.toUpperCase()}</span>
               </div>
-              <p className="text-[11px] text-slate-400">Commercial Goods Transportation Marketplace</p>
-              <p className="text-[10px] text-slate-500">GST SAC Code: 996511 (Goods Transport Agency)</p>
+              <p className="text-[11px] text-slate-400">{ZUGGI_BUSINESS_INFO.headquarters}</p>
+              <p className="text-[10px] text-slate-400 font-mono">
+                GSTIN: {ZUGGI_BUSINESS_INFO.gstin} · Udyam: {ZUGGI_BUSINESS_INFO.udyamNumber} · SAC: 996511
+              </p>
             </div>
             <div className="text-right space-y-0.5">
               <span
@@ -266,7 +269,7 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
           {/* Footer */}
           <div className="pt-3 border-t border-slate-800 text-[10px] text-slate-500 text-center space-y-1">
             <p>Reverse Charge Mechanism (RCM) applicable under GST for Road Transport of Goods.</p>
-            <p>Computer-generated payment record issued by {business.businessName || 'Zuggi Freight Logistics'}.</p>
+            <p>Computer-generated payment record issued by {ZUGGI_BUSINESS_INFO.registeredEntityLine}.</p>
           </div>
         </div>
       </div>

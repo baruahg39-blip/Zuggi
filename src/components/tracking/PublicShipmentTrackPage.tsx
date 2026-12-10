@@ -18,14 +18,22 @@ import {
   Radio,
   Package,
   Loader2,
-  X
+  X,
+  Lock,
+  Copy,
+  Check,
+  Smartphone,
+  Calendar
 } from 'lucide-react';
+import type { User } from '../../types';
+import { VEHICLE_CATEGORIES } from '../../data/mockData';
 import { zuggiOpsClient } from '../../services/zuggiOpsClient';
 import { LiveTelemetryFallbackMap } from '../maps/LiveTelemetryFallbackMap';
 import { navigateSpa } from '../../utils/seo';
 import { getCustomerWhatsAppLoadUrl, ZUGGI_ADMIN_WHATSAPP } from '../../constants/whatsapp';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 import { formatIstDateTime } from '../../utils/dateTime';
+import { showToast } from '../shared/Toast';
 
 interface TrackedShipment {
   id: string;
@@ -47,6 +55,27 @@ interface TrackedShipment {
   agreedAmountInr: number;
 }
 
+interface MobileFoundLoad {
+  id: string;
+  trackingCode: string;
+  pickupCity: string;
+  dropCity: string;
+  createdAt: string;
+  requiredVehicleCategory: string;
+  goodsDescription: string;
+  weightKg: number;
+  status: string;
+  milestoneLabel: string;
+  hasAssignedTruck: boolean;
+  hasPod: boolean;
+  locked: boolean;
+}
+
+interface PublicShipmentTrackPageProps {
+  currentUser?: User | null;
+  onOpenOtpLogin?: () => void;
+}
+
 const MILESTONE_STEPS = [
   { key: 'confirmed', label: 'Load Confirmed', sub: 'Booking logged & dispatched' },
   { key: 'assigned', label: 'Verified Truck Assigned', sub: 'KYC driver & vehicle allotted' },
@@ -62,6 +91,24 @@ function resolveMilestoneIndex(status: string): number {
   if (s === 'at_pickup' || s === 'loading' || s === 'reached_pickup') return 2;
   if (s === 'assigned' || s === 'en_route_pickup') return 1;
   return 0;
+}
+
+function resolveMilestoneBadgeStyle(milestoneLabel: string): string {
+  const m = milestoneLabel.toLowerCase();
+  if (m.includes('deliver')) return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+  if (m.includes('transit')) return 'bg-blue-50 text-blue-800 border-blue-200';
+  if (m.includes('pickup')) return 'bg-amber-50 text-amber-800 border-amber-200';
+  if (m.includes('assigned')) return 'bg-indigo-50 text-indigo-800 border-indigo-200';
+  if (m.includes('cancel')) return 'bg-rose-50 text-rose-800 border-rose-200';
+  return 'bg-orange-50 text-[#F97316] border-orange-200';
+}
+
+function resolveVehicleLabel(category: string): string {
+  const found = VEHICLE_CATEGORIES.find((v) => v.id === category);
+  if (found) return found.name;
+  return String(category || 'Commercial Truck')
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 function formatRelativeSeconds(isoDate?: string | null, nowMs = Date.now()): string {
@@ -89,7 +136,35 @@ function isSafeDisplayImage(url: string | null): boolean {
   }
 }
 
-export const PublicShipmentTrackPage: React.FC = () => {
+async function copyTextSafely(text: string): Promise<boolean> {
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below
+  }
+  try {
+    const el = document.createElement('textarea');
+    el.value = text;
+    el.setAttribute('readonly', '');
+    el.style.position = 'fixed';
+    el.style.opacity = '0';
+    document.body.appendChild(el);
+    el.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(el);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = ({
+  currentUser = null,
+  onOpenOtpLogin
+}) => {
   const initialParams = useMemo(() => {
     if (typeof window === 'undefined') return { id: '', mobile: '' };
     const sp = new URLSearchParams(window.location.search);
@@ -99,14 +174,42 @@ export const PublicShipmentTrackPage: React.FC = () => {
     };
   }, []);
 
+  const signedInPhone10 = useMemo(() => {
+    return String(currentUser?.phone || '').replace(/\D/g, '').slice(-10);
+  }, [currentUser?.phone]);
+
+  // Mode: 'id' (Tracking ID + Mobile) or 'mobile' (Instant Find by Mobile Number without OTP)
+  const [lookupMode, setLookupMode] = useState<'id' | 'mobile'>(() => {
+    if (!initialParams.id && initialParams.mobile.length === 10) return 'mobile';
+    return 'id';
+  });
+
+  // Mode 1: Direct ID + Mobile Lookup
   const [trackingIdInput, setTrackingIdInput] = useState(initialParams.id);
-  const [mobileInput, setMobileInput] = useState(initialParams.mobile);
+  const [mobileInput, setMobileInput] = useState(initialParams.mobile || signedInPhone10);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shipment, setShipment] = useState<TrackedShipment | null>(null);
   const [nowTickMs, setNowTickMs] = useState(() => Date.now());
   const [podZoomOpen, setPodZoomOpen] = useState(false);
+
+  // Mode 2: Instant Mobile Number Load Recovery (No OTP needed to list Tracking IDs)
+  const [mobileOnlyInput, setMobileOnlyInput] = useState(initialParams.mobile || signedInPhone10);
+  const [mobileSearching, setMobileSearching] = useState(false);
+  const [mobileLookupDone, setMobileLookupDone] = useState(false);
+  const [mobileSearchedNumber, setMobileSearchedNumber] = useState('');
+  const [mobileFoundLoads, setMobileFoundLoads] = useState<MobileFoundLoad[]>([]);
+  const [serverUnlockedForMobile, setServerUnlockedForMobile] = useState(false);
+  const [copiedTrackingId, setCopiedTrackingId] = useState<string | null>(null);
+
+  const isSignedInForSearchedMobile = useMemo(() => {
+    if (!mobileSearchedNumber) return false;
+    if (currentUser?.role === 'admin') return true;
+    return signedInPhone10.length === 10 && signedInPhone10 === mobileSearchedNumber;
+  }, [currentUser?.role, signedInPhone10, mobileSearchedNumber]);
+
+  const isMobileResultsUnlocked = serverUnlockedForMobile || isSignedInForSearchedMobile;
 
   const performLookup = useCallback(async (idVal: string, mobVal: string, silent = false) => {
     const cleanId = idVal.trim().toUpperCase();
@@ -151,12 +254,61 @@ export const PublicShipmentTrackPage: React.FC = () => {
     }
   }, []);
 
-  // Auto-open when URL params /track?id=ZUG-LD-XXXX&mobile=... are supplied
+  const performMobileLookup = useCallback(async (mobVal: string, silent = false) => {
+    const cleanMobile = mobVal.replace(/\D/g, '').slice(-10);
+    if (cleanMobile.length !== 10) {
+      if (!silent) {
+        setError('Please enter a valid 10-digit Indian mobile number.');
+      }
+      return;
+    }
+
+    if (!silent) {
+      setMobileSearching(true);
+      setError(null);
+    }
+
+    try {
+      const res = await zuggiOpsClient.findLoadsByMobile(cleanMobile);
+      if (!res.success) {
+        if (!silent) {
+          setMobileFoundLoads([]);
+          setMobileLookupDone(true);
+          setMobileSearchedNumber(cleanMobile);
+          setServerUnlockedForMobile(false);
+          setError(res.message || 'Could not search loads for that mobile number.');
+        }
+        return;
+      }
+      setMobileFoundLoads(Array.isArray(res.loads) ? res.loads : []);
+      setMobileSearchedNumber(cleanMobile);
+      setServerUnlockedForMobile(Boolean(res.unlocked));
+      setMobileLookupDone(true);
+      setError(null);
+    } catch {
+      if (!silent) {
+        setError('Unable to reach live tracking servers right now. Please try again.');
+      }
+    } finally {
+      setMobileSearching(false);
+    }
+  }, []);
+
+  // Auto-open when URL params /track?id=ZUG-LD-XXXX&mobile=... OR /track?mobile=... are supplied
   useEffect(() => {
     if (initialParams.id && initialParams.mobile.length === 10) {
       void performLookup(initialParams.id, initialParams.mobile, false);
+    } else if (!initialParams.id && initialParams.mobile.length === 10) {
+      void performMobileLookup(initialParams.mobile, false);
     }
-  }, [initialParams.id, initialParams.mobile, performLookup]);
+  }, [initialParams.id, initialParams.mobile, performLookup, performMobileLookup]);
+
+  // Auto-unlock mobile lookup immediately if the shipper signs in via OTP with that mobile number
+  useEffect(() => {
+    if (mobileLookupDone && mobileSearchedNumber && isSignedInForSearchedMobile && !serverUnlockedForMobile) {
+      void performMobileLookup(mobileSearchedNumber, true);
+    }
+  }, [mobileLookupDone, mobileSearchedNumber, isSignedInForSearchedMobile, serverUnlockedForMobile, performMobileLookup]);
 
   // Live relative clock tick (every 5s)
   useEffect(() => {
@@ -172,14 +324,38 @@ export const PublicShipmentTrackPage: React.FC = () => {
       return;
     }
     const poll = window.setInterval(() => {
-      void performLookup(shipment.trackingCode, mobileInput || initialParams.mobile, true);
+      void performLookup(shipment.trackingCode, mobileInput || initialParams.mobile || mobileSearchedNumber, true);
     }, 20_000);
     return () => window.clearInterval(poll);
-  }, [shipment, mobileInput, initialParams.mobile, performLookup]);
+  }, [shipment, mobileInput, initialParams.mobile, mobileSearchedNumber, performLookup]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmitIdLookup = (e: React.FormEvent) => {
     e.preventDefault();
     void performLookup(trackingIdInput, mobileInput, false);
+  };
+
+  const handleSubmitMobileLookup = (e: React.FormEvent) => {
+    e.preventDefault();
+    setShipment(null);
+    void performMobileLookup(mobileOnlyInput, false);
+  };
+
+  const handleCopyTrackingCode = async (code: string) => {
+    const ok = await copyTextSafely(code);
+    if (ok) {
+      setCopiedTrackingId(code);
+      showToast(`Tracking ID ${code} copied!`, 'success');
+      window.setTimeout(() => setCopiedTrackingId((prev) => (prev === code ? null : prev)), 2200);
+    } else {
+      showToast('Could not copy automatically. Please copy manually.', 'error');
+    }
+  };
+
+  const handleOpenUnlockedLoad = (item: MobileFoundLoad) => {
+    setTrackingIdInput(item.trackingCode);
+    setMobileInput(mobileSearchedNumber);
+    setLookupMode('id');
+    void performLookup(item.trackingCode, mobileSearchedNumber, false);
   };
 
   const activeStepIdx = shipment ? resolveMilestoneIndex(shipment.status) : 0;
@@ -221,7 +397,7 @@ export const PublicShipmentTrackPage: React.FC = () => {
                 Track Your Shipment Live
               </h1>
               <p className="text-xs sm:text-sm text-slate-300 mt-1">
-                Enter your Zuggi Tracking ID and registered mobile number for live vehicle GPS, delivery OTP, and digital e-POD.
+                Track with your <span className="font-mono font-bold text-white">ZUG-LD-XXXX</span> ID, or find all your booked loads instantly using just your mobile number.
               </p>
             </div>
 
@@ -236,77 +412,173 @@ export const PublicShipmentTrackPage: React.FC = () => {
             </a>
           </div>
 
-          {/* Tracking Lookup Form */}
-          <form
-            onSubmit={handleSubmit}
-            className="bg-white text-[#0B1120] rounded-2xl p-4 sm:p-5 shadow-xl border border-slate-200 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
-          >
-            <div className="md:col-span-5">
-              <label
-                htmlFor="track-id-input"
-                className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1"
-              >
-                Tracking ID
-              </label>
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="track-id-input"
-                  type="text"
-                  value={trackingIdInput}
-                  onChange={(e) => setTrackingIdInput(e.target.value.toUpperCase())}
-                  placeholder="e.g. ZUG-LD-4829"
-                  required
-                  className="w-full h-12 pl-9 pr-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-[#0B1120] outline-none text-base font-bold font-mono text-[#0B1120] uppercase"
-                />
-              </div>
-            </div>
+          {/* Lookup Mode Switcher */}
+          <div className="inline-flex p-1 rounded-xl bg-white/10 border border-white/15 gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                setLookupMode('id');
+                setError(null);
+              }}
+              className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                lookupMode === 'id'
+                  ? 'bg-[#F97316] text-white shadow-sm'
+                  : 'text-slate-300 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>Track by ID + Mobile</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLookupMode('mobile');
+                setError(null);
+              }}
+              className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                lookupMode === 'mobile'
+                  ? 'bg-[#F97316] text-white shadow-sm'
+                  : 'text-slate-300 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span>Find by Mobile Number</span>
+            </button>
+          </div>
 
-            <div className="md:col-span-4">
-              <label
-                htmlFor="track-mobile-input"
-                className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1"
-              >
-                Registered Mobile Number
-              </label>
-              <div className="flex items-center rounded-xl border border-slate-300 bg-slate-50 focus-within:bg-white focus-within:border-[#0B1120] overflow-hidden">
-                <span className="px-3 h-12 flex items-center bg-slate-100 border-r border-slate-200 text-sm font-extrabold text-slate-700">
-                  +91
+          {/* Mode 1: Direct Tracking ID + Mobile Lookup Form */}
+          {lookupMode === 'id' ? (
+            <form
+              onSubmit={handleSubmitIdLookup}
+              className="bg-white text-[#0B1120] rounded-2xl p-4 sm:p-5 shadow-xl border border-slate-200 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+            >
+              <div className="md:col-span-5">
+                <label
+                  htmlFor="track-id-input"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1"
+                >
+                  Tracking ID
+                </label>
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="track-id-input"
+                    type="text"
+                    value={trackingIdInput}
+                    onChange={(e) => setTrackingIdInput(e.target.value.toUpperCase())}
+                    placeholder="e.g. ZUG-LD-4829"
+                    required
+                    className="w-full h-12 pl-9 pr-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-[#0B1120] outline-none text-base font-bold font-mono text-[#0B1120] uppercase"
+                  />
+                </div>
+              </div>
+
+              <div className="md:col-span-4">
+                <label
+                  htmlFor="track-mobile-input"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1"
+                >
+                  Registered Mobile Number
+                </label>
+                <div className="flex items-center rounded-xl border border-slate-300 bg-slate-50 focus-within:bg-white focus-within:border-[#0B1120] overflow-hidden">
+                  <span className="px-3 h-12 flex items-center bg-slate-100 border-r border-slate-200 text-sm font-extrabold text-slate-700">
+                    +91
+                  </span>
+                  <input
+                    id="track-mobile-input"
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={mobileInput}
+                    onChange={(e) => setMobileInput(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    placeholder="10-digit mobile"
+                    required
+                    className="w-full h-12 px-3 bg-transparent outline-none text-base font-semibold text-[#0B1120]"
+                  />
+                </div>
+              </div>
+
+              <div className="md:col-span-3">
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full h-12 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-base font-extrabold shadow-md shadow-orange-500/25 flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Searching...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Navigation className="w-4 h-4" />
+                      <span>Track Load</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          ) : (
+            /* Mode 2: Instant Mobile-Only Load Recovery (No OTP Required) */
+            <form
+              onSubmit={handleSubmitMobileLookup}
+              className="bg-white text-[#0B1120] rounded-2xl p-4 sm:p-5 shadow-xl border border-slate-200 space-y-3"
+            >
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                <div className="md:col-span-8">
+                  <label
+                    htmlFor="track-mobile-only-input"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1"
+                  >
+                    Enter Your 10-Digit Mobile Number (Instant Load Recovery — No OTP Required)
+                  </label>
+                  <div className="flex items-center rounded-xl border border-slate-300 bg-slate-50 focus-within:bg-white focus-within:border-[#0B1120] overflow-hidden">
+                    <span className="px-3.5 h-12 flex items-center bg-slate-100 border-r border-slate-200 text-sm font-extrabold text-slate-700">
+                      +91
+                    </span>
+                    <input
+                      id="track-mobile-only-input"
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      value={mobileOnlyInput}
+                      onChange={(e) => setMobileOnlyInput(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                      placeholder="Enter 10-digit registered mobile number"
+                      required
+                      className="w-full h-12 px-3 bg-transparent outline-none text-base font-semibold text-[#0B1120]"
+                    />
+                  </div>
+                </div>
+
+                <div className="md:col-span-4">
+                  <button
+                    type="submit"
+                    disabled={mobileSearching || mobileOnlyInput.length !== 10}
+                    className="w-full h-12 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-base font-extrabold shadow-md shadow-orange-500/25 flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
+                  >
+                    {mobileSearching ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Finding Loads...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Search className="w-4 h-4" />
+                        <span>Find My Loads</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="text-xs text-slate-500 flex flex-wrap items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>
+                  Instantly recover your <span className="font-mono font-bold text-slate-700">ZUG-LD-XXXX</span> Tracking IDs &amp; milestone status. Sensitive details (Delivery OTP, Driver Phone &amp; e-POD) stay privacy-protected until OTP verification.
                 </span>
-                <input
-                  id="track-mobile-input"
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={10}
-                  value={mobileInput}
-                  onChange={(e) => setMobileInput(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                  placeholder="10-digit mobile"
-                  required
-                  className="w-full h-12 px-3 bg-transparent outline-none text-base font-semibold text-[#0B1120]"
-                />
               </div>
-            </div>
-
-            <div className="md:col-span-3">
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full h-12 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-base font-extrabold shadow-md shadow-orange-500/25 flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Searching...</span>
-                  </>
-                ) : (
-                  <>
-                    <Navigation className="w-4 h-4" />
-                    <span>Track Load</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </form>
+            </form>
+          )}
 
           {error && (
             <div className="p-3.5 rounded-xl bg-red-950/70 border border-red-700/80 text-red-200 text-sm font-semibold flex items-center gap-2">
@@ -319,20 +591,231 @@ export const PublicShipmentTrackPage: React.FC = () => {
 
       {/* Results Body */}
       <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
-        {!shipment && !loading && (
+        {/* Mobile Lookup Results List */}
+        {lookupMode === 'mobile' && mobileLookupDone && !shipment && (
+          <div className="space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base sm:text-lg font-extrabold text-[#0B1120]">
+                    Loads Linked to +91 {mobileSearchedNumber}
+                  </h2>
+                  <span className="px-2.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700 tabular-nums">
+                    {mobileFoundLoads.length} {mobileFoundLoads.length === 1 ? 'Load' : 'Loads'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {isMobileResultsUnlocked
+                    ? 'OTP Verified — Live GPS Map, Driver Contact, Delivery OTP & e-POD are unlocked for your account.'
+                    : 'Copy any Tracking ID below, or verify via OTP to unlock Live GPS Map, Driver Phone, Delivery OTP & e-POD.'}
+                </p>
+              </div>
+
+              {isMobileResultsUnlocked ? (
+                <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold shrink-0">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  <span>OTP Verified — Unlocked</span>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onOpenOtpLogin) {
+                      onOpenOtpLogin();
+                    } else {
+                      navigateSpa('/dashboard');
+                    }
+                  }}
+                  className="min-h-[44px] px-4 rounded-xl bg-[#0B1120] hover:bg-slate-800 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm transition cursor-pointer shrink-0"
+                >
+                  <Lock className="w-4 h-4 text-[#F97316]" />
+                  <span>Verify OTP to Unlock Live Map, Driver Contact &amp; e-POD</span>
+                </button>
+              )}
+            </div>
+
+            {mobileFoundLoads.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3 shadow-xs">
+                <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
+                  <Package className="w-6 h-6" />
+                </div>
+                <h3 className="text-base font-extrabold text-[#0B1120]">
+                  No Bookings Found for +91 {mobileSearchedNumber}
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
+                  Double-check the 10-digit mobile number used while posting your load, or message our 24×7 Guwahati Dispatch Desk on WhatsApp for immediate help.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {mobileFoundLoads.map((item) => {
+                  const vehicleLabel = resolveVehicleLabel(item.requiredVehicleCategory);
+                  const weightTon = item.weightKg
+                    ? `${(item.weightKg / 1000).toFixed(1).replace(/\.0$/, '')} MT`
+                    : '';
+                  const isCopied = copiedTrackingId === item.trackingCode;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4"
+                    >
+                      {/* Top Row: Tracking ID + Copy + Milestone Status */}
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-base sm:text-lg font-black text-[#0B1120]">
+                              {item.trackingCode}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyTrackingCode(item.trackingCode)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] font-bold text-[#0B1120] transition cursor-pointer"
+                            >
+                              {isCopied ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                  <span className="text-emerald-700">Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5 text-slate-500" />
+                                  <span>Copy Tracking ID</span>
+                                </>
+                              )}
+                            </button>
+                            <span
+                              className={`text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-lg border ${resolveMilestoneBadgeStyle(
+                                item.milestoneLabel
+                              )}`}
+                            >
+                              {item.milestoneLabel}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 text-base font-extrabold text-[#0B1120]">
+                            <span className="text-emerald-700">{item.pickupCity}</span>
+                            <span className="text-slate-400">→</span>
+                            <span className="text-[#F97316]">{item.dropCity}</span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                            <span className="inline-flex items-center gap-1 font-semibold">
+                              <Truck className="w-3.5 h-3.5 text-slate-400" />
+                              {vehicleLabel}
+                              {weightTon ? ` · ${weightTon}` : ''}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                              Booked {formatIstDateTime(item.createdAt)}
+                            </span>
+                          </div>
+                        </div>
+
+                        {isMobileResultsUnlocked && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenUnlockedLoad(item)}
+                            className="min-h-[42px] px-4 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer shrink-0"
+                          >
+                            <Navigation className="w-4 h-4" />
+                            <span>Open Live Map &amp; e-POD</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Privacy Safeguard Bar when Unauthenticated */}
+                      {!isMobileResultsUnlocked && (
+                        <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 flex-1">
+                            <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white border border-slate-200">
+                              <KeyRound className="w-4 h-4 text-slate-400 shrink-0" />
+                              <div className="min-w-0">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                  Delivery OTP
+                                </div>
+                                <div className="font-mono text-xs font-bold text-slate-400 flex items-center gap-1">
+                                  <Lock className="w-3 h-3" />
+                                  <span>• • • • (Protected)</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white border border-slate-200">
+                              <Phone className="w-4 h-4 text-slate-400 shrink-0" />
+                              <div className="min-w-0">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                  Driver Phone
+                                </div>
+                                <div className="font-mono text-xs font-bold text-slate-400 flex items-center gap-1">
+                                  <Lock className="w-3 h-3" />
+                                  <span>+91 ••••• •••••</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white border border-slate-200">
+                              <FileCheck className="w-4 h-4 text-slate-400 shrink-0" />
+                              <div className="min-w-0">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                  e-POD Download
+                                </div>
+                                <div className="text-xs font-bold text-slate-400 flex items-center gap-1">
+                                  <Lock className="w-3 h-3" />
+                                  <span>{item.hasPod ? 'Ready (OTP Required)' : 'Protected'}</span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (onOpenOtpLogin) {
+                                onOpenOtpLogin();
+                              } else {
+                                navigateSpa('/dashboard');
+                              }
+                            }}
+                            className="min-h-[42px] px-4 rounded-xl bg-[#0B1120] hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0"
+                          >
+                            <Lock className="w-3.5 h-3.5 text-[#F97316]" />
+                            <span>Verify OTP to Unlock Live Map, Driver Contact &amp; e-POD</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Default Empty State */}
+        {!shipment && !loading && !(lookupMode === 'mobile' && mobileLookupDone) && (
           <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3 shadow-xs">
             <div className="w-14 h-14 rounded-2xl bg-slate-100 text-[#0B1120] flex items-center justify-center mx-auto">
               <Truck className="w-7 h-7 text-[#F97316]" />
             </div>
             <h2 className="text-lg font-extrabold text-[#0B1120]">
-              Real-Time Highway Tracking &amp; Digital e-POD
+              Real-Time Highway Tracking &amp; Instant Load Recovery
             </h2>
-            <p className="text-sm text-slate-600 max-w-md mx-auto">
-              Enter the Tracking ID (<span className="font-mono font-bold text-[#0B1120]">ZUG-LD-XXXX</span>) and mobile number from your booking confirmation to view live GPS location, driver details, and signed delivery proof.
+            <p className="text-sm text-slate-600 max-w-lg mx-auto">
+              Enter your Tracking ID (<span className="font-mono font-bold text-[#0B1120]">ZUG-LD-XXXX</span>) and mobile number for full live GPS tracking, or switch to{' '}
+              <button
+                type="button"
+                onClick={() => setLookupMode('mobile')}
+                className="font-bold text-[#F97316] hover:underline cursor-pointer"
+              >
+                Find by Mobile Number
+              </button>{' '}
+              to instantly list all loads booked with your phone number.
             </p>
           </div>
         )}
 
+        {/* Full Live Shipment View (ID + Mobile or OTP-Unlocked Load) */}
         {shipment && (
           <>
             {/* Shipment Top Summary Card */}
@@ -342,6 +825,23 @@ export const PublicShipmentTrackPage: React.FC = () => {
                   <span className="text-lg sm:text-xl font-black font-mono text-[#0B1120]">
                     {shipment.trackingCode}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyTrackingCode(shipment.trackingCode)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-700 cursor-pointer"
+                  >
+                    {copiedTrackingId === shipment.trackingCode ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-600" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>Copy ID</span>
+                      </>
+                    )}
+                  </button>
                   <span className="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-orange-50 text-[#F97316] border border-orange-200">
                     {shipment.status.replace(/_/g, ' ')}
                   </span>
@@ -363,7 +863,11 @@ export const PublicShipmentTrackPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() =>
-                  void performLookup(shipment.trackingCode, mobileInput || initialParams.mobile, true)
+                  void performLookup(
+                    shipment.trackingCode,
+                    mobileInput || initialParams.mobile || mobileSearchedNumber,
+                    true
+                  )
                 }
                 disabled={refreshing}
                 className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0B1120] text-sm font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer shrink-0"

@@ -2,6 +2,7 @@ import React from 'react';
 import { X, Printer, Download, ShieldCheck, Truck, FileText } from 'lucide-react';
 import { Invoice } from '../../types';
 import { logisticsStore } from '../../services/store';
+import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 
 interface InvoiceModalProps {
   bookingId: string;
@@ -56,13 +57,15 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                   ZUG
                 </div>
                 <div>
-                  <h1 className="text-lg font-black tracking-tight text-slate-900">Zuggi Freight</h1>
+                  <h1 className="text-lg font-black tracking-tight text-slate-900">{ZUGGI_BUSINESS_INFO.tradeName}</h1>
                   <p className="text-[10px] text-slate-500">Commercial Goods Transportation Platform (India)</p>
                 </div>
               </div>
               <div className="text-[11px] text-slate-600 mt-2 space-y-0.5">
-                <p>Regional HQ: Transport Nagar, NH-27, Beltola, Guwahati - 781028, Assam</p>
-                <p>GSTIN: 18AAAFK4902L1ZQ • PAN: AAAFK4902L</p>
+                <p>Registered HQ: {ZUGGI_BUSINESS_INFO.officeAddress}</p>
+                <p className="font-mono font-semibold text-slate-800">
+                  GSTIN: {ZUGGI_BUSINESS_INFO.gstin} • Udyam: {ZUGGI_BUSINESS_INFO.udyamNumber}
+                </p>
               </div>
             </div>
 

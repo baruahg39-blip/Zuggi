@@ -604,3 +604,113 @@ export function buildTransporterWhatsAppShareUrl(load: LoadItem): string {
   const text = buildTransporterWhatsAppShareText(load);
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
+
+/**
+ * Resolves a human-readable ZUG-LD-XXXX Tracking ID for any load record.
+ */
+export function resolveLoadTrackingCode(load: Pick<LoadItem, 'id' | 'trackingCode'>): string {
+  const existing = String(load.trackingCode || '').trim().toUpperCase();
+  if (/^ZUG-LD-[A-Z0-9]{4,8}$/.test(existing)) {
+    return existing;
+  }
+  const clean = String(load.id || '')
+    .replace(/[^A-Z0-9]/gi, '')
+    .toUpperCase();
+  const suffix = (clean.slice(-4) || '1001').padStart(4, '0');
+  return `ZUG-LD-${suffix}`;
+}
+
+/**
+ * Builds the direct shipper tracking URL (https://zuggi.in/track?id=ZUG-LD-XXXX&mobile=<10-digit>).
+ */
+export function buildShipperTrackingUrl(
+  load: Pick<LoadItem, 'id' | 'trackingCode' | 'customerPhone' | 'pickup' | 'receiverPhone'>,
+  baseOrigin = 'https://zuggi.in'
+): string {
+  const trackingCode = resolveLoadTrackingCode(load);
+  const phone10 =
+    normalizeIndianPhone10(load.customerPhone || '') ||
+    normalizeIndianPhone10(load.pickup?.contactPhone || '') ||
+    normalizeIndianPhone10(load.receiverPhone || '');
+  const cleanOrigin = baseOrigin.replace(/\/+$/, '');
+  return `${cleanOrigin}/track?id=${encodeURIComponent(trackingCode)}${
+    phone10 ? `&mobile=${encodeURIComponent(phone10)}` : ''
+  }`;
+}
+
+/**
+ * Formats a clean customer-facing WhatsApp message with Tracking ID and live GPS tracking link.
+ */
+export function buildShipperTrackingWhatsAppText(
+  load: Pick<
+    LoadItem,
+    | 'id'
+    | 'trackingCode'
+    | 'customerName'
+    | 'customerPhone'
+    | 'pickup'
+    | 'delivery'
+    | 'goodsDescription'
+    | 'weightKg'
+    | 'requiredVehicleCategory'
+    | 'receiverPhone'
+  >,
+  baseOrigin = 'https://zuggi.in'
+): string {
+  const trackingCode = resolveLoadTrackingCode(load);
+  const trackingUrl = buildShipperTrackingUrl(load, baseOrigin);
+  const vehicleObj = VEHICLE_CATEGORIES.find((v) => v.id === load.requiredVehicleCategory);
+  const truckLabel = vehicleObj?.name || String(load.requiredVehicleCategory || 'Commercial Truck').replace(/_/g, ' ');
+  const pickupCity = load.pickup?.city || 'Pickup';
+  const dropCity = load.delivery?.city || 'Drop';
+  const weightTons = load.weightKg ? (load.weightKg / 1000).toFixed(1).replace(/\.0$/, '') : '';
+
+  return [
+    `*Zuggi Freight — Booking Confirmed!*`,
+    ``,
+    `Hello ${load.customerName || 'Sir/Madam'}, your commercial load has been booked on *Zuggi.in*.`,
+    ``,
+    `*Tracking ID:* ${trackingCode}`,
+    `*Route:* ${pickupCity} → ${dropCity}`,
+    `*Truck Type:* ${truckLabel}${weightTons ? ` (${weightTons} MT)` : ''}`,
+    load.goodsDescription ? `*Cargo:* ${load.goodsDescription}` : '',
+    ``,
+    `*Track Live GPS, Driver Details & e-POD here:*`,
+    trackingUrl,
+    ``,
+    `Need help? Reply on this chat or call Zuggi Dispatch.`
+  ]
+    .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+    .join('\n');
+}
+
+/**
+ * Builds a 1-click WhatsApp deep link (`https://wa.me/91<shipperMobile>?text=...`)
+ * pre-filled with the shipper's Tracking ID and direct zuggi.in tracking URL.
+ */
+export function buildShipperTrackingWhatsAppUrl(
+  load: Pick<
+    LoadItem,
+    | 'id'
+    | 'trackingCode'
+    | 'customerName'
+    | 'customerPhone'
+    | 'pickup'
+    | 'delivery'
+    | 'goodsDescription'
+    | 'weightKg'
+    | 'requiredVehicleCategory'
+    | 'receiverPhone'
+  >,
+  baseOrigin = 'https://zuggi.in'
+): string {
+  const phone10 =
+    normalizeIndianPhone10(load.customerPhone || '') ||
+    normalizeIndianPhone10(load.pickup?.contactPhone || '') ||
+    normalizeIndianPhone10(load.receiverPhone || '');
+  const text = buildShipperTrackingWhatsAppText(load, baseOrigin);
+  return phone10
+    ? `https://wa.me/91${phone10}?text=${encodeURIComponent(text)}`
+    : `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+

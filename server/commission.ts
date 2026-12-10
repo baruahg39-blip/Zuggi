@@ -241,9 +241,9 @@ const DEFAULT_COMMISSION_SETTINGS: CommissionSettingsRecord = {
   gst_rate_pct: 18.0,
   sac_code: '998599',
   allow_partial_payments: false,
-  business_legal_name: 'Zuggi Freight Marketplace',
-  business_address: 'Regional HQ: Transport Nagar, NH-27, Beltola, Guwahati - 781028, Assam',
-  business_gstin: null, // Never invent GSTIN — admin configures verified GSTIN
+  business_legal_name: 'Zuggi',
+  business_address: 'Beltola Wholesale Logistics Hub, GS Road, Guwahati, Assam 781028, India',
+  business_gstin: '18DJPPP8976P1ZM',
   business_pan: null,
   settlement_bank_name: null,
   settlement_bank_account: null,
@@ -975,9 +975,11 @@ async function maybeGenerateInvoiceForAgreement(
     cancellation_reason: null,
     cancelled_at: null,
     business_snapshot: {
-      business_legal_name: settings.business_legal_name,
-      business_address: settings.business_address,
-      business_gstin: settings.business_gstin,
+      business_legal_name: settings.business_legal_name || 'Zuggi',
+      business_address:
+        settings.business_address || 'Beltola Wholesale Logistics Hub, GS Road, Guwahati, Assam 781028, India',
+      business_gstin: settings.business_gstin || '18DJPPP8976P1ZM',
+      business_udyam: 'UDYAM-AS-03-0106806',
       business_pan: settings.business_pan,
       settlement_bank_name: settings.settlement_bank_name,
       settlement_bank_account: settings.settlement_bank_account,
@@ -985,7 +987,7 @@ async function maybeGenerateInvoiceForAgreement(
       settlement_upi_id: settings.settlement_upi_id,
       tax_note: breakdown.gstApplicable
         ? `GST @ ${breakdown.gstRatePct}% (SAC ${settings.sac_code})`
-        : 'Non-GST Commercial Commission Invoice (Configure verified GSTIN & enable GST in Admin settings after tax review)'
+        : `Commercial Commission Statement • GSTIN: ${settings.business_gstin || '18DJPPP8976P1ZM'} • Udyam: UDYAM-AS-03-0106806`
     },
     created_at: nowIso,
     updated_at: nowIso

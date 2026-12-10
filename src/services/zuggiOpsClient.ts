@@ -514,6 +514,37 @@ export const zuggiOpsClient = {
     return res.json();
   },
 
+  async findLoadsByMobile(mobile: string): Promise<{
+    success: boolean;
+    mobile?: string;
+    unlocked?: boolean;
+    message?: string;
+    loads?: Array<{
+      id: string;
+      trackingCode: string;
+      pickupCity: string;
+      dropCity: string;
+      createdAt: string;
+      requiredVehicleCategory: string;
+      goodsDescription: string;
+      weightKg: number;
+      status: string;
+      milestoneLabel: string;
+      hasAssignedTruck: boolean;
+      hasPod: boolean;
+      locked: boolean;
+    }>;
+  }> {
+    const cleanMobile = mobile.replace(/\D/g, '').slice(-10);
+    const params = new URLSearchParams({ mobile: cleanMobile });
+    const res = await fetch(`/api/track/by-mobile?${params.toString()}`, {
+      credentials: 'include',
+      cache: 'no-store',
+      headers: logisticsStore.buildAuthHeaders(false)
+    });
+    return res.json();
+  },
+
   async getShipperShipments(): Promise<{
     success: boolean;
     loads?: any[];

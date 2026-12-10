@@ -13,6 +13,7 @@ import {
   FREIGHT_CALCULATOR_CITIES
 } from '../../data/seoCatalog';
 import { applyClientSeo, CANONICAL_SITE_ORIGIN, navigateSpa } from '../../utils/seo';
+import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 
 interface FreeBiltyMakerPageProps {
   onOpenAuth: (role: 'customer' | 'driver' | 'admin') => void;
@@ -20,6 +21,8 @@ interface FreeBiltyMakerPageProps {
 
 interface BiltyFormState {
   transporterName: string;
+  transporterGstin: string;
+  transporterUdyam: string;
   transporterPhone: string;
   transporterAddress: string;
   lrNumber: string;
@@ -54,9 +57,11 @@ function generateLrNumber(): string {
 }
 
 const DEFAULT_BILTY: BiltyFormState = {
-  transporterName: 'Brahmaputra Commercial Roadlines',
-  transporterPhone: '+91 98640 12345',
-  transporterAddress: 'Beltola Transport Nagar, GS Road, Guwahati, Assam 781028',
+  transporterName: ZUGGI_BUSINESS_INFO.tradeName,
+  transporterGstin: ZUGGI_BUSINESS_INFO.gstin,
+  transporterUdyam: ZUGGI_BUSINESS_INFO.udyamNumber,
+  transporterPhone: ZUGGI_BUSINESS_INFO.phone,
+  transporterAddress: ZUGGI_BUSINESS_INFO.officeAddress,
   lrNumber: 'LR-2026-4821',
   dispatchDate: getTodayIso(),
   vehicleNumber: 'AS-01-LC-4892',
@@ -78,9 +83,11 @@ const DEFAULT_BILTY: BiltyFormState = {
 };
 
 const EMPTY_BILTY: BiltyFormState = {
-  transporterName: '',
-  transporterPhone: '',
-  transporterAddress: '',
+  transporterName: ZUGGI_BUSINESS_INFO.tradeName,
+  transporterGstin: ZUGGI_BUSINESS_INFO.gstin,
+  transporterUdyam: ZUGGI_BUSINESS_INFO.udyamNumber,
+  transporterPhone: ZUGGI_BUSINESS_INFO.phone,
+  transporterAddress: ZUGGI_BUSINESS_INFO.officeAddress,
   lrNumber: generateLrNumber(),
   dispatchDate: getTodayIso(),
   vehicleNumber: '',
@@ -658,6 +665,13 @@ export const FreeBiltyMakerPage: React.FC<FreeBiltyMakerPageProps> = ({ onOpenAu
                 </h2>
                 {form.transporterAddress && (
                   <p className="text-xs text-[#4b454e]">{form.transporterAddress}</p>
+                )}
+                {(form.transporterGstin || form.transporterUdyam) && (
+                  <p className="text-xs font-mono font-semibold text-[#171318]">
+                    {form.transporterGstin ? `GSTIN: ${form.transporterGstin}` : ''}
+                    {form.transporterGstin && form.transporterUdyam ? ' · ' : ''}
+                    {form.transporterUdyam ? `Udyam: ${form.transporterUdyam}` : ''}
+                  </p>
                 )}
                 {form.transporterPhone && (
                   <p className="text-xs font-mono text-[#171318]">Contact: {form.transporterPhone}</p>

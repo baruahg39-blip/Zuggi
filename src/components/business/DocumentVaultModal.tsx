@@ -22,6 +22,7 @@ import {
   formatInrExact,
   type TripEscrowLedger
 } from '../../services/escrowClient';
+import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 
 export type VaultDocumentTab = 'lr' | 'gst_invoice' | 'pod';
 
@@ -227,14 +228,14 @@ export const DocumentVaultModal: React.FC<DocumentVaultModalProps> = ({
               <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-200">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-lg font-black tracking-tight text-[#171318]">Zuggi Freight</span>
+                    <span className="text-lg font-black tracking-tight text-[#171318]">{ZUGGI_BUSINESS_INFO.tradeName}</span>
                     <span className="text-[11px] font-semibold text-[#E83E83]">· Digital Consignment Note</span>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Transport Nagar, NH-27, Beltola, Guwahati - 781028, Assam
+                    {ZUGGI_BUSINESS_INFO.officeAddress}
                   </p>
-                  <p className="text-[11px] text-slate-500 font-mono">
-                    GTA GSTIN: 18AAAFK4902L1ZQ · Support: +91 96789 44132
+                  <p className="text-[11px] text-slate-600 font-mono">
+                    GSTIN: {ZUGGI_BUSINESS_INFO.gstin} · Udyam: {ZUGGI_BUSINESS_INFO.udyamNumber} · Support: {ZUGGI_BUSINESS_INFO.phone}
                   </p>
                 </div>
 
@@ -363,13 +364,13 @@ export const DocumentVaultModal: React.FC<DocumentVaultModalProps> = ({
               <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-200">
                 <div>
                   <h3 className="text-lg font-black tracking-tight text-[#171318]">
-                    Zuggi Freight Logistics Pvt. Ltd.
+                    {ZUGGI_BUSINESS_INFO.tradeName}
                   </h3>
                   <p className="text-[11px] text-slate-600 mt-1">
-                    Transport Nagar, NH-27, Beltola, Guwahati - 781028, Assam (State Code: 18)
+                    {ZUGGI_BUSINESS_INFO.officeAddress} (State Code: {ZUGGI_BUSINESS_INFO.stateCode})
                   </p>
-                  <p className="text-[11px] text-slate-600 font-mono">
-                    GSTIN: 18AAAFK4902L1ZQ · PAN: AAAFK4902L · SAC: 996511
+                  <p className="text-[11px] text-slate-700 font-mono font-semibold">
+                    GSTIN: {ZUGGI_BUSINESS_INFO.gstin} · Udyam: {ZUGGI_BUSINESS_INFO.udyamNumber} · SAC: 996511
                   </p>
                 </div>
                 <div className="text-left sm:text-right">

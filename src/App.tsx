@@ -613,7 +613,10 @@ export default function App() {
               </button>
             </div>
           ) : isPublicTrackRoute(currentPath) ? (
-            <PublicShipmentTrackPage />
+            <PublicShipmentTrackPage
+              currentUser={currentUser}
+              onOpenOtpLogin={() => handleOpenAuthModal('customer')}
+            />
           ) : isPublicCatalogRoute(currentPath) ? (
             <PublicRouteView
               pathname={currentPath}
@@ -739,7 +742,10 @@ export default function App() {
             }}
           />
         ) : isPublicTrackRoute(currentPath) ? (
-          <PublicShipmentTrackPage />
+          <PublicShipmentTrackPage
+            currentUser={currentUser}
+            onOpenOtpLogin={() => handleOpenAuthModal('customer')}
+          />
         ) : currentUser.isBlocked && currentUser.role !== 'admin' ? (
           <div className="min-h-[55vh] flex flex-col items-center justify-center text-center p-8 space-y-4 bg-white rounded-3xl border border-rose-200 shadow-lg max-w-xl mx-auto my-8">
             <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">

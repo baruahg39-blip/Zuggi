@@ -41,7 +41,11 @@ import {
   isSuperAdminUser,
   resolveEffectivePermissions
 } from '../../utils/adminRbac';
-import { buildTransporterWhatsAppShareUrl } from '../../utils/whatsappLoadHelper';
+import {
+  buildShipperTrackingWhatsAppUrl,
+  buildTransporterWhatsAppShareUrl,
+  resolveLoadTrackingCode
+} from '../../utils/whatsappLoadHelper';
 import { formatIstDateTime } from '../../utils/dateTime';
 import { dedupeById } from '../../utils/idempotency';
 import { extractPartnerKycFields, resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
@@ -671,8 +675,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         (booking?.vehicleId ? vehicleById.get(booking.vehicleId)?.registrationNumber : '') ||
         l.assignedVehicleReg ||
         '';
+      const trackingCodeLower = resolveLoadTrackingCode(l).toLowerCase();
       return (
         l.id.toLowerCase().includes(q) ||
+        trackingCodeLower.includes(q) ||
         (l.customerName || '').toLowerCase().includes(q) ||
         String(l.customerPhone || '').toLowerCase().includes(q) ||
         (l.pickup?.city || '').toLowerCase().includes(q) ||
@@ -1278,11 +1284,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 overdue ? 'bg-rose-50/40' : ''
                               }`}
                             >
-                              {/* Load ID */}
+                              {/* Tracking ID & Load ID */}
                               <td className="py-2.5 px-3 align-top">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="font-mono font-semibold text-slate-900 whitespace-nowrap">
-                                    {load.id}
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-mono font-bold text-[#0B1120] bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded whitespace-nowrap">
+                                    {resolveLoadTrackingCode(load)}
                                   </span>
                                   {load.postedByAdmin && (
                                     <span className="text-[10px] font-semibold px-1 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
@@ -1290,8 +1296,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-[11px] text-slate-500 truncate max-w-[220px] mt-0.5">
+                                <div className="text-[11px] font-medium text-slate-700 truncate max-w-[220px] mt-0.5">
                                   {load.pickup?.city || 'Pickup'} → {load.delivery?.city || 'Drop'}
+                                </div>
+                                <div className="text-[10px] font-mono text-slate-400 truncate max-w-[180px]">
+                                  {load.id}
                                 </div>
                               </td>
 
@@ -1360,14 +1369,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 </div>
                               </td>
 
-                              {/* Edit */}
+                              {/* Actions: Shipper Track Link + Transporter Share + Edit */}
                               <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
                                 <div className="inline-flex items-center gap-1.5">
+                                  <a
+                                    href={buildShipperTrackingWhatsAppUrl(load)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={`Send ${resolveLoadTrackingCode(load)} live tracking link to shipper on WhatsApp`}
+                                    className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md border border-emerald-300 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors"
+                                  >
+                                    <WhatsAppIcon className="w-3 h-3 shrink-0" />
+                                    <span>WhatsApp Track Link</span>
+                                  </a>
                                   <a
                                     href={buildTransporterWhatsAppShareUrl(load)}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    title="Share load to Transporter WhatsApp group"
+                                    title="Broadcast load to Transporter WhatsApp group"
                                     className="inline-flex items-center justify-center p-1.5 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors"
                                   >
                                     <WhatsAppIcon className="w-3.5 h-3.5" />
@@ -1375,7 +1394,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => setEditingLoadId(load.id)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:border-[#E83E83] hover:text-[#E83E83] text-slate-700 text-xs font-semibold transition-colors"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:border-[#E83E83] hover:text-[#E83E83] text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
                                   >
                                     <Edit3 className="w-3 h-3" />
                                     {canEdit('dashboard') ? 'Edit' : 'View'}

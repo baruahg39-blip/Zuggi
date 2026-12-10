@@ -14,6 +14,7 @@ import {
   INDIAN_STATE_GST_CODES
 } from '../../data/seoCatalog';
 import { applyClientSeo, CANONICAL_SITE_ORIGIN, navigateSpa } from '../../utils/seo';
+import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 
 interface GstFreightInvoicePageProps {
   onOpenAuth: (role: 'customer' | 'driver' | 'admin') => void;
@@ -31,6 +32,7 @@ interface GstInvoiceFormState {
   billTo: BillToParty;
   transporterName: string;
   transporterGstin: string;
+  transporterUdyam: string;
   transporterPan: string;
   transporterPhone: string;
   transporterAddress: string;
@@ -128,11 +130,12 @@ const DEFAULT_INVOICE: GstInvoiceFormState = {
   fcmRate: 12,
   supplyScope: 'INTRA',
   billTo: 'consignor',
-  transporterName: 'Brahmaputra Freight Carriers (GTA)',
-  transporterGstin: '18AABCB7412N1Z4',
-  transporterPan: 'AABCB7412N',
-  transporterPhone: '+91 98640 12345',
-  transporterAddress: 'Beltola Transport Nagar, GS Road, Guwahati, Assam 781028',
+  transporterName: ZUGGI_BUSINESS_INFO.tradeName,
+  transporterGstin: ZUGGI_BUSINESS_INFO.gstin,
+  transporterUdyam: ZUGGI_BUSINESS_INFO.udyamNumber,
+  transporterPan: '',
+  transporterPhone: ZUGGI_BUSINESS_INFO.phone,
+  transporterAddress: ZUGGI_BUSINESS_INFO.officeAddress,
   invoiceNumber: 'GTA/2026/4812',
   invoiceDate: getTodayIso(),
   placeOfSupply: '18 - Assam',
@@ -160,11 +163,12 @@ const EMPTY_INVOICE: GstInvoiceFormState = {
   fcmRate: 12,
   supplyScope: 'INTRA',
   billTo: 'consignor',
-  transporterName: '',
-  transporterGstin: '',
+  transporterName: ZUGGI_BUSINESS_INFO.tradeName,
+  transporterGstin: ZUGGI_BUSINESS_INFO.gstin,
+  transporterUdyam: ZUGGI_BUSINESS_INFO.udyamNumber,
   transporterPan: '',
-  transporterPhone: '',
-  transporterAddress: '',
+  transporterPhone: ZUGGI_BUSINESS_INFO.phone,
+  transporterAddress: ZUGGI_BUSINESS_INFO.officeAddress,
   invoiceNumber: generateInvoiceNumber(),
   invoiceDate: getTodayIso(),
   placeOfSupply: '18 - Assam',
@@ -968,7 +972,10 @@ export const GstFreightInvoicePage: React.FC<GstFreightInvoicePageProps> = ({ on
                   <p className="text-xs text-[#4b454e]">{form.transporterAddress}</p>
                 )}
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs font-mono text-[#171318]">
-                  <span>GSTIN: {form.transporterGstin || 'Unregistered GTA'}</span>
+                  <span>GSTIN: {form.transporterGstin || ZUGGI_BUSINESS_INFO.gstin}</span>
+                  {(form.transporterUdyam || ZUGGI_BUSINESS_INFO.udyamNumber) && (
+                    <span>· Udyam: {form.transporterUdyam || ZUGGI_BUSINESS_INFO.udyamNumber}</span>
+                  )}
                   {form.transporterPan && <span>· PAN: {form.transporterPan}</span>}
                   {form.transporterPhone && <span>· {form.transporterPhone}</span>}
                 </div>

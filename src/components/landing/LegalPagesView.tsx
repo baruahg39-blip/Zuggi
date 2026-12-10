@@ -13,6 +13,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { applyClientSeo, navigateSpa } from '../../utils/seo';
+import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 import { authService } from '../../services/authService';
 import { logisticsStore } from '../../services/store';
 
@@ -296,12 +297,17 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
               <section className="space-y-2">
                 <h2 className="text-lg font-extrabold text-[#171318]">1. Who We Are</h2>
                 <p>
-                  <strong>Zuggi Freight</strong> (&ldquo;Zuggi&rdquo;, &ldquo;we&rdquo;, &ldquo;our&rdquo;, or
-                  &ldquo;us&rdquo;) operates a commercial goods transportation marketplace connecting verified shippers
-                  and businesses with commercial truck owners, drivers, and fleet operators across Assam, Northeast
-                  India, and pan-India routes. This Privacy Policy explains how we collect, use, store, and safeguard
-                  your personal and business data in accordance with the Information Technology Act, 2000, the IT
-                  (Intermediary Guidelines) Rules, 2021, and the Digital Personal Data Protection (DPDP) Act, 2023.
+                  <strong>{ZUGGI_BUSINESS_INFO.tradeName}</strong> (&ldquo;Zuggi&rdquo;, &ldquo;we&rdquo;, &ldquo;our&rdquo;, or
+                  &ldquo;us&rdquo;) is a registered Indian commercial logistics platform headquartered in{' '}
+                  <strong>{ZUGGI_BUSINESS_INFO.headquarters}</strong> (GSTIN:{' '}
+                  <span className="font-mono font-semibold text-[#171318]">{ZUGGI_BUSINESS_INFO.gstin}</span>, MSME / Udyam
+                  Registration No.:{' '}
+                  <span className="font-mono font-semibold text-[#171318]">{ZUGGI_BUSINESS_INFO.udyamNumber}</span>). We
+                  operate a commercial goods transportation marketplace connecting verified shippers and businesses with
+                  commercial truck owners, drivers, and fleet operators across Assam, Northeast India, and pan-India routes.
+                  This Privacy Policy explains how we collect, use, store, and safeguard your personal and business data in
+                  accordance with the Information Technology Act, 2000, the IT (Intermediary Guidelines) Rules, 2021, and the
+                  Digital Personal Data Protection (DPDP) Act, 2023.
                 </p>
               </section>
 
@@ -427,11 +433,14 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
               <section className="space-y-2">
                 <h2 className="text-lg font-extrabold text-[#171318]">1. Platform Role &amp; Marketplace Model</h2>
                 <p>
-                  Zuggi operates a digital commercial freight exchange connecting commercial shippers/consignors with
-                  independent verified vehicle owners, fleet operators, and drivers (&ldquo;Transport Partners&rdquo;).
-                  Zuggi facilitates load discovery, transparent direct quotations with zero hidden brokerage, live GPS
-                  tracking, GST documentation, and escrow payment protection. Physical carriage of goods is performed
-                  by the assigned Transport Partner.
+                  <strong>{ZUGGI_BUSINESS_INFO.tradeName}</strong> (Registered Commercial Entity · GSTIN:{' '}
+                  <span className="font-mono font-semibold text-[#171318]">{ZUGGI_BUSINESS_INFO.gstin}</span> · MSME / Udyam:{' '}
+                  <span className="font-mono font-semibold text-[#171318]">{ZUGGI_BUSINESS_INFO.udyamNumber}</span> ·
+                  Headquarters: <strong>{ZUGGI_BUSINESS_INFO.headquarters}</strong>) operates a digital commercial freight
+                  exchange connecting commercial shippers/consignors with independent verified vehicle owners, fleet operators,
+                  and drivers (&ldquo;Transport Partners&rdquo;). Zuggi facilitates load discovery, transparent direct
+                  quotations with zero hidden brokerage, live GPS tracking, GST documentation, and escrow payment protection.
+                  Physical carriage of goods is performed by the assigned Transport Partner.
                 </p>
               </section>
 
@@ -817,10 +826,18 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
             <div className="flex items-center gap-2 bg-white p-3 rounded-xl border border-gray-200">
               <MapPin className="w-4 h-4 text-[#E83E83] shrink-0" />
               <div>
-                <span className="block text-[10px] font-bold uppercase text-[#77717A]">Registered Office</span>
-                <span className="font-bold">Beltola, GS Road, Guwahati, Assam 781028, India</span>
+                <span className="block text-[10px] font-bold uppercase text-[#77717A]">Registered Headquarters</span>
+                <span className="font-bold">{ZUGGI_BUSINESS_INFO.officeAddress}</span>
               </div>
             </div>
+          </div>
+          <div className="pt-3 border-t border-gray-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 text-xs">
+            <span className="font-bold text-[#171318] uppercase tracking-wider text-[11px]">
+              Registered Commercial Entity
+            </span>
+            <span className="font-mono font-semibold text-[#4b454e]">
+              {ZUGGI_BUSINESS_INFO.registeredEntityLine}
+            </span>
           </div>
         </footer>
       </article>

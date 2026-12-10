@@ -37,6 +37,8 @@ import { LiveTelemetryFallbackMap } from '../maps/LiveTelemetryFallbackMap';
 import { showToast } from '../shared/Toast';
 import {
   CUSTOMER_WHATSAPP_TEMPLATE,
+  buildShipperTrackingUrl,
+  buildShipperTrackingWhatsAppUrl,
   buildTransporterWhatsAppShareText,
   buildTransporterWhatsAppShareUrl,
   estimateCorridorDistanceKm,
@@ -45,7 +47,8 @@ import {
   inferGoodsCategory,
   normalizeIndianPhone10,
   parseWhatsAppLoadMessage,
-  resolveHubCoordinates
+  resolveHubCoordinates,
+  resolveLoadTrackingCode
 } from '../../utils/whatsappLoadHelper';
 
 interface AdminWhatsAppLoadModalProps {
@@ -118,6 +121,8 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
   const [parsedBadges, setParsedBadges] = useState<string[]>([]);
   const [copiedTemplate, setCopiedTemplate] = useState(false);
   const [copiedShareText, setCopiedShareText] = useState(false);
+  const [copiedTrackingId, setCopiedTrackingId] = useState(false);
+  const [copiedTrackUrl, setCopiedTrackUrl] = useState(false);
 
   // Editable Customer & Load Fields
   const [customerName, setCustomerName] = useState('');
@@ -517,6 +522,8 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
     setFormError('');
     setCreatedResult(null);
     setCopiedShareText(false);
+    setCopiedTrackingId(false);
+    setCopiedTrackUrl(false);
     isSubmittingRef.current = false;
     setSubmitting(false);
     idempotencyKeyRef.current = generateIdempotencyKey();
@@ -836,12 +843,15 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
         return;
       }
 
-      const newLoad = loadSync.load;
+      const newLoad: LoadItem = {
+        ...loadSync.load,
+        trackingCode: resolveLoadTrackingCode(loadSync.load)
+      };
 
       showToast(
         wasNewCustomer
-          ? `Customer created & Load #${newLoad.id.slice(0, 8)} synced with exact GPS pins!`
-          : `Load #${newLoad.id.slice(0, 8)} linked to ${effectiveCustomerName} with exact GPS pins!`,
+          ? `Customer created & Load ${newLoad.trackingCode} synced with exact GPS pins!`
+          : `Load ${newLoad.trackingCode} linked to ${effectiveCustomerName} with exact GPS pins!`,
         'success'
       );
 
@@ -862,8 +872,35 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
     }
   };
 
+  const createdTrackingCode = createdResult ? resolveLoadTrackingCode(createdResult.load) : '';
+  const shipperTrackUrl = createdResult ? buildShipperTrackingUrl(createdResult.load) : '';
+  const shipperWhatsAppTrackUrl = createdResult ? buildShipperTrackingWhatsAppUrl(createdResult.load) : '#';
   const shareText = createdResult ? buildTransporterWhatsAppShareText(createdResult.load) : '';
   const shareUrl = createdResult ? buildTransporterWhatsAppShareUrl(createdResult.load) : '#';
+
+  const handleCopyTrackingId = async () => {
+    if (!createdTrackingCode) return;
+    const ok = await copyTextSafely(createdTrackingCode);
+    if (ok) {
+      setCopiedTrackingId(true);
+      showToast(`Tracking ID ${createdTrackingCode} copied!`, 'success');
+      setTimeout(() => setCopiedTrackingId(false), 2500);
+    } else {
+      showToast('Failed to copy Tracking ID.', 'error');
+    }
+  };
+
+  const handleCopyTrackLink = async () => {
+    if (!shipperTrackUrl) return;
+    const ok = await copyTextSafely(shipperTrackUrl);
+    if (ok) {
+      setCopiedTrackUrl(true);
+      showToast('Direct shipper tracking link copied!', 'success');
+      setTimeout(() => setCopiedTrackUrl(false), 2500);
+    } else {
+      showToast('Failed to copy tracking link.', 'error');
+    }
+  };
 
   const handleCopyShareMessage = async () => {
     if (!shareText) return;
@@ -913,41 +950,106 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
         {/* Modal Body */}
         <div className="overflow-y-auto p-5 space-y-5 text-xs">
           {createdResult ? (
-            /* STEP 2: ONE-CLICK WHATSAPP SHARE CARD */
+            /* STEP 2: LOAD CREATED CONFIRMATION + 1-CLICK SHIPPER WHATSAPP TRACKING & TRANSPORTER SHARE */
             <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0 mt-0.5" />
-                  <div>
-                    <h3 className="text-sm font-black text-emerald-950">
-                      Load Created &amp; Synced with Exact GPS Coordinates
-                    </h3>
-                    <p className="text-xs text-emerald-800 mt-0.5">
-                      Load <span className="font-mono font-bold">{createdResult.load.id}</span> is now live on{' '}
-                      <strong>zuggi.in</strong>
-                      {notifyDrivers ? ' and driver push alerts have been triggered.' : '.'}
-                    </p>
+              <div className="p-4 sm:p-5 rounded-2xl bg-[#0B1120] text-white border border-slate-800 space-y-4 shadow-md">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 block">
+                        Load Created Confirmation · Linked to {createdResult.customer.phone}
+                      </span>
+                      <h3 className="text-base sm:text-lg font-black text-white mt-0.5">
+                        Tracking ID:{' '}
+                        <span className="font-mono text-[#F97316]">{createdTrackingCode}</span>
+                      </h3>
+                      <p className="text-xs text-slate-300 mt-0.5">
+                        Synced to <span className="font-mono">zuggi_loads</span>
+                        {notifyDrivers ? ' and live driver push alerts triggered.' : '.'}
+                      </p>
+                    </div>
                   </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 ${
+                      createdResult.wasNewCustomer
+                        ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/40'
+                        : 'bg-white/10 text-white border border-white/15'
+                    }`}
+                  >
+                    {createdResult.wasNewCustomer ? (
+                      <>
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>New Customer Created ({createdResult.customer.name})</span>
+                      </>
+                    ) : (
+                      <>
+                        <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Linked to {createdResult.customer.name}</span>
+                      </>
+                    )}
+                  </span>
                 </div>
-                <span
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 ${
-                    createdResult.wasNewCustomer
-                      ? 'bg-indigo-100 text-indigo-800 border border-indigo-200'
-                      : 'bg-white text-[#171318] border border-emerald-200'
-                  }`}
-                >
-                  {createdResult.wasNewCustomer ? (
-                    <>
-                      <UserPlus className="w-3.5 h-3.5" />
-                      <span>New Customer Created ({createdResult.customer.name})</span>
-                    </>
-                  ) : (
-                    <>
-                      <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Linked to {createdResult.customer.name}</span>
-                    </>
-                  )}
-                </span>
+
+                {/* Direct Tracking URL Strip */}
+                <div className="p-3 rounded-xl bg-white/5 border border-white/10 flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                      Shipper Direct Live Tracking Link
+                    </span>
+                    <span className="font-mono text-xs text-emerald-300 break-all">
+                      {shipperTrackUrl}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyTrackLink()}
+                    className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    {copiedTrackUrl ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Link Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <ClipboardCopy className="w-3.5 h-3.5" />
+                        <span>Copy Link</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {/* Primary Shipper Tracking Actions */}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <a
+                    href={shipperWhatsAppTrackUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[44px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs sm:text-sm inline-flex items-center gap-2 shadow-md shadow-emerald-950/40 transition"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Send Tracking Link on WhatsApp</span>
+                    <ExternalLink className="w-3.5 h-3.5 opacity-85" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyTrackingId()}
+                    className="min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 cursor-pointer transition"
+                  >
+                    {copiedTrackingId ? (
+                      <>
+                        <Check className="w-4 h-4 text-emerald-400" />
+                        <span>Copied {createdTrackingCode}</span>
+                      </>
+                    ) : (
+                      <>
+                        <ClipboardCopy className="w-4 h-4 text-slate-300" />
+                        <span>Copy Tracking ID</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
 
               {/* Structured Summary Card */}

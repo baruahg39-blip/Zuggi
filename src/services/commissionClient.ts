@@ -108,6 +108,7 @@ export interface CommissionInvoice {
     business_legal_name?: string;
     business_address?: string;
     business_gstin?: string | null;
+    business_udyam?: string | null;
     business_pan?: string | null;
     settlement_bank_name?: string | null;
     settlement_bank_account?: string | null;

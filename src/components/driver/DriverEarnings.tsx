@@ -29,6 +29,7 @@ import {
 import { FleetEscrowTimelineCard } from '../escrow/FleetEscrowTimelineCard';
 import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 import { formatIstDateTime } from '../../utils/dateTime';
+import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 
 interface DriverEarningsProps {
   currentUser: User;
@@ -962,14 +963,16 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
                 <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-slate-200">
                   <div>
                     <div className="text-xl font-extrabold tracking-tight text-[#0B1120]">
-                      ZUGGI <span className="text-[#F97316]">FREIGHT</span>
+                      {ZUGGI_BUSINESS_INFO.tradeName.toUpperCase()}
                     </div>
-                    <p className="text-xs text-slate-600 mt-1">
-                      Zuggi Commercial Goods Transportation
-                      <br />
-                      Beltola Wholesale Logistics Hub, GS Road, Guwahati, Assam 781028
-                      <br />
-                      Helpline: +91 96789 44132 · support@zuggi.in
+                    <p className="text-xs text-slate-600 mt-1 space-y-0.5">
+                      <span className="block">{ZUGGI_BUSINESS_INFO.officeAddress}</span>
+                      <span className="block font-mono font-semibold text-[#0B1120]">
+                        GSTIN: {ZUGGI_BUSINESS_INFO.gstin} · Udyam: {ZUGGI_BUSINESS_INFO.udyamNumber}
+                      </span>
+                      <span className="block">
+                        Helpline: {ZUGGI_BUSINESS_INFO.phone} · {ZUGGI_BUSINESS_INFO.email}
+                      </span>
                     </p>
                   </div>
                   <div className="sm:text-right space-y-1">
@@ -1051,7 +1054,7 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
                 </div>
 
                 <div className="text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                  <span>Computer-generated Partner Settlement Advice by Zuggi Freight Exchange.</span>
+                  <span>Computer-generated Partner Settlement Advice by {ZUGGI_BUSINESS_INFO.registeredEntityLine}.</span>
                   <span className="font-mono font-semibold text-[#0B1120]">Status: {invoiceModalBooking.status.replace(/_/g, ' ').toUpperCase()}</span>
                 </div>
               </div>

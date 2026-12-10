@@ -1,6 +1,7 @@
 import React from 'react';
 import { Printer, X, CheckCircle2, AlertTriangle, Clock } from 'lucide-react';
 import type { CommissionInvoice } from '../../services/commissionClient';
+import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 
 interface CommissionInvoicePdfModalProps {
   invoice: CommissionInvoice | null;
@@ -69,26 +70,18 @@ export const CommissionInvoicePdfModal: React.FC<CommissionInvoicePdfModalProps>
                 {invoice.gst_applicable ? 'Tax Invoice — Platform Commission' : 'Commercial Commission Invoice'}
               </p>
               <h1 className="text-2xl font-extrabold text-slate-900 mt-1">
-                {biz.business_legal_name || 'Zuggi Freight Marketplace'}
+                {biz.business_legal_name || ZUGGI_BUSINESS_INFO.tradeName}
               </h1>
-              {biz.business_address && (
-                <p className="text-xs text-slate-600 mt-1 max-w-md">{biz.business_address}</p>
-              )}
-              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-700">
-                {biz.business_gstin ? (
-                  <span>
-                    <strong>GSTIN:</strong> {biz.business_gstin}
-                  </span>
-                ) : (
-                  <span className="text-amber-700 font-medium">
-                    GSTIN: Not Configured (Non-GST Commercial Invoice)
-                  </span>
-                )}
-                {biz.business_pan && (
-                  <span>
-                    <strong>PAN:</strong> {biz.business_pan}
-                  </span>
-                )}
+              <p className="text-xs text-slate-600 mt-1 max-w-md">
+                {biz.business_address || ZUGGI_BUSINESS_INFO.officeAddress}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-700 font-mono">
+                <span>
+                  <strong>GSTIN:</strong> {biz.business_gstin || ZUGGI_BUSINESS_INFO.gstin}
+                </span>
+                <span>
+                  <strong>Udyam:</strong> {biz.business_udyam || ZUGGI_BUSINESS_INFO.udyamNumber}
+                </span>
                 <span>
                   <strong>SAC:</strong> {invoice.sac_code || '998599'}
                 </span>

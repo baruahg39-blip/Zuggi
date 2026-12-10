@@ -2952,6 +2952,148 @@ zuggiOpsRouter.get('/track', authActionRateLimiter, async (req, res) => {
   });
 });
 
+function resolveMilestoneLabelServer(status: string): string {
+  const s = String(status || '').trim().toLowerCase();
+  if (s === 'completed' || s === 'delivered') return 'Delivered';
+  if (s === 'in_transit' || s === 'at_destination') return 'In Transit';
+  if (s === 'at_pickup' || s === 'loading' || s === 'reached_pickup') return 'Reached Pickup';
+  if (s === 'assigned' || s === 'en_route_pickup' || s === 'booked') return 'Truck Assigned';
+  if (s === 'cancelled') return 'Cancelled';
+  return 'Load Confirmed';
+}
+
+// 16B. INSTANT MOBILE NUMBER LOAD LOOKUP (GET /api/track/by-mobile?mobile=XXXXXXXXXX)
+// Privacy Safeguard: Unauthenticated calls NEVER receive Delivery OTP, Driver Phone, Live GPS, or e-POD URL.
+// If the shipper is already signed in via OTP with the matching mobile (or is Admin), `unlocked` is true.
+zuggiOpsRouter.get('/track/by-mobile', authActionRateLimiter, async (req, res) => {
+  const mobile10 = normalizeTenDigitPhone(req.query.mobile || req.query.phone || '');
+  if (mobile10.length !== 10) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please enter a valid 10-digit Indian mobile number.'
+    });
+  }
+
+  // Check if caller already holds a verified OTP session for this exact mobile number (or is Admin)
+  const isAdmin = verifyAdminTokenFromReq(req);
+  const caller = !isAdmin ? verifyUserTokenFromReq(req) : null;
+  let isOtpVerifiedForMobile = isAdmin;
+
+  if (!isOtpVerifiedForMobile && caller) {
+    const callerUserId = String(caller.userId || '');
+    if (callerUserId && normalizeTenDigitPhone(callerUserId) === mobile10) {
+      isOtpVerifiedForMobile = true;
+    } else if (callerUserId && getSupabaseClient()) {
+      try {
+        const userRecord = await findSupabaseUserById(callerUserId);
+        if (userRecord?.phone && normalizeTenDigitPhone(userRecord.phone) === mobile10) {
+          isOtpVerifiedForMobile = true;
+        }
+      } catch {
+        // Non-fatal: fall back to locked mode
+      }
+    }
+  }
+
+  const allLoads: Record<string, any>[] = [];
+  const seenIds = new Set<string>();
+  let allBookings: Record<string, any>[] = [];
+
+  if (getSupabaseClient()) {
+    try {
+      const [dbLoads, dbBookings] = await Promise.all([
+        listSupabaseTableData('zuggi_loads', 1000),
+        listSupabaseTableData('zuggi_bookings', 1000)
+      ]);
+      for (const l of dbLoads) {
+        if (l?.id) {
+          seenIds.add(String(l.id));
+          allLoads.push(l);
+        }
+      }
+      allBookings = dbBookings;
+    } catch {
+      // Fallback to in-memory cache
+    }
+  }
+  for (const l of memoryPublicLoads.values()) {
+    if (l?.id && !seenIds.has(String(l.id))) {
+      seenIds.add(String(l.id));
+      allLoads.push(l);
+    }
+  }
+
+  const bookingByLoadId = new Map<string, Record<string, any>>();
+  for (const b of allBookings) {
+    if (b?.loadId) bookingByLoadId.set(String(b.loadId), b);
+  }
+
+  const matched = allLoads
+    .filter((l) => {
+      const phones = [
+        normalizeTenDigitPhone(l.customerPhone),
+        normalizeTenDigitPhone(l.pickup?.contactPhone),
+        normalizeTenDigitPhone(l.receiverPhone),
+        normalizeTenDigitPhone(l.delivery?.contactPhone)
+      ].filter((p) => p.length === 10);
+      return phones.includes(mobile10);
+    })
+    .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+    .slice(0, 30)
+    .map((l) => {
+      const booking =
+        (l.assignedBookingId
+          ? allBookings.find((b) => String(b.id) === String(l.assignedBookingId))
+          : null) || bookingByLoadId.get(String(l.id)) || null;
+
+      const effectiveStatus = String(booking?.status || l.status || 'posted');
+      const trackingCode = String(
+        l.trackingCode || `ZUG-LD-${String(l.id).replace(/[^A-Z0-9]/gi, '').slice(-4).toUpperCase()}`
+      ).toUpperCase();
+      const hasPod = Boolean(
+        booking?.podPhotoUrl ||
+          booking?.podDocumentUrl ||
+          l.podPhotoUrl ||
+          l.podDocumentUrl ||
+          booking?.podVerified ||
+          l.podVerified
+      );
+      const hasAssignedTruck = Boolean(
+        booking ||
+          l.assignedVehicleReg ||
+          l.assignedPartnerId ||
+          l.assignedDriverName ||
+          ['assigned', 'en_route_pickup', 'at_pickup', 'loading', 'in_transit', 'at_destination', 'delivered', 'completed'].includes(
+            effectiveStatus.toLowerCase()
+          )
+      );
+
+      // Strictly mask sensitive PII fields (Delivery OTP, Driver Phone, e-POD URL) when unauthenticated
+      return {
+        id: String(l.id),
+        trackingCode,
+        pickupCity: String(l.pickup?.city || 'Guwahati'),
+        dropCity: String(l.delivery?.city || 'Dibrugarh'),
+        createdAt: String(l.createdAt || new Date().toISOString()),
+        requiredVehicleCategory: String(l.requiredVehicleCategory || 'eicher_14ft'),
+        goodsDescription: String(l.goodsDescription || 'Commercial Freight'),
+        weightKg: Number(l.weightKg || 0),
+        status: effectiveStatus,
+        milestoneLabel: resolveMilestoneLabelServer(effectiveStatus),
+        hasAssignedTruck,
+        hasPod,
+        locked: !isOtpVerifiedForMobile
+      };
+    });
+
+  return res.json({
+    success: true,
+    mobile: mobile10,
+    unlocked: isOtpVerifiedForMobile,
+    loads: matched
+  });
+});
+
 // ============================================================================
 // 17. AUTHENTICATED SHIPPER AUTO-LINKED SHIPMENTS (GET /api/shipper/shipments)
 // ============================================================================

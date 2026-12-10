@@ -22,6 +22,7 @@ import { SEO_GUIDES } from '../../data/seoGuides';
 import highwayFleetImg from '../../assets/images/zuggi_highway_fleet_1795160250051.jpg';
 import operationsHubImg from '../../assets/images/zuggi_operations_hub_1795160248893.jpg';
 import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
+import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 
 interface SeoLandingPageViewProps {
@@ -776,9 +777,17 @@ export const SeoLandingPageView: React.FC<SeoLandingPageViewProps> = ({
             </div>
           </div>
 
-          <div className="pt-6 border-t border-gray-800 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-gray-500">
-            <p>© {new Date().getFullYear()} Zuggi Commercial Goods Transportation. All rights reserved.</p>
-            <p>support@zuggi.in · +91 96789 44132</p>
+          <div className="pt-6 border-t border-gray-800 space-y-3 text-xs">
+            <div className="rounded-xl bg-gray-900/90 border border-gray-800 px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                Registered Commercial Entity
+              </span>
+              <span className="font-mono text-gray-200">{ZUGGI_BUSINESS_INFO.registeredEntityLine}</span>
+            </div>
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-gray-500">
+              <p>© {new Date().getFullYear()} {ZUGGI_BUSINESS_INFO.tradeName}. All rights reserved.</p>
+              <p>support@zuggi.in · +91 96789 44132</p>
+            </div>
           </div>
         </div>
       </footer>

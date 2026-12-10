@@ -598,26 +598,47 @@ app.get('/api/auth/me', async (req, res) => {
     const ownerEmail = (process.env.SUPER_ADMIN_EMAIL || 'baruahg39@gmail.com').trim().toLowerCase();
     const freshAdminToken = issueAdminSessionToken(ownerEmail);
     setAdminSessionCookie(req, res, freshAdminToken);
-    const adminUser = (await findSupabaseUserById('owner_baruahg39')) || {
+    const storedOwner = await findSupabaseUserById('owner_baruahg39');
+    const rawStoredName = String(storedOwner?.name || '').trim();
+    const isStaleName =
+      !rawStoredName ||
+      /g\.?\s*baruah/i.test(rawStoredName) ||
+      /^platform owner(\s*\(super admin\))?$/i.test(rawStoredName);
+    const normalizedPhone = '+91 9678944132';
+    const storedPhone10 = String(storedOwner?.phone || '').replace(/\D/g, '').slice(-10);
+    const needsHeal =
+      !storedOwner ||
+      isStaleName ||
+      storedPhone10 !== '9678944132' ||
+      String(storedOwner?.email || '').trim().toLowerCase() !== ownerEmail;
+    const adminUser = {
+      ...(storedOwner || {}),
       id: 'owner_baruahg39',
-      name: 'G. Baruah (Platform Owner)',
-      phone: '+91 94350 88219',
+      name: isStaleName ? 'Gunjan Pandit' : rawStoredName,
+      phone: normalizedPhone,
       email: ownerEmail,
       role: 'admin',
       designation: 'Super Admin',
-      businessName: 'Zuggi Technologies India',
-      city: 'Guwahati',
-      state: 'Assam',
+      businessName: storedOwner?.businessName || 'Zuggi Technologies India',
+      city: storedOwner?.city || 'Guwahati',
+      state: storedOwner?.state || 'Assam',
       isVerified: true,
-      createdAt: '2026-01-01T00:00:00Z'
+      isBlocked: false,
+      createdAt: storedOwner?.createdAt || '2026-01-01T00:00:00Z'
     };
+    if (needsHeal) {
+      void upsertSupabaseRecords('zuggi_users', [adminUser], { isAdmin: true }).catch(() => {});
+    }
     return res.json({
       success: true,
       isAdmin: true,
       sessionToken: freshAdminToken,
       user: {
         ...sanitizeUserForClient(adminUser),
-        designation: adminUser.designation || 'Super Admin'
+        name: adminUser.name,
+        phone: adminUser.phone,
+        email: adminUser.email,
+        designation: 'Super Admin'
       }
     });
   }
@@ -1106,13 +1127,26 @@ app.post('/api/auth/admin-claim', loginRateLimiter, async (req, res) => {
   claimedAdminPasscodeHash = hashed;
 
   // Persist hashed admin credential if Supabase is configured (non-blocking if unconfigured)
-  const existingOwner = (await findSupabaseUserById('owner_baruahg39')) || {
+  const storedOwner = await findSupabaseUserById('owner_baruahg39');
+  const rawStoredName = String(storedOwner?.name || '').trim();
+  const isStaleName =
+    !rawStoredName ||
+    /g\.?\s*baruah/i.test(rawStoredName) ||
+    /^platform owner(\s*\(super admin\))?$/i.test(rawStoredName);
+  const existingOwner = {
+    ...(storedOwner || {}),
     id: 'owner_baruahg39',
-    name: 'G. Baruah (Platform Owner)',
+    name: isStaleName ? 'Gunjan Pandit' : rawStoredName,
+    phone: '+91 9678944132',
     email: ownerEmail,
     role: 'admin',
+    designation: 'Super Admin',
+    businessName: storedOwner?.businessName || 'Zuggi Technologies India',
+    city: storedOwner?.city || 'Guwahati',
+    state: storedOwner?.state || 'Assam',
     isVerified: true,
-    createdAt: '2026-01-01T00:00:00Z'
+    isBlocked: false,
+    createdAt: storedOwner?.createdAt || '2026-01-01T00:00:00Z'
   };
   await upsertSupabaseRecords(
     'zuggi_users',
@@ -1120,8 +1154,12 @@ app.post('/api/auth/admin-claim', loginRateLimiter, async (req, res) => {
       {
         ...existingOwner,
         role: 'admin',
+        name: existingOwner.name,
+        phone: '+91 9678944132',
         email: ownerEmail,
+        designation: 'Super Admin',
         isVerified: true,
+        isBlocked: false,
         adminPasscodeHash: hashed,
         adminPasscodeUpdatedAt: new Date().toISOString()
       }

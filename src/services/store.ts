@@ -90,7 +90,6 @@ const BOT_PHONES_10 = new Set([
   '9999922222',
   '9999933333',
   '9864012845',
-  '9435088219',
   '9854033412',
   '9123456789',
   '9864012345',
@@ -159,7 +158,12 @@ function normalizeLast10(phone?: string): string {
 
 function isBotUserRecord(u: any): boolean {
   if (!u || !u.id) return false;
-  if (u.id === 'owner_baruahg39' || (u.role === 'admin' && String(u.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase())) {
+  if (
+    u.id === 'owner_baruahg39' ||
+    (u.role === 'admin' &&
+      (String(u.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase() ||
+        normalizeLast10(u.phone) === SUPER_ADMIN_PHONE_10))
+  ) {
     return false;
   }
   const id = String(u.id);
@@ -257,8 +261,10 @@ import {
   where,
   onSnapshot,
   runTransaction,
-  SUPER_ADMIN_EMAIL
+  SUPER_ADMIN_EMAIL,
+  SUPER_ADMIN_PHONE_10
 } from './firebase';
+import { normalizeSuperAdminIdentity } from '../utils/adminRbac';
 
 // Highway corridor waypoints from Dibrugarh to Guwahati along NH-27 / NH-37
 export const NH27_CORRIDOR_WAYPOINTS = [
@@ -681,6 +687,7 @@ class LogisticsStore {
   // --- Users & Roles (Kept in memory; only minimal non-PII session stub in sessionStorage) ---
   public getCurrentUser(): User | null {
     if (this.currentUserMemory) {
+      this.currentUserMemory = normalizeSuperAdminIdentity(this.currentUserMemory);
       return this.currentUserMemory;
     }
     if (typeof window === 'undefined') return null;
@@ -689,7 +696,7 @@ class LogisticsStore {
       if (!stubRaw) return null;
       const stub = JSON.parse(stubRaw);
       if (stub && stub.id && stub.role && stub.name) {
-        this.currentUserMemory = {
+        this.currentUserMemory = normalizeSuperAdminIdentity({
           id: stub.id,
           name: stub.name,
           phone: '',
@@ -702,7 +709,7 @@ class LogisticsStore {
           isBlocked: Boolean(stub.isBlocked),
           hasPasscode: Boolean(stub.hasPasscode),
           createdAt: stub.createdAt || new Date().toISOString()
-        };
+        });
         return this.currentUserMemory;
       }
       return null;
@@ -713,25 +720,26 @@ class LogisticsStore {
 
   public setCurrentUser(user: User | null) {
     this.sessionEpoch++;
-    this.currentUserMemory = user;
+    const normalizedUser = user ? normalizeSuperAdminIdentity(user) : null;
+    this.currentUserMemory = normalizedUser;
     if (typeof window !== 'undefined') {
       try {
         localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
-        if (!user) {
+        if (!normalizedUser) {
           sessionStorage.removeItem('zuggi_session_stub');
         } else {
           // Persist ONLY non-PII display/routing metadata in sessionStorage (no phone, email, PAN, GSTIN, address, or bank details)
           const nonPiiStub = {
-            id: user.id,
-            name: user.name,
-            role: user.role,
-            businessName: user.businessName,
-            city: user.city,
-            state: user.state,
-            isVerified: Boolean(user.isVerified),
-            isBlocked: Boolean(user.isBlocked),
-            hasPasscode: Boolean(user.hasPasscode),
-            createdAt: user.createdAt
+            id: normalizedUser.id,
+            name: normalizedUser.name,
+            role: normalizedUser.role,
+            businessName: normalizedUser.businessName,
+            city: normalizedUser.city,
+            state: normalizedUser.state,
+            isVerified: Boolean(normalizedUser.isVerified),
+            isBlocked: Boolean(normalizedUser.isBlocked),
+            hasPasscode: Boolean(normalizedUser.hasPasscode),
+            createdAt: normalizedUser.createdAt
           };
           sessionStorage.setItem('zuggi_session_stub', JSON.stringify(nonPiiStub));
         }
@@ -739,7 +747,7 @@ class LogisticsStore {
         // ignore storage errors
       }
     }
-    this.initFirestoreSync(user);
+    this.initFirestoreSync(normalizedUser);
     void this.initSupabaseSync(true);
     this.triggerChange();
   }

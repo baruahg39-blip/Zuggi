@@ -2,6 +2,9 @@ import {
   auth, 
   db, 
   SUPER_ADMIN_EMAIL,
+  SUPER_ADMIN_NAME,
+  SUPER_ADMIN_PHONE,
+  SUPER_ADMIN_PHONE_10,
   doc,
   getDoc,
   setDoc,
@@ -16,6 +19,7 @@ import { User, UserRole, VehicleCategoryType, CommercialVehicle } from '../types
 import { logisticsStore } from './store';
 import { ConfirmationResult, User as FirebaseUser } from 'firebase/auth';
 import { isPartnerRole } from '../utils/portalMode';
+import { normalizeSuperAdminIdentity } from '../utils/adminRbac';
 
 export interface PhoneAuthState {
   isOtpSent: boolean;
@@ -89,8 +93,11 @@ class AuthService {
   private listenToAuthState() {
     onAuthStateChanged(auth, async (fbUser: FirebaseUser | null) => {
       if (fbUser) {
-        // Check if user is Super Admin
-        const isOwner = fbUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+        // Check if user is Super Admin (by authorized email or verified owner mobile 9678944132)
+        const fbPhone10 = String(fbUser.phoneNumber || '').replace(/\D/g, '').slice(-10);
+        const isOwner =
+          fbUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase() ||
+          fbPhone10 === SUPER_ADMIN_PHONE_10;
 
         try {
           const userDocRef = doc(db, 'users', fbUser.uid);
@@ -98,12 +105,13 @@ class AuthService {
 
           if (snap.exists()) {
             const data = snap.data();
-            const syncedUser: User = {
-              id: fbUser.uid,
-              name: data.name || (isOwner ? 'Platform Owner' : 'Freight Partner'),
-              phone: data.phone || fbUser.phoneNumber || '',
-              email: data.email || fbUser.email || '',
+            const syncedUser: User = normalizeSuperAdminIdentity({
+              id: isOwner ? 'owner_baruahg39' : fbUser.uid,
+              name: isOwner ? SUPER_ADMIN_NAME : (data.name || 'Freight Partner'),
+              phone: isOwner ? SUPER_ADMIN_PHONE : (data.phone || fbUser.phoneNumber || ''),
+              email: isOwner ? SUPER_ADMIN_EMAIL : (data.email || fbUser.email || ''),
               role: isOwner ? 'admin' : (data.role as UserRole) || 'customer',
+              designation: isOwner ? 'Super Admin' : data.designation,
               businessName: data.businessName,
               gstin: data.gstin,
               pan: data.pan,
@@ -112,22 +120,23 @@ class AuthService {
               address: data.address,
               isVerified: isOwner ? true : (data.isVerified ?? false),
               createdAt: data.createdAt || new Date().toISOString()
-            };
+            });
             logisticsStore.setCurrentUser(syncedUser);
           } else {
             // New user without Firestore record yet
             const initialRole: UserRole = isOwner ? 'admin' : 'customer';
-            const newUser: User = {
-              id: fbUser.uid,
-              name: isOwner ? 'Platform Owner' : (fbUser.displayName || 'Freight Partner'),
-              phone: fbUser.phoneNumber || '',
-              email: fbUser.email || (isOwner ? SUPER_ADMIN_EMAIL : ''),
+            const newUser: User = normalizeSuperAdminIdentity({
+              id: isOwner ? 'owner_baruahg39' : fbUser.uid,
+              name: isOwner ? SUPER_ADMIN_NAME : (fbUser.displayName || 'Freight Partner'),
+              phone: isOwner ? SUPER_ADMIN_PHONE : (fbUser.phoneNumber || ''),
+              email: isOwner ? SUPER_ADMIN_EMAIL : (fbUser.email || ''),
               role: initialRole,
+              designation: isOwner ? 'Super Admin' : undefined,
               city: 'Guwahati',
               state: 'Assam',
               isVerified: isOwner,
               createdAt: new Date().toISOString()
-            };
+            });
             await setDoc(userDocRef, newUser);
             logisticsStore.setCurrentUser(newUser);
           }
@@ -135,11 +144,12 @@ class AuthService {
           // If Firestore is still offline or connecting, create local session
           if (isOwner) {
             const adminUser: User = {
-              id: fbUser.uid,
-              name: 'Platform Owner (Super Admin)',
-              phone: fbUser.phoneNumber || '+91 94350 88219',
+              id: 'owner_baruahg39',
+              name: SUPER_ADMIN_NAME,
+              phone: SUPER_ADMIN_PHONE,
               email: SUPER_ADMIN_EMAIL,
               role: 'admin',
+              designation: 'Super Admin',
               city: 'Guwahati',
               state: 'Assam',
               isVerified: true,
@@ -301,17 +311,21 @@ class AuthService {
       const userDocRef = doc(db, 'users', fbUser.uid);
       const snap = await getDoc(userDocRef);
 
-      const isOwner = fbUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+      const fbPhone10 = String(fbUser.phoneNumber || '').replace(/\D/g, '').slice(-10);
+      const isOwner =
+        fbUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase() ||
+        fbPhone10 === SUPER_ADMIN_PHONE_10;
 
       let appUser: User;
       if (snap.exists()) {
         const data = snap.data();
-        appUser = {
-          id: fbUser.uid,
-          name: data.name || 'Commercial Freight User',
-          phone: fbUser.phoneNumber || '',
-          email: data.email || '',
+        appUser = normalizeSuperAdminIdentity({
+          id: isOwner ? 'owner_baruahg39' : fbUser.uid,
+          name: isOwner ? SUPER_ADMIN_NAME : (data.name || 'Commercial Freight User'),
+          phone: isOwner ? SUPER_ADMIN_PHONE : (fbUser.phoneNumber || ''),
+          email: isOwner ? SUPER_ADMIN_EMAIL : (data.email || ''),
           role: isOwner ? 'admin' : (data.role as UserRole) || 'customer',
+          designation: isOwner ? 'Super Admin' : data.designation,
           businessName: data.businessName,
           gstin: data.gstin,
           pan: data.pan,
@@ -320,21 +334,22 @@ class AuthService {
           isVerified: isOwner ? true : Boolean(data.isVerified),
           isTestAccount: false,
           createdAt: data.createdAt || new Date().toISOString()
-        };
+        });
       } else {
-        // Standard real phone onboarding needed
-        appUser = {
-          id: fbUser.uid,
-          name: '',
-          phone: fbUser.phoneNumber || '',
-          email: '',
-          role: 'customer',
+        // Standard real phone onboarding needed (or immediate Super Admin if verified owner number)
+        appUser = normalizeSuperAdminIdentity({
+          id: isOwner ? 'owner_baruahg39' : fbUser.uid,
+          name: isOwner ? SUPER_ADMIN_NAME : '',
+          phone: isOwner ? SUPER_ADMIN_PHONE : (fbUser.phoneNumber || ''),
+          email: isOwner ? SUPER_ADMIN_EMAIL : '',
+          role: isOwner ? 'admin' : 'customer',
+          designation: isOwner ? 'Super Admin' : undefined,
           city: 'Guwahati',
           state: 'Assam',
-          isVerified: false,
+          isVerified: isOwner,
           isTestAccount: false,
           createdAt: new Date().toISOString()
-        };
+        });
       }
 
       logisticsStore.setCurrentUser(appUser);
@@ -926,8 +941,8 @@ class AuthService {
   private async completeOwnerSignIn(sessionToken: string): Promise<User> {
     const adminUser: User = {
       id: 'owner_baruahg39',
-      name: 'G. Baruah (Platform Owner)',
-      phone: '+91 94350 88219',
+      name: SUPER_ADMIN_NAME,
+      phone: SUPER_ADMIN_PHONE,
       email: SUPER_ADMIN_EMAIL,
       role: 'admin',
       designation: 'Super Admin',
@@ -958,7 +973,7 @@ class AuthService {
   }
 
   private completeAdminStaffSignIn(sessionToken: string, rawStaff: any): User {
-    const staffUser: User = {
+    const staffUser: User = normalizeSuperAdminIdentity({
       id: String(rawStaff?.id || `staff_${Date.now()}`),
       name: String(rawStaff?.name || 'Admin Staff'),
       phone: String(rawStaff?.phone || ''),
@@ -975,7 +990,7 @@ class AuthService {
       isBlocked: Boolean(rawStaff?.isBlocked ?? false),
       hasPasscode: Boolean(rawStaff?.hasPasscode ?? true),
       createdAt: String(rawStaff?.createdAt || new Date().toISOString())
-    };
+    });
     if (typeof window !== 'undefined') {
       sessionStorage.removeItem('zuggi_logged_out');
     }

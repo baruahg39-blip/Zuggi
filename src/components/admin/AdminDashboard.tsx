@@ -42,6 +42,7 @@ import {
 import {
   ADMIN_NAV_ITEMS,
   isSuperAdminUser,
+  normalizeSuperAdminIdentity,
   resolveEffectivePermissions
 } from '../../utils/adminRbac';
 import {
@@ -479,16 +480,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Re-hydrate current staff permissions from authoritative server staff directory (then store)
   const liveCurrentUser = useMemo(() => {
     const fromStaffApi = staffDirectory.find((u) => u.id === currentUser.id);
-    if (fromStaffApi) return { ...currentUser, ...fromStaffApi };
+    if (fromStaffApi) return normalizeSuperAdminIdentity({ ...currentUser, ...fromStaffApi });
     const found = users.find((u) => u.id === currentUser.id);
     if (found) {
-      return {
+      return normalizeSuperAdminIdentity({
         ...found,
         designation: found.designation || currentUser.designation,
         permissions: found.permissions || currentUser.permissions
-      };
+      });
     }
-    return currentUser;
+    return normalizeSuperAdminIdentity(currentUser);
   }, [staffDirectory, users, currentUser]);
 
   const effectivePermissions = useMemo(
@@ -934,6 +935,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {liveCurrentUser.name || 'Zuggi Admin'}
         </div>
         <div className="text-[11px] text-slate-400 truncate">{staffDesignation}</div>
+        {liveCurrentUser.phone && (
+          <div className="text-[10px] text-slate-300 font-mono truncate mt-0.5">
+            {liveCurrentUser.phone}
+          </div>
+        )}
         {liveCurrentUser.email && (
           <div className="text-[10px] text-slate-500 font-mono truncate mt-0.5">
             {liveCurrentUser.email}

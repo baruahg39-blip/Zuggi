@@ -17,6 +17,7 @@ import { logisticsStore } from '../../services/store';
 import { authService } from '../../services/authService';
 import { navigateSpa } from '../../utils/seo';
 import { VEHICLE_CATEGORIES } from '../../data/mockData';
+import { isSuperAdminUser, normalizeSuperAdminIdentity } from '../../utils/adminRbac';
 
 interface CustomerProfileModalProps {
   currentUser: User;
@@ -33,13 +34,14 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
   onUserSwitched,
   onOpenAuth
 }) => {
+  const activeUser = normalizeSuperAdminIdentity(currentUser);
   // Shipper form fields
   const [shipperType, setShipperType] = useState<'individual' | 'company'>(
-    currentUser.businessName ? 'company' : 'individual'
+    activeUser.businessName ? 'company' : 'individual'
   );
-  const [name, setName] = useState(currentUser.name || '');
-  const [businessName, setBusinessName] = useState(currentUser.businessName || '');
-  const [email, setEmail] = useState(currentUser.email || '');
+  const [name, setName] = useState(activeUser.name || '');
+  const [businessName, setBusinessName] = useState(activeUser.businessName || '');
+  const [email, setEmail] = useState(activeUser.email || '');
   const [gstin, setGstin] = useState(currentUser.gstin || '');
   const [pan, setPan] = useState(currentUser.pan || '');
   const [address, setAddress] = useState(currentUser.address || '');
@@ -187,7 +189,7 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
               <div>
                 <span className="text-[10px] text-[#77717A] block font-semibold">Verified Mobile Number</span>
                 <span className="text-xs font-bold text-[#171318] font-mono">
-                  {currentUser.phone || '+91 Authenticated'}
+                  {activeUser.phone || '+91 Authenticated'}
                 </span>
               </div>
             </div>
@@ -201,16 +203,30 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
           <div className="p-3.5 rounded-2xl bg-gray-50 border border-gray-200 flex items-center justify-between">
             <div>
               <span className="font-extrabold text-[#171318] block text-xs">
-                {portalMode === 'partner' ? 'Partner Mobile App Account' : 'Zuggi Truck Booking Account'}
+                {isAdmin
+                  ? 'Zuggi Admin Control Tower'
+                  : portalMode === 'partner'
+                  ? 'Partner Mobile App Account'
+                  : 'Zuggi Truck Booking Account'}
               </span>
               <span className="text-[10px] text-[#77717A]">
-                {isShipper
+                {isAdmin
+                  ? isSuperAdminUser(activeUser)
+                    ? `Signed in as ${activeUser.name} (Platform Owner)`
+                    : `Signed in as ${activeUser.name} (${activeUser.designation || 'Admin Staff'})`
+                  : isShipper
                   ? 'Signed in to Book a Truck on Web'
                   : 'Signed in as Driver / Fleet Owner in Mobile App'}
               </span>
             </div>
             <span className="px-2.5 py-1 rounded-xl bg-[#FFF0F6] text-[#E83E83] text-[10px] font-black uppercase">
-              {isShipper ? 'Book a Truck' : currentUser.role.replace('_', ' ')}
+              {isAdmin
+                ? isSuperAdminUser(activeUser)
+                  ? 'Super Admin'
+                  : 'Admin Staff'
+                : isShipper
+                ? 'Book a Truck'
+                : activeUser.role.replace('_', ' ')}
             </span>
           </div>
 
@@ -492,13 +508,28 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
             <div className="space-y-3 p-4 rounded-2xl bg-gray-50 border border-gray-200">
               <div className="flex items-center gap-2 text-[#E83E83] font-black">
                 <ShieldAlert className="w-5 h-5 text-[#E83E83]" />
-                <span>Super Administrator Privilege</span>
+                <span>
+                  {isSuperAdminUser(activeUser)
+                    ? 'Super Administrator Privilege (Platform Owner)'
+                    : `Admin Control Tower (${activeUser.designation || 'Staff'})`}
+                </span>
               </div>
               <p className="text-[11px] text-[#77717A] leading-relaxed">
                 You are authenticated as the platform owner with full oversight of verified users, live shipments, compliance audits, platform commissions, and financial reconciliations.
               </p>
-              <div className="p-3 rounded-xl bg-white border border-gray-200 font-mono text-xs text-[#171318] font-bold">
-                Authorized Email: {currentUser.email}
+              <div className="p-3 rounded-xl bg-white border border-gray-200 space-y-1.5 text-xs text-[#171318]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#77717A] font-semibold">Platform Owner</span>
+                  <span className="font-bold">{activeUser.name}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#77717A] font-semibold">Verified Mobile</span>
+                  <span className="font-mono font-bold">{activeUser.phone}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#77717A] font-semibold">Authorized Email</span>
+                  <span className="font-mono font-bold">{activeUser.email}</span>
+                </div>
               </div>
             </div>
           )}

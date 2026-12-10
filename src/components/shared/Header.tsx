@@ -23,7 +23,7 @@ import { AppPortalMode } from '../../utils/portalMode';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { navigateSpa } from '../../utils/seo';
 import { formatIstDateTime } from '../../utils/dateTime';
-import { isSuperAdminUser } from '../../utils/adminRbac';
+import { isSuperAdminUser, normalizeSuperAdminIdentity } from '../../utils/adminRbac';
 import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
 import { WhatsAppIcon } from './FloatingWhatsAppButton';
 
@@ -47,6 +47,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenInstall
 }) => {
   const { isInstallable, isInstalled, install } = usePWAInstall();
+  const displayUser = normalizeSuperAdminIdentity(currentUser);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [activeTicketsCount, setActiveTicketsCount] = useState(0);
   const [showNotifModal, setShowNotifModal] = useState(false);
@@ -228,15 +229,18 @@ export const Header: React.FC<HeaderProps> = ({
                     <span>Verified Partner</span>
                   </span>
                 )}
-                {currentUser.role === 'admin' && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-800 text-slate-100 border border-slate-700 text-xs font-semibold max-w-[300px] truncate">
+                {displayUser && displayUser.role === 'admin' && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-800 text-slate-100 border border-slate-700 text-xs font-semibold max-w-[340px] truncate">
                     <ShieldAlert className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
                     <span className="truncate">
-                      {currentUser.name || 'Admin'} (
-                      {isSuperAdminUser(currentUser)
+                      {displayUser.name || 'Admin'} (
+                      {isSuperAdminUser(displayUser)
                         ? 'Super Admin'
-                        : currentUser.designation || 'Staff'}
+                        : displayUser.designation || 'Staff'}
                       )
+                      {isSuperAdminUser(displayUser) && displayUser.phone
+                        ? ` • ${displayUser.phone}`
+                        : ''}
                     </span>
                   </span>
                 )}
@@ -327,24 +331,26 @@ export const Header: React.FC<HeaderProps> = ({
                   title="Account Profile & Settings"
                   aria-label="Account Profile & Settings"
                 >
-                  {currentUser.selfieUrl ? (
+                  {displayUser?.selfieUrl ? (
                     <img
-                      src={currentUser.selfieUrl}
-                      alt={currentUser.name}
+                      src={displayUser.selfieUrl}
+                      alt={displayUser.name}
                       referrerPolicy="no-referrer"
                       className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-cover border border-[#F97316]/60 shrink-0 shadow-sm"
                     />
                   ) : (
                     <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#F97316] flex items-center justify-center text-white font-black text-sm shrink-0 shadow-sm">
-                      {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : <UserIcon className="w-4 h-4" />}
+                      {displayUser?.name ? displayUser.name.charAt(0).toUpperCase() : <UserIcon className="w-4 h-4" />}
                     </div>
                   )}
                   <div className="hidden md:block text-left text-xs">
-                    <div className="font-bold text-white truncate max-w-[110px]">{currentUser.name}</div>
-                    <div className="text-[10px] text-slate-400 truncate max-w-[110px] capitalize">
-                      {currentUser.role === 'customer' || currentUser.role === 'shipper'
+                    <div className="font-bold text-white truncate max-w-[130px]">{displayUser?.name}</div>
+                    <div className="text-[10px] text-slate-400 truncate max-w-[130px] capitalize">
+                      {displayUser?.role === 'customer' || displayUser?.role === 'shipper'
                         ? 'Shipper'
-                        : currentUser.role.replace('_', ' ')}
+                        : isSuperAdminUser(displayUser)
+                        ? displayUser?.phone || 'Super Admin'
+                        : displayUser?.role.replace('_', ' ')}
                     </div>
                   </div>
                 </button>

@@ -1,5 +1,10 @@
 import { AdminModuleKey, AdminPermissionsMap, User } from '../types';
-import { SUPER_ADMIN_EMAIL } from '../services/firebase';
+import {
+  SUPER_ADMIN_EMAIL,
+  SUPER_ADMIN_NAME,
+  SUPER_ADMIN_PHONE,
+  SUPER_ADMIN_PHONE_10
+} from '../services/firebase';
 
 export interface AdminNavItem {
   key: AdminModuleKey;
@@ -102,12 +107,34 @@ export function isSuperAdminUser(user?: User | null): boolean {
   const phone10 = String(user.phone || '').replace(/\D/g, '').slice(-10);
   if (
     email === SUPER_ADMIN_EMAIL.toLowerCase() ||
+    user.id === 'owner_baruahg39' ||
     user.id.includes('owner') ||
-    phone10 === '9678944132'
+    phone10 === SUPER_ADMIN_PHONE_10
   ) {
     return true;
   }
   return String(user.designation || '').trim().toLowerCase() === 'super admin';
+}
+
+export function normalizeSuperAdminIdentity<T extends User | null | undefined>(user: T): T {
+  if (!user || !isSuperAdminUser(user)) return user;
+  const rawName = String(user.name || '').trim();
+  const isStalePlaceholderName =
+    !rawName ||
+    /g\.?\s*baruah/i.test(rawName) ||
+    /^platform owner(\s*\(super admin\))?$/i.test(rawName) ||
+    /^zuggi admin$/i.test(rawName);
+  return {
+    ...user,
+    id: user.id || 'owner_baruahg39',
+    name: isStalePlaceholderName ? SUPER_ADMIN_NAME : rawName,
+    phone: SUPER_ADMIN_PHONE,
+    email: SUPER_ADMIN_EMAIL,
+    role: 'admin',
+    designation: 'Super Admin',
+    isVerified: true,
+    isBlocked: false
+  } as T;
 }
 
 export function resolveEffectivePermissions(user?: User | null): AdminPermissionsMap {

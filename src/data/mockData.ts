@@ -286,7 +286,7 @@ export const SEED_USERS: User[] = [
   {
     id: 'user_driver_01',
     name: 'Manoj Das',
-    phone: '+91 94350 88219',
+    phone: '+91 98640 55102',
     email: 'manoj.das.transporter@gmail.com',
     role: 'driver',
     businessName: 'Das Roadways & Logistics',
@@ -351,7 +351,7 @@ export const SEED_VEHICLES: CommercialVehicle[] = [
     driverRating: 4.8,
     completedTrips: 142,
     driverName: 'Manoj Das',
-    driverPhone: '+91 94350 88219',
+    driverPhone: '+91 98640 55102',
     photoUrl: 'https://images.unsplash.com/photo-1559297434-fae8a1916a79?auto=format&fit=crop&w=600&q=80',
     documents: [
       {
@@ -661,7 +661,7 @@ export const SEED_QUOTATIONS: Quotation[] = [
     loadId: 'load_pending_02',
     transporterId: 'user_driver_01',
     transporterName: 'Das Roadways',
-    transporterPhone: '+91 94350 88219',
+    transporterPhone: '+91 98640 55102',
     vehicleId: 'veh_01',
     vehicleRegNumber: 'AS-01-MC-7822',
     vehicleCategory: 'bolero_pickup',

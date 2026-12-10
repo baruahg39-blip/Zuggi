@@ -37,6 +37,9 @@ import firebaseConfigJson from '../../firebase-applet-config.json';
 
 // Authorized Platform Owner / Super Admin
 export const SUPER_ADMIN_EMAIL = 'baruahg39@gmail.com';
+export const SUPER_ADMIN_NAME = 'Gunjan Pandit';
+export const SUPER_ADMIN_PHONE = '+91 9678944132';
+export const SUPER_ADMIN_PHONE_10 = '9678944132';
 
 const firebaseConfig = {
   apiKey: firebaseConfigJson.apiKey,
@@ -141,7 +144,7 @@ export async function ensurePlatformSettings() {
       await setDoc(configRef, {
         commissionRatePct: 5,
         minBidAdvancePct: 20,
-        supportPhone: '+91 94350 88219',
+        supportPhone: SUPER_ADMIN_PHONE,
         emergencyEscalation: '+91 98640 12845',
         maintenanceMode: false,
         allowedVehicleTypes: 'Tata Ace, Pickup 407, 14ft Canter, 19ft Container, 10-Wheeler, Trailer',

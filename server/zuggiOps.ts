@@ -1785,13 +1785,74 @@ function extractAdminCandidateTokens(req: express.Request): string[] {
   return [custom, bearer, cookieToken].filter(Boolean);
 }
 
+const SUPER_ADMIN_CANONICAL_NAME = 'Gunjan Pandit';
+const SUPER_ADMIN_CANONICAL_PHONE = '+91 9678944132';
+const SUPER_ADMIN_CANONICAL_PHONE_10 = '9678944132';
+
+function getCanonicalSuperAdminEmail(): string {
+  return (process.env.SUPER_ADMIN_EMAIL || 'baruahg39@gmail.com').trim().toLowerCase();
+}
+
 function isPrimarySuperAdminRecord(user: any): boolean {
   if (!user) return false;
-  const ownerEmail = (process.env.SUPER_ADMIN_EMAIL || 'baruahg39@gmail.com').trim().toLowerCase();
+  const ownerEmail = getCanonicalSuperAdminEmail();
   const id = String(user.id || '').trim().toLowerCase();
   const email = String(user.email || '').trim().toLowerCase();
   const phone10 = normalizeTenDigitPhone(user.phone);
-  return id === 'owner_baruahg39' || id.includes('owner') || (email && email === ownerEmail) || phone10 === '9678944132';
+  return (
+    id === 'owner_baruahg39' ||
+    id.includes('owner') ||
+    (email && email === ownerEmail) ||
+    phone10 === SUPER_ADMIN_CANONICAL_PHONE_10
+  );
+}
+
+function normalizePrimarySuperAdminRecord(raw: any): Record<string, any> {
+  const ownerEmail = getCanonicalSuperAdminEmail();
+  const rawName = String(raw?.name || '').trim();
+  const isStaleName =
+    !rawName ||
+    /g\.?\s*baruah/i.test(rawName) ||
+    /^platform owner(\s*\(super admin\))?$/i.test(rawName) ||
+    /^zuggi admin$/i.test(rawName);
+  return {
+    ...(raw && typeof raw === 'object' ? raw : {}),
+    id: 'owner_baruahg39',
+    name: isStaleName ? SUPER_ADMIN_CANONICAL_NAME : rawName,
+    phone: SUPER_ADMIN_CANONICAL_PHONE,
+    email: ownerEmail,
+    role: 'admin',
+    designation: 'Super Admin',
+    businessName: raw?.businessName || 'Zuggi Technologies India',
+    city: raw?.city || 'Guwahati',
+    state: raw?.state || 'Assam',
+    isVerified: true,
+    isBlocked: false,
+    is_blocked: false,
+    createdAt: raw?.createdAt || raw?.created_at || '2026-01-01T00:00:00Z',
+    created_at: raw?.created_at || raw?.createdAt || '2026-01-01T00:00:00Z'
+  };
+}
+
+async function resolvePrimarySuperAdminRecord(): Promise<Record<string, any>> {
+  const memOwner = memoryAdminUsers.get('owner_baruahg39') || null;
+  const dbOwner = await findSupabaseUserById('owner_baruahg39');
+  const merged = dbOwner || memOwner ? { ...(dbOwner || {}), ...(memOwner || {}) } : null;
+  const normalized = normalizePrimarySuperAdminRecord(merged);
+  const rawDbName = String(dbOwner?.name || '').trim();
+  const rawDbPhone10 = normalizeTenDigitPhone(dbOwner?.phone);
+  const needsHeal =
+    !dbOwner ||
+    !rawDbName ||
+    /g\.?\s*baruah/i.test(rawDbName) ||
+    /^platform owner/i.test(rawDbName) ||
+    rawDbPhone10 !== SUPER_ADMIN_CANONICAL_PHONE_10 ||
+    String(dbOwner?.role || '').toLowerCase() !== 'admin';
+  memoryAdminUsers.set('owner_baruahg39', normalized);
+  if (needsHeal) {
+    void upsertSupabaseRecords('zuggi_users', [normalized], { isAdmin: true }).catch(() => {});
+  }
+  return normalized;
 }
 
 function sanitizeAdminPermissions(raw: unknown): Record<string, { view: boolean; edit: boolean }> {
@@ -1818,25 +1879,26 @@ function sanitizeAdminPermissions(raw: unknown): Record<string, { view: boolean;
 
 export function sanitizeStaffUserForClient(user: any) {
   if (!user || typeof user !== 'object') return null;
-  const createdIso = String(user.createdAt || user.created_at || new Date().toISOString());
-  const isBlocked = Boolean(user.isBlocked ?? user.is_blocked ?? false);
+  const effective = isPrimarySuperAdminRecord(user) ? normalizePrimarySuperAdminRecord(user) : user;
+  const createdIso = String(effective.createdAt || effective.created_at || new Date().toISOString());
+  const isBlocked = Boolean(effective.isBlocked ?? effective.is_blocked ?? false);
   return {
-    id: String(user.id || ''),
-    name: String(user.name || ''),
-    phone: String(user.phone || ''),
-    email: String(user.email || ''),
-    role: String(user.role || 'shipper'),
-    designation: user.designation ?? null,
+    id: String(effective.id || ''),
+    name: String(effective.name || ''),
+    phone: String(effective.phone || ''),
+    email: String(effective.email || ''),
+    role: String(effective.role || 'shipper'),
+    designation: effective.designation ?? null,
     permissions:
-      user.permissions && typeof user.permissions === 'object' ? user.permissions : undefined,
-    city: String(user.city || 'Guwahati'),
-    state: String(user.state || 'Assam'),
-    isVerified: Boolean(user.isVerified ?? true),
+      effective.permissions && typeof effective.permissions === 'object' ? effective.permissions : undefined,
+    city: String(effective.city || 'Guwahati'),
+    state: String(effective.state || 'Assam'),
+    isVerified: Boolean(effective.isVerified ?? true),
     isBlocked,
     is_blocked: isBlocked,
-    blockedReason: user.blockedReason ?? user.blocked_reason ?? undefined,
-    hasPasscode: Boolean(user.passcodeHash || user.hasPasscode),
-    passcodeUpdatedAt: user.passcodeUpdatedAt || undefined,
+    blockedReason: effective.blockedReason ?? effective.blocked_reason ?? undefined,
+    hasPasscode: Boolean(effective.passcodeHash || effective.hasPasscode),
+    passcodeUpdatedAt: effective.passcodeUpdatedAt || undefined,
     createdAt: createdIso,
     created_at: createdIso
   };
@@ -1848,16 +1910,22 @@ async function listAllAdminStaffRecords(): Promise<Record<string, any>[]> {
   for (const r of rows) {
     if (!r || !r.id) continue;
     if (String(r.role || '').toLowerCase() === 'admin') {
-      byId.set(String(r.id), r);
+      byId.set(
+        String(r.id),
+        isPrimarySuperAdminRecord(r) ? normalizePrimarySuperAdminRecord(r) : r
+      );
     }
   }
   for (const [id, mem] of memoryAdminUsers.entries()) {
     if (String(mem.role || '').toLowerCase() === 'admin') {
-      byId.set(id, { ...(byId.get(id) || {}), ...mem });
+      const merged = { ...(byId.get(id) || {}), ...mem };
+      byId.set(id, isPrimarySuperAdminRecord(merged) ? normalizePrimarySuperAdminRecord(merged) : merged);
     } else {
       byId.delete(id);
     }
   }
+  const canonicalOwner = await resolvePrimarySuperAdminRecord();
+  byId.set('owner_baruahg39', canonicalOwner);
   return Array.from(byId.values()).sort((a, b) => {
     const aOwner = isPrimarySuperAdminRecord(a) ? 0 : 1;
     const bOwner = isPrimarySuperAdminRecord(b) ? 0 : 1;
@@ -1867,6 +1935,9 @@ async function listAllAdminStaffRecords(): Promise<Record<string, any>[]> {
 }
 
 async function findAdminUserByIdOrPhone(id?: string, phone10?: string): Promise<Record<string, any> | null> {
+  if (id === 'owner_baruahg39' || phone10 === SUPER_ADMIN_CANONICAL_PHONE_10) {
+    return await resolvePrimarySuperAdminRecord();
+  }
   if (id && memoryAdminUsers.has(id)) {
     return memoryAdminUsers.get(id) || null;
   }

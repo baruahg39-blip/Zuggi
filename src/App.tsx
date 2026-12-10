@@ -53,6 +53,8 @@ import { PublicShipmentTrackPage } from './components/tracking/PublicShipmentTra
 import { PartnerPermissionsModal } from './components/partner/PartnerPermissionsModal';
 import { PartnerAppEntry } from './components/partner/PartnerAppEntry';
 import { PartnerOnboardingWizard } from './components/partner/PartnerOnboardingWizard';
+import { PartnerTopBar } from './components/partner/PartnerTopBar';
+import { PartnerProfileTab } from './components/partner/PartnerProfileTab';
 import { ShieldAlert, LogIn, Lock, Truck, Building2, ArrowRight, ShieldCheck } from 'lucide-react';
 import { AppPortalMode, detectPortalMode, isPartnerRole, navigateToPortal } from './utils/portalMode';
 import { isPartnerKycVerified, isPartnerUserRole, shouldGatePartnerOnboarding } from './utils/partnerOnboarding';
@@ -178,8 +180,18 @@ export default function App() {
   const [showSupportModal, setShowSupportModal] = useState(false);
   const [supportPreselectedLoadId, setSupportPreselectedLoadId] = useState<string | undefined>(undefined);
 
-  // Driver / Partner Navigation Subviews: 'home' | 'find_loads' | 'trip' | 'fleet' | 'earnings' | 'history'
-  const [driverSubView, setDriverSubView] = useState<'home' | 'find_loads' | 'trip' | 'fleet' | 'earnings' | 'history'>('home');
+  // Driver / Partner Navigation Subviews: 'home' | 'find_loads' | 'trip' | 'fleet' | 'earnings' | 'history' | 'profile'
+  const [driverSubView, setDriverSubView] = useState<'home' | 'find_loads' | 'trip' | 'fleet' | 'earnings' | 'history' | 'profile'>(() => {
+    if (typeof window !== 'undefined') {
+      const view = new URLSearchParams(window.location.search).get('view')?.toLowerCase();
+      if (view === 'trips' || view === 'trip') return 'trip';
+      if (view === 'earnings') return 'earnings';
+      if (view === 'profile') return 'profile';
+      if (view === 'fleet') return 'fleet';
+      if (view === 'find_loads' || view === 'loads') return 'find_loads';
+    }
+    return 'find_loads';
+  });
   const [activeDriverBookingId, setActiveDriverBookingId] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
 
@@ -871,59 +883,30 @@ export default function App() {
                 currentUser={currentUser}
                 onVerifiedUnlocked={(verifiedUser) => {
                   setCurrentUser(verifiedUser);
-                  setDriverSubView('home');
+                  setDriverSubView('find_loads');
                 }}
                 onOpenSupport={handleOpenSupport}
               />
-            ) : (
-              <>
-            {/* VIEW 2: VEHICLE OWNER DASHBOARD */}
-            {currentUser.role === 'vehicle_owner' && (
-              <>
-                {driverSubView === 'trip' ? (
-                  <DriverTripExecution
-                    bookingId={activeDriverBookingId || partnerActiveTripId}
-                    onBack={() => setDriverSubView('home')}
-                    onTripCompleted={() => setDriverSubView('home')}
-                    onFindLoads={() => setDriverSubView('home')}
-                  />
-                ) : (
-                  <VehicleOwnerDashboard
-                    currentUser={currentUser}
-                    onOpenSupport={handleOpenSupport}
-                    onViewInvoice={(bookingId: string) => setActiveInvoiceBookingId(bookingId)}
-                    onNavigateToTrip={(bookingId: string) => {
-                      setActiveDriverBookingId(bookingId);
-                      setDriverSubView('trip');
-                    }}
-                  />
-                )}
-              </>
-            )}
+            ) : isPartnerUserRole(currentUser.role) ? (
+              <div className="w-full max-w-5xl mx-auto">
+                {/* Compact Persistent Partner Status Bar (ZUG-PRT-XXXX, Online/Available Toggle, Support) */}
+                <PartnerTopBar
+                  currentUser={currentUser}
+                  activeTab={driverSubView}
+                  onOpenSupportTab={() => setDriverSubView('profile')}
+                  onNavigateTab={(tab) => {
+                    if (tab === 'trip') {
+                      setActiveDriverBookingId(partnerActiveTripId);
+                    }
+                    setDriverSubView(tab);
+                  }}
+                />
 
-            {/* VIEW 3: DRIVER DASHBOARD */}
-            {currentUser.role === 'driver' && (
-              <>
-                {driverSubView === 'home' && (
-                  <DriverHome
-                    currentUser={currentUser}
-                    onNavigateToFindLoads={() => setDriverSubView('find_loads')}
-                    onNavigateToTrip={(bookingId) => {
-                      if (bookingId) setActiveDriverBookingId(bookingId);
-                      setDriverSubView('trip');
-                    }}
-                    onNavigateToFleet={() => setDriverSubView('fleet')}
-                    onNavigateToEarnings={() => setDriverSubView('earnings')}
-                    onNavigateToTripHistory={() => setDriverSubView('history')}
-                    onOpenSupport={handleOpenSupport}
-                    onOpenPermissions={() => setShowPartnerPermissionsModal(true)}
-                  />
-                )}
-
-                {driverSubView === 'find_loads' && (
+                {/* TAB 1: REAL-TIME LOAD BOARD (default for all verified partner roles) */}
+                {(driverSubView === 'find_loads' || driverSubView === 'home') && (
                   <FindLoads
                     currentUser={currentUser}
-                    onBack={() => setDriverSubView('home')}
+                    onBack={() => setDriverSubView('profile')}
                     onViewTrip={(bookingId) => {
                       setActiveDriverBookingId(bookingId);
                       setDriverSubView('trip');
@@ -931,65 +914,53 @@ export default function App() {
                   />
                 )}
 
+                {/* TAB 2: MY TRIPS (Active Trip Execution + GPS Lock + Google Maps Navigation + Past Trips) */}
                 {driverSubView === 'trip' && (
                   <DriverTripExecution
                     bookingId={activeDriverBookingId || partnerActiveTripId}
-                    onBack={() => setDriverSubView('home')}
-                    onTripCompleted={() => setDriverSubView('home')}
+                    onBack={() => setDriverSubView('find_loads')}
+                    onTripCompleted={() => setDriverSubView('earnings')}
                     onFindLoads={() => setDriverSubView('find_loads')}
                   />
                 )}
 
-                {driverSubView === 'fleet' && (
-                  <DriverFleetManagement
-                    currentUser={currentUser}
-                    onBack={() => setDriverSubView('home')}
-                  />
-                )}
-
+                {/* TAB 3: EARNINGS, PENDING COMMISSION & PRINTABLE INVOICES */}
                 {driverSubView === 'earnings' && (
                   <DriverEarnings
                     currentUser={currentUser}
-                    onBack={() => setDriverSubView('home')}
+                    onBack={() => setDriverSubView('find_loads')}
                     onNavigateToHistory={() => setDriverSubView('history')}
+                  />
+                )}
+
+                {/* TAB 4: PARTNER PROFILE (ZUG-PRT-XXXX ID Card, Vehicle Card & In-App Support Desk) */}
+                {driverSubView === 'profile' && (
+                  <PartnerProfileTab
+                    currentUser={currentUser}
+                    onOpenManageFleet={() => setDriverSubView('fleet')}
+                    onOpenPermissions={() => setShowPartnerPermissionsModal(true)}
+                    onOpenAccountSettings={() => setShowProfileModal(true)}
+                  />
+                )}
+
+                {/* SECONDARY VIEWS: FLEET MANAGEMENT & FULL TRIP HISTORY */}
+                {driverSubView === 'fleet' && (
+                  <DriverFleetManagement
+                    currentUser={currentUser}
+                    onBack={() => setDriverSubView('profile')}
                   />
                 )}
 
                 {driverSubView === 'history' && (
                   <DriverTripHistory
                     currentUser={currentUser}
-                    onBack={() => setDriverSubView('home')}
+                    onBack={() => setDriverSubView('trip')}
                     onViewInvoice={(bookingId) => setActiveInvoiceBookingId(bookingId)}
                     onOpenSupport={handleOpenSupport}
                   />
                 )}
-              </>
-            )}
-
-            {/* VIEW 4: FLEET PARTNER / TRANSPORTER DASHBOARD */}
-            {(currentUser.role === 'fleet_partner' || currentUser.role === 'transporter') && (
-              <>
-                {driverSubView === 'trip' ? (
-                  <DriverTripExecution
-                    bookingId={activeDriverBookingId || partnerActiveTripId}
-                    onBack={() => setDriverSubView('home')}
-                    onTripCompleted={() => setDriverSubView('home')}
-                    onFindLoads={() => setDriverSubView('home')}
-                  />
-                ) : (
-                  <FleetPartnerDashboard
-                    currentUser={currentUser}
-                    onOpenSupport={handleOpenSupport}
-                    onViewBookingDetails={(bookingId) => {
-                      setActiveDriverBookingId(bookingId);
-                      setDriverSubView('trip');
-                    }}
-                  />
-                )}
-              </>
-            )}
-              </>
-            )}
+              </div>
+            ) : null}
 
             {/* VIEW 5: SUPER ADMIN PANEL */}
             {currentUser.role === 'admin' && (
@@ -1026,7 +997,7 @@ export default function App() {
       {currentUser && !isPartnerOnboardingGated && (
         <MobileBottomNav
           currentUser={currentUser}
-          activeDriverSubView={driverSubView === 'history' ? 'home' : driverSubView}
+          activeDriverSubView={driverSubView === 'history' ? 'trip' : driverSubView}
           hasActiveTrip={Boolean(partnerActiveTripId)}
           onDriverNavigate={(subView) => {
             if (subView === 'trip') {

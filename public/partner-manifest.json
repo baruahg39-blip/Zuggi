@@ -1,0 +1,70 @@
+{
+  "id": "/partner",
+  "name": "Zuggi Partner",
+  "short_name": "Zuggi Partner",
+  "description": "Native Partner App for commercial truck drivers, vehicle owners, and fleet partners. Browse live Northeast freight loads, submit bids, navigate trips with live GPS & e-POD, and track payouts.",
+  "start_url": "/partner",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "theme_color": "#0B1120",
+  "background_color": "#0B1120",
+  "categories": ["logistics", "business", "navigation"],
+  "lang": "en-IN",
+  "dir": "ltr",
+  "prefer_related_applications": false,
+  "launch_handler": {
+    "client_mode": ["navigate-existing", "auto"]
+  },
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Live Load Board",
+      "short_name": "Load Board",
+      "description": "Browse open commercial freight loads and submit bids",
+      "url": "/partner?view=find_loads",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "My Trips",
+      "short_name": "My Trips",
+      "description": "Manage active trip navigation, GPS tracking, and e-POD",
+      "url": "/partner?view=trip",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Earnings & Invoices",
+      "short_name": "Earnings",
+      "description": "Track freight earnings, commission ledger, and printable invoices",
+      "url": "/partner?view=earnings",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Partner Profile",
+      "short_name": "Profile",
+      "description": "View Digital Partner ID card, vehicle details, and raise support tickets",
+      "url": "/partner?view=profile",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

@@ -131,25 +131,25 @@ export const PartnerAppEntry: React.FC<PartnerAppEntryProps> = ({
             </p>
 
             {/* Compact 3-Item Trust Strip */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs font-medium text-slate-200">
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0" />
-                <span>Verified Shippers</span>
+            <div className="flex flex-wrap items-center gap-2 pt-1 text-xs font-semibold text-slate-200">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/10">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
+                <span>0% Hidden Fees</span>
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0" />
-                <span>Fast Bank/UPI</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/10">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
+                <span>Direct Bank/UPI</span>
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0" />
-                <span>Zero Hidden Fees</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/10">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
+                <span>8+ NE Hubs</span>
               </span>
             </div>
           </div>
         </section>
 
         {/* BOTTOM WHITE APP SHEET: Direct 10-Digit Mobile Entry + Safety Orange OTP CTA */}
-        <section className="w-full bg-white text-slate-900 rounded-t-3xl px-6 pt-6 pb-7 shadow-2xl safe-area-pb shrink-0">
+        <section className="w-full bg-white text-slate-900 rounded-t-3xl px-5 pt-6 pb-8 shadow-2xl safe-area-pb shrink-0">
           <form onSubmit={handleGetOtpSubmit} className="space-y-4">
             <div>
               <h2 className="text-lg font-extrabold text-[#0B1120] tracking-tight">

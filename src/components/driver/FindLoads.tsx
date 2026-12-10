@@ -74,6 +74,11 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
   const [confirmWithdrawQuoteId, setConfirmWithdrawQuoteId] = useState<string | null>(null);
   const [acceptingLoadId, setAcceptingLoadId] = useState<string | null>(null);
   const isAcceptingLoadRef = useRef<boolean>(false);
+  const [refreshingLoads, setRefreshingLoads] = useState<boolean>(false);
+  const [acceptedTripPrompt, setAcceptedTripPrompt] = useState<{
+    bookingId: string;
+    load: LoadItem;
+  } | null>(null);
 
   // Partner Onboarding Modal & Live Verification Eligibility
   const [isOnboardingModalOpen, setIsOnboardingModalOpen] = useState<boolean>(false);
@@ -105,8 +110,41 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
     update();
     logisticsStore.refreshPartnerVerificationStatus(currentUser).then(() => update());
     const unsub = logisticsStore.subscribe(update);
-    return unsub;
+    const livePoll = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void logisticsStore.forceLiveRefresh().then(() => update()).catch(() => {});
+      }
+    }, 20000);
+    return () => {
+      unsub();
+      window.clearInterval(livePoll);
+    };
   }, [bidVehicleId, currentUser.id, currentUser.isTestAccount, currentUser.phone]);
+
+  const handleManualRefreshLoads = async () => {
+    if (refreshingLoads) return;
+    setRefreshingLoads(true);
+    try {
+      await logisticsStore.forceLiveRefresh();
+      setLoads(dedupeById(logisticsStore.getLoads()));
+      showToast('Load Board refreshed with latest open shipments.', 'success');
+    } finally {
+      setRefreshingLoads(false);
+    }
+  };
+
+  const buildPickupGoogleMapsUrl = (load: LoadItem) => {
+    if (
+      typeof load.pickup.lat === 'number' &&
+      typeof load.pickup.lng === 'number' &&
+      !Number.isNaN(load.pickup.lat) &&
+      !Number.isNaN(load.pickup.lng)
+    ) {
+      return `https://www.google.com/maps/dir/?api=1&destination=${load.pickup.lat},${load.pickup.lng}&travelmode=driving`;
+    }
+    const q = encodeURIComponent([load.pickup.address, load.pickup.city].filter(Boolean).join(', '));
+    return `https://www.google.com/maps/dir/?api=1&destination=${q}&travelmode=driving`;
+  };
 
   const hasCommissionLock = Boolean(liveUser.hasUnpaidCommission);
   const eligibleAssignedVehicles = useMemo(
@@ -325,7 +363,10 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
         return;
       }
       showToast(res.message, 'success');
-      onViewTrip(res.bookingId);
+      setAcceptedTripPrompt({
+        bookingId: res.bookingId,
+        load
+      });
     } finally {
       isAcceptingLoadRef.current = false;
       setAcceptingLoadId(null);
@@ -333,41 +374,104 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
   };
 
   return (
-    <div className="space-y-5 max-w-7xl mx-auto pb-16">
-      {/* Top Header */}
+    <div className="space-y-4 max-w-5xl mx-auto pb-24">
+      {/* Immediate Post-Accept "Go to Pickup & Navigate" Action Sheet */}
+      {acceptedTripPrompt && (
+        <div className="p-5 rounded-2xl bg-[#0B1120] text-white border-2 border-[#10B981] shadow-xl space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#10B981]">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>Load Accepted &amp; Assigned!</span>
+              </div>
+              <h2 className="text-lg sm:text-xl font-extrabold text-white">
+                {acceptedTripPrompt.load.pickup.city} → {acceptedTripPrompt.load.delivery.city}
+              </h2>
+              <p className="text-xs text-slate-300">
+                Pickup: {acceptedTripPrompt.load.pickup.address}, {acceptedTripPrompt.load.pickup.city}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAcceptedTripPrompt(null)}
+              className="text-slate-400 hover:text-white text-sm font-bold px-2 py-1 cursor-pointer"
+              aria-label="Close"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <a
+              href={buildPickupGoogleMapsUrl(acceptedTripPrompt.load)}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => onViewTrip(acceptedTripPrompt.bookingId)}
+              className="w-full h-14 px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-base flex items-center justify-center gap-2 shadow-lg shadow-orange-500/25 transition"
+            >
+              <Navigation className="w-5 h-5 shrink-0" />
+              <span>Go to Pickup &amp; Navigate</span>
+            </a>
+
+            <button
+              type="button"
+              onClick={() => {
+                const targetId = acceptedTripPrompt.bookingId;
+                setAcceptedTripPrompt(null);
+                onViewTrip(targetId);
+              }}
+              className="w-full h-14 px-4 rounded-xl bg-[#10B981] hover:bg-emerald-600 text-white font-bold text-base flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <Truck className="w-5 h-5 shrink-0" />
+              <span>Open Active Trip Console</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Top Header: Live Load Board Title + Refresh + Tab Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <button
-          onClick={onBack}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-300 hover:text-white transition cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Driver Dashboard</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <h1 className="text-lg sm:text-xl font-extrabold text-[#0B1120] tracking-tight">
+            Live Load Board
+          </h1>
+          <button
+            type="button"
+            onClick={handleManualRefreshLoads}
+            disabled={refreshingLoads}
+            className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-[#F97316] text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer transition"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[#F97316] ${refreshingLoads ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
 
         {/* Tab Switcher */}
-        <div className="flex items-center bg-slate-900 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
+        <div className="flex items-center bg-white p-1 rounded-xl border border-slate-200 text-xs font-bold shadow-2xs">
           <button
+            type="button"
             onClick={() => setActiveTab('available')}
-            className={`px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
+            className={`min-h-[38px] px-3.5 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
               activeTab === 'available'
-                ? 'bg-amber-500 text-slate-950 font-bold shadow'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-[#0B1120] text-white shadow-xs'
+                : 'text-slate-600 hover:text-[#0B1120]'
             }`}
           >
             <Package className="w-3.5 h-3.5" />
-            <span>Available Loads ({openLoads.length})</span>
+            <span>Open Loads ({openLoads.length})</span>
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab('my_bids')}
-            className={`px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
+            className={`min-h-[38px] px-3.5 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
               activeTab === 'my_bids'
-                ? 'bg-amber-500 text-slate-950 font-bold shadow'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-[#0B1120] text-white shadow-xs'
+                : 'text-slate-600 hover:text-[#0B1120]'
             }`}
           >
             <Send className="w-3.5 h-3.5" />
-            <span>My Submitted Bids ({myBids.length})</span>
+            <span>My Bids ({myBids.length})</span>
           </button>
         </div>
       </div>
@@ -454,53 +558,78 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
       {activeTab === 'available' && (
         <div className="space-y-4">
           {/* Filter Bar */}
-          <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-900 border border-slate-800 shadow-md space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-300">
-              <SlidersHorizontal className="w-4 h-4 text-amber-400" />
-              <span>Filter Loads by Route & Vehicle</span>
+          <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-3">
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#0B1120]">
+              <span className="inline-flex items-center gap-1.5">
+                <SlidersHorizontal className="w-4 h-4 text-[#F97316]" />
+                <span>Filter by Hub &amp; Vehicle</span>
+              </span>
+              {(selectedOrigin !== 'all' ||
+                selectedDestination !== 'all' ||
+                selectedVehicleType !== 'all' ||
+                returnLoadCity !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedOrigin('all');
+                    setSelectedDestination('all');
+                    setSelectedVehicleType('all');
+                    setReturnLoadCity('all');
+                  }}
+                  className="text-xs font-bold text-[#F97316] hover:underline cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
               <div>
-                <label className="text-slate-400 block mb-1 text-[10px]">Origin City</label>
+                <label className="text-slate-500 font-semibold block mb-1 text-[11px]">Origin City</label>
                 <select
                   value={selectedOrigin}
                   onChange={(e) => setSelectedOrigin(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-amber-500 text-xs"
+                  className="w-full h-11 bg-[#F8FAFC] border border-slate-300 rounded-xl px-2.5 text-[#0B1120] font-medium focus:outline-none focus:border-[#F97316]"
                 >
                   <option value="all">All Origins</option>
                   <option value="Guwahati">Guwahati</option>
                   <option value="Dibrugarh">Dibrugarh</option>
+                  <option value="Jorhat">Jorhat</option>
                   <option value="Tezpur">Tezpur</option>
                   <option value="Silchar">Silchar</option>
+                  <option value="Agartala">Agartala</option>
                   <option value="Shillong">Shillong</option>
                   <option value="Dimapur">Dimapur</option>
+                  <option value="Kolkata">Kolkata</option>
                 </select>
               </div>
 
               <div>
-                <label className="text-slate-400 block mb-1 text-[10px]">Destination City</label>
+                <label className="text-slate-500 font-semibold block mb-1 text-[11px]">Destination City</label>
                 <select
                   value={selectedDestination}
                   onChange={(e) => setSelectedDestination(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-amber-500 text-xs"
+                  className="w-full h-11 bg-[#F8FAFC] border border-slate-300 rounded-xl px-2.5 text-[#0B1120] font-medium focus:outline-none focus:border-[#F97316]"
                 >
                   <option value="all">All Destinations</option>
                   <option value="Guwahati">Guwahati</option>
                   <option value="Dibrugarh">Dibrugarh</option>
+                  <option value="Jorhat">Jorhat</option>
                   <option value="Tezpur">Tezpur</option>
                   <option value="Silchar">Silchar</option>
+                  <option value="Agartala">Agartala</option>
                   <option value="Shillong">Shillong</option>
                   <option value="Dimapur">Dimapur</option>
+                  <option value="Kolkata">Kolkata</option>
                 </select>
               </div>
 
               <div>
-                <label className="text-slate-400 block mb-1 text-[10px]">Vehicle Type</label>
+                <label className="text-slate-500 font-semibold block mb-1 text-[11px]">Vehicle Type</label>
                 <select
                   value={selectedVehicleType}
                   onChange={(e) => setSelectedVehicleType(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-amber-500 text-xs"
+                  className="w-full h-11 bg-[#F8FAFC] border border-slate-300 rounded-xl px-2.5 text-[#0B1120] font-medium focus:outline-none focus:border-[#F97316]"
                 >
                   <option value="all">All Vehicles</option>
                   <option value="tata_ace">Tata Ace (0.85T)</option>
@@ -513,16 +642,17 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
               </div>
 
               <div>
-                <label className="text-slate-400 block mb-1 text-[10px]">Return (Backhaul)</label>
+                <label className="text-slate-500 font-semibold block mb-1 text-[11px]">Return Load</label>
                 <select
                   value={returnLoadCity}
                   onChange={(e) => setReturnLoadCity(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-amber-500 text-xs"
+                  className="w-full h-11 bg-[#F8FAFC] border border-slate-300 rounded-xl px-2.5 text-[#0B1120] font-medium focus:outline-none focus:border-[#F97316]"
                 >
                   <option value="all">Any Return</option>
                   <option value="Guwahati">Return to Guwahati</option>
                   <option value="Dibrugarh">Return to Dibrugarh</option>
                   <option value="Silchar">Return to Silchar</option>
+                  <option value="Kolkata">Return to Kolkata</option>
                 </select>
               </div>
             </div>
@@ -531,17 +661,19 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
           {/* Loads Cards */}
           <div className="space-y-3">
             {openLoads.length === 0 ? (
-              <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center space-y-2">
-                <Package className="w-8 h-8 text-slate-600 mx-auto" />
-                <p className="text-xs font-semibold text-slate-300">No matching freight loads right now.</p>
+              <div className="p-8 rounded-2xl bg-white border border-slate-200 text-center space-y-2.5">
+                <Package className="w-9 h-9 text-slate-400 mx-auto" />
+                <p className="text-sm font-bold text-[#0B1120]">No matching open loads right now.</p>
+                <p className="text-xs text-slate-500">New Northeast loads auto-refresh every 20 seconds.</p>
                 <button
+                  type="button"
                   onClick={() => {
                     setSelectedOrigin('all');
                     setSelectedDestination('all');
                     setSelectedVehicleType('all');
                     setReturnLoadCity('all');
                   }}
-                  className="text-xs text-amber-400 hover:underline"
+                  className="text-xs font-bold text-[#F97316] hover:underline cursor-pointer"
                 >
                   Reset filters
                 </button>
@@ -646,26 +778,26 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <button
                         type="button"
-                        onClick={() => handleOpenBidModal(load)}
-                        className="w-full min-h-[50px] px-4 py-3 rounded-xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.99] text-white font-bold text-base transition flex items-center justify-center gap-2 shadow-md shadow-orange-500/20 cursor-pointer"
+                        onClick={() => handleInstantAcceptLoad(load)}
+                        disabled={acceptingLoadId === load.id}
+                        className="w-full min-h-[50px] px-4 py-3 rounded-xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.99] text-white font-bold text-base transition flex items-center justify-center gap-2 shadow-md shadow-orange-500/20 cursor-pointer disabled:opacity-60"
                       >
-                        <Send className="w-4 h-4" />
-                        <span>Place Bid / Quote</span>
+                        <Zap className="w-4 h-4" />
+                        <span>
+                          {acceptingLoadId === load.id
+                            ? 'Assigning Load...'
+                            : load.targetBudgetInr
+                            ? `Accept Load · ₹${load.targetBudgetInr.toLocaleString('en-IN')}`
+                            : 'Accept Load'}
+                        </span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleInstantAcceptLoad(load)}
-                        disabled={acceptingLoadId === load.id}
-                        className="w-full min-h-[50px] px-4 py-3 rounded-xl bg-[#0B1120] hover:bg-slate-800 active:scale-[0.99] text-white font-bold text-base transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                        onClick={() => handleOpenBidModal(load)}
+                        className="w-full min-h-[50px] px-4 py-3 rounded-xl bg-[#0B1120] hover:bg-slate-800 active:scale-[0.99] text-white font-bold text-base transition flex items-center justify-center gap-2 cursor-pointer"
                       >
-                        <Zap className="w-4 h-4 text-[#10B981]" />
-                        <span>
-                          {load.pricingMode === 'instant_fixed'
-                            ? 'Accept Load Now'
-                            : load.targetBudgetInr
-                            ? `Accept @ ₹${load.targetBudgetInr.toLocaleString('en-IN')}`
-                            : 'Accept Load'}
-                        </span>
+                        <Send className="w-4 h-4 text-[#F97316]" />
+                        <span>Place Bid</span>
                       </button>
                     </div>
                   )}
@@ -783,19 +915,38 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
                       )}
 
                       {isAwarded && (
-                        <button
-                          onClick={() => {
-                            if (matchedLoad?.assignedBookingId) {
-                              onViewTrip(matchedLoad.assignedBookingId);
-                            } else {
-                              onViewTrip('booking_01');
-                            }
-                          }}
-                          className="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-500/20 cursor-pointer active:scale-95"
-                        >
-                          <Navigation className="w-3.5 h-3.5" />
-                          <span>Open Active Trip</span>
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {matchedLoad && (
+                            <a
+                              href={buildPickupGoogleMapsUrl(matchedLoad)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => {
+                                if (matchedLoad.assignedBookingId) {
+                                  onViewTrip(matchedLoad.assignedBookingId);
+                                }
+                              }}
+                              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-xs flex items-center gap-1.5 shadow-sm"
+                            >
+                              <Navigation className="w-3.5 h-3.5" />
+                              <span>Go to Pickup &amp; Navigate</span>
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (matchedLoad?.assignedBookingId) {
+                                onViewTrip(matchedLoad.assignedBookingId);
+                              } else {
+                                onViewTrip('booking_01');
+                              }
+                            }}
+                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#10B981] hover:bg-emerald-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer active:scale-95"
+                          >
+                            <Truck className="w-3.5 h-3.5" />
+                            <span>Open Active Trip</span>
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>

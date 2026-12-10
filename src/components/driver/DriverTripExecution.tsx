@@ -19,7 +19,9 @@ import {
   Image as ImageIcon,
   Bell,
   BellOff,
-  Send
+  Send,
+  History,
+  X
 } from 'lucide-react';
 import {
   Booking,
@@ -126,6 +128,11 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
   const [simStep, setSimStep] = useState(5);
   const [autoGpsEnabled, setAutoGpsEnabled] = useState<boolean>(true);
   const [lastGpsPingTime, setLastGpsPingTime] = useState<string | null>(null);
+  const [gpsLockReason, setGpsLockReason] = useState<string | null>(null);
+  const [retryingGps, setRetryingGps] = useState<boolean>(false);
+  const [tripSectionTab, setTripSectionTab] = useState<'active' | 'history'>('active');
+  const [pastTrips, setPastTrips] = useState<Booking[]>([]);
+  const [previewPodUrl, setPreviewPodUrl] = useState<string | null>(null);
   const [submittingPod, setSubmittingPod] = useState<boolean>(false);
   const [sendingReceiverOtp, setSendingReceiverOtp] = useState<boolean>(false);
   const [geofenceConfig, setGeofenceConfig] = useState<GeofenceZoneConfig>(() =>
@@ -175,6 +182,19 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
 
   useEffect(() => {
     const update = () => {
+      const currUser = logisticsStore.getCurrentUser();
+      if (currUser) {
+        const allMyPast = logisticsStore
+          .getBookings()
+          .filter(
+            (item) =>
+              (item.driverId === currUser.id || item.transporterId === currUser.id) &&
+              (item.status === 'completed' || item.status === 'delivered')
+          )
+          .sort((a, b) => new Date(b.completedAt || b.createdAt).getTime() - new Date(a.completedAt || a.createdAt).getTime());
+        setPastTrips(allMyPast);
+      }
+
       if (!bookingId) {
         setBooking(undefined);
         setLoad(undefined);
@@ -610,19 +630,42 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
     [booking, load, transmitGpsPoint]
   );
 
-  // Automatic real-time GPS sharing via watchPosition + 20-second getCurrentPosition fallback
-  // Syncs driverLocation: { lat, lng, heading, updatedAt } onto zuggi_loads during REACHED_PICKUP / IN_TRANSIT trips
+  const isMandatoryGpsStage = Boolean(
+    booking &&
+      (booking.status === 'at_pickup' ||
+        booking.status === 'loading' ||
+        booking.status === 'in_transit' ||
+        booking.status === 'at_destination')
+  );
+  const isGpsLocked = Boolean(isMandatoryGpsStage && gpsLockReason);
+
+  // Automatic real-time GPS sharing via watchPosition + 15-second getCurrentPosition sync
+  // Enforces mandatory live GPS lock whenever active trip is in REACHED_PICKUP / IN_TRANSIT
   useEffect(() => {
-    if (!autoGpsEnabled || !booking || !load) return;
-    if (booking.status === 'completed' || booking.status === 'cancelled') {
-      setAutoGpsEnabled(false);
+    if (!booking || !load) {
+      setGpsLockReason(null);
       return;
     }
+    if (booking.status === 'completed' || booking.status === 'cancelled') {
+      setAutoGpsEnabled(false);
+      setGpsLockReason(null);
+      return;
+    }
+
+    if (isMandatoryGpsStage && !autoGpsEnabled) {
+      setAutoGpsEnabled(true);
+    }
+    if (!autoGpsEnabled && !isMandatoryGpsStage) return;
+
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      if (isMandatoryGpsStage) {
+        setGpsLockReason('GPS hardware or browser Geolocation is unavailable on this device. Enable Location Services to continue trip.');
+      }
       return;
     }
 
     const handlePosition = (pos: GeolocationPosition, label: string, minIntervalMs = 0) => {
+      setGpsLockReason(null);
       const nowMs = Date.now();
       if (minIntervalMs > 0 && nowMs - lastWatchSentAtRef.current < minIntervalMs) {
         return;
@@ -650,10 +693,45 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
 
     const handleGeoError = (err: GeolocationPositionError) => {
       if (err.code === err.PERMISSION_DENIED) {
-        showToast('Location permission denied. Allow GPS in phone settings for live trip tracking.', 'error');
-        setAutoGpsEnabled(false);
+        if (isMandatoryGpsStage) {
+          setGpsLockReason(
+            'Location permission is denied. Enable GPS Location permission in phone/app settings to resume your trip.'
+          );
+        } else {
+          showToast('Location permission denied. Allow GPS in phone settings for live trip tracking.', 'error');
+          setAutoGpsEnabled(false);
+        }
+      } else if (err.code === err.POSITION_UNAVAILABLE && isMandatoryGpsStage) {
+        setGpsLockReason(
+          'Device GPS signal is turned off or unavailable. Switch ON Location / High-Accuracy GPS to continue.'
+        );
       }
     };
+
+    // Watch live browser permission revocations mid-trip
+    let permStatusObj: PermissionStatus | null = null;
+    if (navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: 'geolocation' as PermissionName })
+        .then((status) => {
+          permStatusObj = status;
+          if (status.state === 'denied' && isMandatoryGpsStage) {
+            setGpsLockReason(
+              'Location access is blocked. Turn on GPS permissions in Android/browser settings to unlock trip actions.'
+            );
+          }
+          status.onchange = () => {
+            if (status.state === 'denied' && isMandatoryGpsStage) {
+              setGpsLockReason(
+                'Location access was turned off mid-trip. Re-enable GPS to continue delivering this shipment.'
+              );
+            } else if (status.state === 'granted') {
+              setGpsLockReason(null);
+            }
+          };
+        })
+        .catch(() => {});
+    }
 
     // Primary continuous stream via watchPosition (throttled to ~12s between server writes)
     let watchId: number | null = null;
@@ -667,55 +745,265 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
       watchId = null;
     }
 
-    // Immediate fix + clean 20-second getCurrentPosition fallback interval
+    // Immediate fix + mandatory 15-second getCurrentPosition sync interval to zuggi_loads
     const pushFallbackFix = () => {
       navigator.geolocation.getCurrentPosition(
-        (pos) => handlePosition(pos, 'Phone Live GPS (20s)', 0),
+        (pos) => handlePosition(pos, 'Phone Live GPS (15s)', 0),
         handleGeoError,
         { enableHighAccuracy: true, maximumAge: 10_000, timeout: 15_000 }
       );
     };
 
     pushFallbackFix();
-    const intervalId = window.setInterval(pushFallbackFix, 20_000);
+    const intervalId = window.setInterval(pushFallbackFix, 15_000);
 
     return () => {
       if (watchId !== null) {
         navigator.geolocation.clearWatch(watchId);
       }
       window.clearInterval(intervalId);
+      if (permStatusObj) {
+        permStatusObj.onchange = null;
+      }
     };
-  }, [autoGpsEnabled, booking, load, transmitGpsPoint]);
+  }, [autoGpsEnabled, booking, load, isMandatoryGpsStage, transmitGpsPoint]);
+
+  const handleRetryMandatoryGps = useCallback(() => {
+    if (!booking || !load || retryingGps) return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsLockReason('Location Services are unavailable on this device.');
+      return;
+    }
+    setRetryingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setRetryingGps(false);
+        setGpsLockReason(null);
+        setAutoGpsEnabled(true);
+        const speedKmh =
+          pos.coords.speed != null && pos.coords.speed >= 0
+            ? Math.round(pos.coords.speed * 3.6)
+            : 0;
+        const heading =
+          pos.coords.heading != null && !Number.isNaN(pos.coords.heading)
+            ? Math.round(pos.coords.heading)
+            : 0;
+        void transmitGpsPoint(
+          booking,
+          load,
+          pos.coords.latitude,
+          pos.coords.longitude,
+          speedKmh,
+          heading,
+          'GPS Resumed by Partner',
+          false
+        );
+      },
+      (err) => {
+        setRetryingGps(false);
+        if (err.code === err.PERMISSION_DENIED) {
+          setGpsLockReason(
+            'GPS permission is still blocked. Open your phone Settings → Apps → Zuggi Partner → Permissions → Allow Location.'
+          );
+        } else {
+          setGpsLockReason(
+            'Could not lock GPS signal yet. Ensure Location / GPS is switched ON in your Android quick settings and tap Retry.'
+          );
+        }
+        showToast('Turn ON Location / GPS to continue your active trip.', 'error');
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 10_000 }
+    );
+  }, [booking, load, retryingGps, transmitGpsPoint]);
+
+  const renderTripSectionSwitcher = () => (
+    <div className="flex items-center justify-between gap-2 pb-1">
+      <h1 className="text-lg sm:text-xl font-extrabold text-[#0B1120] tracking-tight">My Trips</h1>
+      <div className="flex items-center bg-white p-1 rounded-xl border border-slate-200 text-xs font-bold shadow-2xs">
+        <button
+          type="button"
+          onClick={() => setTripSectionTab('active')}
+          className={`min-h-[38px] px-3.5 py-1.5 rounded-lg transition cursor-pointer inline-flex items-center gap-1.5 ${
+            tripSectionTab === 'active'
+              ? 'bg-[#0B1120] text-white shadow-xs'
+              : 'text-slate-600 hover:text-[#0B1120]'
+          }`}
+        >
+          <Navigation className="w-3.5 h-3.5" />
+          <span>Active Trip</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTripSectionTab('history')}
+          className={`min-h-[38px] px-3.5 py-1.5 rounded-lg transition cursor-pointer inline-flex items-center gap-1.5 ${
+            tripSectionTab === 'history'
+              ? 'bg-[#0B1120] text-white shadow-xs'
+              : 'text-slate-600 hover:text-[#0B1120]'
+          }`}
+        >
+          <History className="w-3.5 h-3.5" />
+          <span>Trip History ({pastTrips.length})</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  const renderPastTripsHistory = () => (
+    <div className="space-y-3">
+      {pastTrips.length === 0 ? (
+        <div className="p-8 rounded-2xl bg-white border border-slate-200 text-center space-y-2">
+          <History className="w-9 h-9 text-slate-400 mx-auto" />
+          <h3 className="text-base font-bold text-[#0B1120]">No Completed Trips Yet</h3>
+          <p className="text-xs text-slate-500 max-w-sm mx-auto">
+            Completed deliveries with signed e-POD and commission settlement status will be archived right here.
+          </p>
+        </div>
+      ) : (
+        pastTrips.map((trip) => {
+          const tripLoad = logisticsStore.getLoadById(trip.loadId);
+          const trackingLabel = tripLoad?.trackingCode || `#${trip.id.slice(-8).toUpperCase()}`;
+          const commissionDue =
+            Number(trip.driverCommissionDueInr ?? trip.partnerCommissionAmount ?? trip.platformCommissionInr) ||
+            Math.round((Number(trip.totalAgreedAmountInr) || 0) * 0.05);
+          const commStatus = trip.driverCommissionStatus || (trip.paymentStatus === 'completed' ? 'paid' : 'settled');
+
+          return (
+            <article
+              key={trip.id}
+              className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b border-slate-100">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono tabular-nums text-xs font-extrabold text-[#F97316]">
+                      {trackingLabel}
+                    </span>
+                    <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      Completed
+                    </span>
+                  </div>
+                  <h3 className="text-base font-extrabold text-[#0B1120]">
+                    {trip.pickup.city} <span className="text-[#F97316]">→</span> {trip.delivery.city}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Shipper: <strong className="text-slate-700">{trip.pickup.contactName || 'Commercial Shipper'}</strong> ·{' '}
+                    {formatIstDateTime(trip.completedAt || trip.createdAt)}
+                  </p>
+                </div>
+
+                <div className="text-right shrink-0">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Freight Amount</span>
+                  <span className="font-mono tabular-nums text-lg font-extrabold text-emerald-700">
+                    ₹{(Number(trip.totalAgreedAmountInr) || 0).toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold font-mono tabular-nums">
+                    Commission: ₹{commissionDue.toLocaleString('en-IN')} ({String(commStatus).replace(/_/g, ' ')})
+                  </span>
+                </div>
+
+                {trip.podDocumentUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewPodUrl(trip.podDocumentUrl || null)}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#0B1120] hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5 text-[#F97316]" />
+                    <span>View e-POD</span>
+                  </button>
+                ) : (
+                  <span className="text-[11px] text-slate-400 font-medium">e-POD verified</span>
+                )}
+              </div>
+            </article>
+          );
+        })
+      )}
+
+      {previewPodUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPreviewPodUrl(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 bg-[#0B1120] text-white flex items-center justify-between">
+              <span className="text-sm font-bold">Signed Proof of Delivery (e-POD)</span>
+              <button
+                type="button"
+                onClick={() => setPreviewPodUrl(null)}
+                className="p-1 text-slate-300 hover:text-white cursor-pointer"
+                aria-label="Close e-POD preview"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-3 bg-slate-100">
+              <img
+                src={previewPodUrl}
+                alt="Signed Proof of Delivery"
+                className="w-full max-h-[70vh] object-contain rounded-xl bg-white"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  // If partner selected Trip History tab, render Past Trips directly
+  if (tripSectionTab === 'history') {
+    return (
+      <div className="space-y-4 max-w-4xl mx-auto pb-24">
+        {renderTripSectionSwitcher()}
+        {renderPastTripsHistory()}
+      </div>
+    );
+  }
 
   // Empty state when no active trip is assigned yet
   if (!booking || !load) {
     return (
-      <div className="max-w-lg mx-auto my-6 p-7 bg-white rounded-3xl border border-gray-200 shadow-lg text-center space-y-4">
-        <div className="w-16 h-16 rounded-2xl bg-[#FFF0F6] border border-[#E83E83]/25 flex items-center justify-center mx-auto text-[#E83E83]">
-          <Navigation className="w-8 h-8" />
-        </div>
-        <div className="space-y-1.5">
-          <h2 className="text-xl font-black text-[#171318]">No Active Trip Running</h2>
-          <p className="text-xs sm:text-sm text-[#77717A] leading-relaxed">
-            Once you accept an instant load or a shipper approves your freight quote, your live GPS trip console, navigation, and POD scanner will appear right here.
-          </p>
-        </div>
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
-          {onFindLoads && (
-            <button
-              onClick={onFindLoads}
-              className="w-full sm:w-auto px-5 py-3 rounded-xl bg-[#E83E83] hover:bg-[#d62e73] text-white text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer shadow-md shadow-[#E83E83]/25"
-            >
-              <Search className="w-4 h-4" />
-              <span>Find Available Loads</span>
-            </button>
-          )}
-          <button
-            onClick={onBack}
-            className="w-full sm:w-auto px-5 py-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#171318] text-xs font-bold transition cursor-pointer"
-          >
-            Back to Dashboard
-          </button>
+      <div className="space-y-4 max-w-4xl mx-auto pb-24">
+        {renderTripSectionSwitcher()}
+        <div className="max-w-lg mx-auto my-4 p-7 bg-white rounded-3xl border border-slate-200 shadow-sm text-center space-y-4">
+          <div className="w-16 h-16 rounded-2xl bg-orange-50 border border-orange-200 flex items-center justify-center mx-auto text-[#F97316]">
+            <Navigation className="w-8 h-8" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-xl font-extrabold text-[#0B1120]">No Active Trip Running</h2>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Accept a load from the Live Load Board or get awarded a bid to launch live Google Maps navigation, GPS tracking, and e-POD verification here.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
+            {onFindLoads && (
+              <button
+                type="button"
+                onClick={onFindLoads}
+                className="w-full sm:w-auto h-12 px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-bold flex items-center justify-center gap-2 transition cursor-pointer shadow-md shadow-orange-500/20"
+              >
+                <Search className="w-4 h-4" />
+                <span>Browse Load Board</span>
+              </button>
+            )}
+            {pastTrips.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setTripSectionTab('history')}
+                className="w-full sm:w-auto h-12 px-5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0B1120] text-sm font-bold flex items-center justify-center gap-2 transition cursor-pointer"
+              >
+                <History className="w-4 h-4" />
+                <span>View Past Trips ({pastTrips.length})</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -822,6 +1110,12 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
 
   // Handle advancing through the driver workflow
   const handleAdvanceMilestone = (nextStatus: Booking['status']) => {
+    if (isGpsLocked) {
+      const msg = 'Location Off — Turn ON GPS to continue trip progression.';
+      setStatusFeedback({ text: msg, error: true });
+      showToast(msg, 'error');
+      return;
+    }
     if (nextStatus === 'at_pickup' && pickupGeofenceBlocked) {
       const msg = `Move within 400m of location to unlock (Currently ${formatKmLabel(pickupDistanceMeters)} km away)`;
       setStatusFeedback({ text: msg, error: true });
@@ -894,6 +1188,13 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
   const handleVerifyOtpAndComplete = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submittingPod) return;
+
+    if (isGpsLocked) {
+      const err = 'Location Off — Turn ON GPS to upload e-POD and mark delivery complete.';
+      setStatusFeedback({ text: err, error: true });
+      showToast(err, 'error');
+      return;
+    }
 
     if (deliveryGeofenceBlocked) {
       const err = `Move within 400m of location to unlock (Currently ${formatKmLabel(deliveryDistanceMeters)} km away)`;
@@ -987,8 +1288,61 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
     booking.delivery.city
   );
 
+  const isHeadingToPickup =
+    booking.status === 'assigned' ||
+    booking.status === 'en_route_pickup' ||
+    booking.status === 'at_pickup' ||
+    booking.status === 'loading';
+  const activeNavUrl = isHeadingToPickup ? pickupNavUrl : dropNavUrl;
+  const activeNavTargetLabel = isHeadingToPickup
+    ? `Pickup: ${booking.pickup.address}, ${booking.pickup.city}`
+    : `Drop: ${booking.delivery.address}, ${booking.delivery.city}`;
+
   return (
-    <div className="space-y-5 max-w-4xl mx-auto pb-24">
+    <div className="space-y-4 max-w-4xl mx-auto pb-24">
+      {/* MANDATORY IN-TRANSIT GPS LOCK BLOCKING ALERT MODAL */}
+      {isGpsLocked && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="gps-lock-title"
+          className="fixed inset-0 z-[100] bg-rose-950/95 backdrop-blur-md flex items-center justify-center p-5"
+        >
+          <div className="w-full max-w-md rounded-3xl bg-white text-[#0B1120] p-6 shadow-2xl border-2 border-rose-500 space-y-5 text-center">
+            <div className="w-16 h-16 rounded-2xl bg-rose-100 border border-rose-300 text-rose-600 flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-9 h-9" />
+            </div>
+            <div className="space-y-2">
+              <span className="inline-block px-3 py-1 rounded-full bg-rose-100 text-rose-800 text-[11px] font-extrabold uppercase tracking-wider">
+                Mandatory In-Transit GPS Guard
+              </span>
+              <h2 id="gps-lock-title" className="text-xl font-extrabold text-rose-900">
+                Location Off — Turn On GPS to Continue Trip
+              </h2>
+              <p className="text-sm text-slate-600 leading-relaxed">
+                {gpsLockReason}
+              </p>
+              <p className="text-xs text-slate-500">
+                Live GPS tracking is strictly required while a Zuggi shipment is in transit so shippers receive live location updates and e-POD verification remains valid.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleRetryMandatoryGps}
+              disabled={retryingGps}
+              className="w-full h-14 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-[0.99] disabled:opacity-60 text-white font-extrabold text-base flex items-center justify-center gap-2 transition cursor-pointer shadow-lg shadow-rose-600/25"
+            >
+              <LocateFixed className={`w-5 h-5 ${retryingGps ? 'animate-spin' : ''}`} />
+              <span>{retryingGps ? 'Checking GPS Signal...' : 'Turn On GPS & Retry Signal'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Active Trip / Trip History Switcher */}
+      {renderTripSectionSwitcher()}
+
       {/* Hidden native camera / gallery file inputs */}
       <input
         ref={loadingFileInputRef}
@@ -1007,36 +1361,45 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
         className="hidden"
       />
 
-      {/* Top Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <button
-          onClick={onBack}
-          className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#0B1120] border border-slate-800 text-xs font-bold text-white hover:bg-slate-900 transition cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Desk</span>
-        </button>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {autoGpsEnabled && booking.status !== 'completed' && booking.status !== 'cancelled' && (
-            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-xs">
-              <Radio className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Live GPS Sharing Active</span>
-              {lastGpsPingTime && (
-                <span className="font-mono text-[10px] text-emerald-700 ml-0.5">
-                  ({lastGpsPingTime})
+      {/* Active Trip Control & Prominent Google Maps Navigation Card */}
+      {booking.status !== 'completed' && booking.status !== 'cancelled' && (
+        <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono tabular-nums text-xs font-extrabold text-[#F97316]">
+                  {load.trackingCode || `#${booking.id.slice(-8).toUpperCase()}`}
                 </span>
-              )}
-            </span>
-          )}
-          <span className="text-[11px] font-mono text-slate-600 bg-white px-2.5 py-1 rounded-full border border-slate-200">
-            Assigned: {formatIstDateTime(booking.createdAt)}
-          </span>
-          <span className="text-xs font-black uppercase px-3 py-1 rounded-full bg-[#F97316] text-white shadow-sm">
-            {booking.status.replace(/_/g, ' ')}
-          </span>
+                <span className="text-[11px] font-extrabold uppercase px-2.5 py-0.5 rounded-md bg-[#0B1120] text-white">
+                  {booking.status.replace(/_/g, ' ')}
+                </span>
+              </div>
+              <h2 className="text-lg font-extrabold text-[#0B1120] mt-1">
+                {booking.pickup.city} <span className="text-[#F97316]">→</span> {booking.delivery.city}
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">{activeNavTargetLabel}</p>
+            </div>
+
+            {autoGpsEnabled && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200">
+                <Radio className="w-3.5 h-3.5 text-[#10B981]" />
+                <span>Live GPS On{lastGpsPingTime ? ` · ${lastGpsPingTime}` : ''}</span>
+              </span>
+            )}
+          </div>
+
+          <a
+            href={activeNavUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full h-14 px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.99] text-white font-extrabold text-base flex items-center justify-center gap-2.5 shadow-lg shadow-orange-500/25 transition"
+          >
+            <Navigation className="w-5 h-5 shrink-0" />
+            <span>Open Google Maps Navigation</span>
+            <ExternalLink className="w-4 h-4 shrink-0 opacity-90" />
+          </a>
         </div>
-      </div>
+      )}
 
       {statusFeedback && (
         <div
@@ -1206,15 +1569,24 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
             {booking.status !== 'completed' && booking.status !== 'cancelled' && (
               <button
                 type="button"
-                onClick={() => setAutoGpsEnabled((prev) => !prev)}
-                className={`px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer border ${
+                disabled={isMandatoryGpsStage}
+                onClick={() => {
+                  if (isMandatoryGpsStage) {
+                    showToast('Live GPS cannot be disabled during active transit.', 'info');
+                    return;
+                  }
+                  setAutoGpsEnabled((prev) => !prev);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition border ${
                   autoGpsEnabled
                     ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
                     : 'bg-white text-[#171318] border-gray-300 hover:bg-gray-50'
-                }`}
+                } ${isMandatoryGpsStage ? 'cursor-default opacity-95' : 'cursor-pointer'}`}
               >
                 <LocateFixed className="w-3.5 h-3.5" />
-                <span>{autoGpsEnabled ? 'Auto GPS: ON' : 'Start Auto GPS'}</span>
+                <span>
+                  {isMandatoryGpsStage ? 'GPS Locked ON (In-Transit)' : autoGpsEnabled ? 'Auto GPS: ON' : 'Start Auto GPS'}
+                </span>
               </button>
             )}
             <span className="font-mono text-xs font-bold text-[#171318] bg-white px-2.5 py-1.5 rounded-xl border border-gray-200">
@@ -1437,10 +1809,11 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
 
             <button
               onClick={() => handleAdvanceMilestone('in_transit')}
-              className="w-full py-4 rounded-2xl bg-[#E83E83] hover:bg-[#d62e73] active:scale-98 text-white font-black text-sm uppercase tracking-wider shadow-xl shadow-[#E83E83]/25 flex items-center justify-center gap-2 transition cursor-pointer"
+              disabled={isGpsLocked}
+              className="w-full py-4 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed active:scale-98 text-white font-black text-sm uppercase tracking-wider shadow-xl shadow-orange-500/25 flex items-center justify-center gap-2 transition cursor-pointer"
             >
               <Truck className="w-5 h-5" />
-              <span>Confirm Loading &amp; Start Journey</span>
+              <span>Confirm Loading &amp; Start Transit</span>
             </button>
           </div>
         )}
@@ -1513,7 +1886,7 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 onClick={() => handleAdvanceMilestone('at_destination')}
-                disabled={deliveryGeofenceBlocked}
+                disabled={deliveryGeofenceBlocked || isGpsLocked}
                 className="py-4 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed active:scale-98 text-slate-950 font-black text-xs sm:text-sm uppercase tracking-wider shadow-xl shadow-emerald-500/20 flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <MapPin className="w-5 h-5" />
@@ -1624,7 +1997,7 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
 
             <button
               type="submit"
-              disabled={deliveryGeofenceBlocked || submittingPod || !podPhotoDataUrl || deliveryOtpInput.trim().length < 4}
+              disabled={deliveryGeofenceBlocked || isGpsLocked || submittingPod || !podPhotoDataUrl || deliveryOtpInput.trim().length < 4}
               className="w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed active:scale-98 text-slate-950 font-black text-sm uppercase tracking-wider shadow-xl shadow-emerald-500/20 flex items-center justify-center gap-2 transition cursor-pointer"
             >
               <CheckCircle2 className="w-5 h-5" />

@@ -115,8 +115,11 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
 
   // Pre-onboarding Swiggy/Shipsy-style Device Permissions Gate (shown before Step 1 if not yet acknowledged)
   const [showPermissionsGate, setShowPermissionsGate] = useState<boolean>(() => {
-    if (isPendingReview) return false;
-    if (liveUser.onboardingCompleted && !isRejected) return false;
+    const normalizedKyc = String(liveUser.kycStatus || liveUser.kyc_status || '').trim().toUpperCase();
+    const isUnverifiedOrNotStarted =
+      !liveUser.onboardingCompleted || normalizedKyc === 'UNVERIFIED' || normalizedKyc === 'NOT_STARTED';
+    if (isPendingReview && !isUnverifiedOrNotStarted) return false;
+    if (liveUser.onboardingCompleted && !isRejected && !isUnverifiedOrNotStarted) return false;
     if (liveUser.devicePermissions?.acknowledged) return false;
     return !hasAcknowledgedPartnerPermissions(liveUser.id);
   });
@@ -1179,7 +1182,7 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
                   </>
                 ) : (
                   <>
-                    <span>Grant Permissions &amp; Continue</span>
+                    <span>Allow Permissions &amp; Start Onboarding</span>
                     <ArrowRight className="w-5 h-5" />
                   </>
                 )}
@@ -1354,17 +1357,17 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
                     setStep(flagged?.step || 2);
                     setIsEditingWizard(true);
                   }}
-                  className="min-h-[48px] px-5 py-3 rounded-xl bg-[#E83E83] hover:bg-[#d12f72] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
+                  className="min-h-[48px] px-5 py-3 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap shadow-md shadow-orange-500/20"
                 >
                   <Upload className="w-4 h-4" />
-                  <span>Edit &amp; Re-Upload Documents</span>
+                  <span>Fix &amp; Re-Submit</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={handleRefreshStatus}
                   disabled={checkingStatus}
-                  className="min-h-[48px] px-5 py-3 rounded-xl bg-[#171318] hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
+                  className="min-h-[48px] px-5 py-3 rounded-xl bg-[#0B1120] hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
                 >
                   <RefreshCw className={`w-4 h-4 ${checkingStatus ? 'animate-spin' : ''}`} />
                   <span>{checkingStatus ? 'Checking Status...' : 'Refresh Verification Status'}</span>
@@ -2335,7 +2338,7 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
               ) : step === 6 ? (
                 <>
                   <FileCheck2 className="w-5 h-5" />
-                  <span>Accept &amp; Submit</span>
+                  <span>Submit for Verification</span>
                 </>
               ) : (
                 <>

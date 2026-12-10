@@ -14,7 +14,9 @@ import {
   Smartphone,
   Copy,
   Check,
-  AlertCircle
+  AlertCircle,
+  Printer,
+  X
 } from 'lucide-react';
 import { Booking, BusinessPaymentSettings, Settlement, User } from '../../types';
 import { logisticsStore } from '../../services/store';
@@ -25,6 +27,8 @@ import {
   type VendorWalletResponse
 } from '../../services/escrowClient';
 import { FleetEscrowTimelineCard } from '../escrow/FleetEscrowTimelineCard';
+import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
+import { formatIstDateTime } from '../../utils/dateTime';
 
 interface DriverEarningsProps {
   currentUser: User;
@@ -59,6 +63,8 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
   const [escrowWallet, setEscrowWallet] = useState<VendorWalletResponse | null>(null);
   const [registeringVendor, setRegisteringVendor] = useState<boolean>(false);
   const [vendorSyncMsg, setVendorSyncMsg] = useState<string | null>(null);
+  const [invoiceModalBooking, setInvoiceModalBooking] = useState<Booking | null>(null);
+  const partnerCode = resolveDisplayPartnerId(liveUser);
 
   const loadEscrowWallet = () => {
     escrowClient
@@ -216,55 +222,169 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
   };
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-16">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <button
-          onClick={onBack}
-          className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-300 hover:text-white transition cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Driver Desk</span>
-        </button>
+    <div className="space-y-5 max-w-5xl mx-auto pb-24">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <IndianRupee className="w-5 h-5 text-[#F97316]" />
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#0B1120] tracking-tight">
+              Earnings, Commission &amp; Invoices
+            </h1>
+          </div>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Partner ID <span className="font-mono font-bold text-[#0B1120]">{partnerCode}</span> · Trip payouts, commission ledger &amp; printable GST/Freight invoices
+          </p>
+        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {onNavigateToHistory && (
-            <button
-              onClick={onNavigateToHistory}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-semibold border border-slate-700 transition cursor-pointer"
-            >
-              <History className="w-4 h-4 text-emerald-400" />
-              <span>Trip History & PODs</span>
-            </button>
-          )}
-
+        <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
             onClick={handleExportCsv}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E83E83] hover:bg-[#d62e73] text-white text-xs font-bold shadow-md transition cursor-pointer"
+            className="min-h-[40px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1120] hover:bg-slate-800 text-white text-xs font-bold shadow-xs transition cursor-pointer"
             title="Export settlements, Section 194C TDS deductions, and UTR codes into CSV format for Tally, Excel, or CA accounting"
           >
-            <FileSpreadsheet className="w-4 h-4" />
-            <span>Export CSV (Excel / Tally)</span>
+            <FileSpreadsheet className="w-4 h-4 text-[#F97316]" />
+            <span>Export CSV</span>
           </button>
 
           <button
+            type="button"
             onClick={() => window.print()}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-gray-50 text-[#171318] text-xs font-semibold border border-gray-200 transition cursor-pointer"
+            className="min-h-[40px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-[#0B1120] text-xs font-bold border border-slate-200 transition cursor-pointer"
           >
             <Download className="w-4 h-4" />
-            <span>Download Statement</span>
+            <span>Print Statement</span>
           </button>
         </div>
       </div>
 
-      <div>
-        <div className="flex flex-wrap items-center gap-2">
-          <IndianRupee className="w-5 h-5 text-[#E83E83]" />
-          <h2 className="text-lg sm:text-xl font-extrabold text-[#171318]">Fleet Earnings &amp; Payouts</h2>
+      {/* PRIMARY PARTNER FINANCIAL SUMMARY CARDS */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="p-4 sm:p-5 rounded-2xl bg-[#0B1120] text-white border border-slate-800 shadow-md space-y-1">
+          <span className="text-xs font-semibold text-slate-300 block">Total Income Earned on Zuggi</span>
+          <span className="text-2xl sm:text-3xl font-extrabold text-white font-mono tabular-nums block">
+            ₹{totalNetFleetEarnings.toLocaleString('en-IN')}
+          </span>
+          <span className="text-[11px] text-slate-400 block font-mono tabular-nums">
+            Gross Freight: ₹{totalGross.toLocaleString('en-IN')} · {driverBookings.length} trip(s)
+          </span>
         </div>
-        <p className="text-xs text-[#77717A] mt-1">
-          Automated 70/30 Cashfree Easy Split escrow: 70% loading advance released on Digital LR and 30% balance released on Proof of Delivery.
-        </p>
+
+        <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-1">
+          <span className="text-xs font-semibold text-slate-500 block">Net Payout Received</span>
+          <span className="text-2xl sm:text-3xl font-extrabold text-[#10B981] font-mono tabular-nums block">
+            ₹{totalDisbursed.toLocaleString('en-IN')}
+          </span>
+          <span className="text-[11px] text-slate-500 block">
+            Direct Bank / UPI &amp; Settled Payouts
+          </span>
+        </div>
+
+        <div className="p-4 sm:p-5 rounded-2xl bg-white border border-amber-200 shadow-xs space-y-2">
+          <div>
+            <span className="text-xs font-semibold text-amber-800 block">Pending Commission Due</span>
+            <span className="text-2xl sm:text-3xl font-extrabold text-[#F97316] font-mono tabular-nums block">
+              ₹{totalCashCommissionDue.toLocaleString('en-IN')}
+            </span>
+          </div>
+          {totalCashCommissionDue > 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                const el = document.getElementById('partner-commission-settle-panel');
+                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }}
+              className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold transition cursor-pointer"
+            >
+              Pay / Settle Commission (UPI / UTR)
+            </button>
+          ) : (
+            <span className="text-[11px] font-semibold text-emerald-700 inline-flex items-center gap-1">
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981]" />
+              <span>All platform commissions settled</span>
+            </span>
+          )}
+        </div>
       </div>
+
+      {/* TRIP-WISE LEDGER WITH VIEW / DOWNLOAD COMMERCIAL FREIGHT & COMMISSION INVOICE */}
+      <section className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm sm:text-base font-extrabold text-[#0B1120] flex items-center gap-2">
+              <FileText className="w-4 h-4 text-[#F97316]" />
+              <span>Trip-Wise Freight &amp; Commission Ledger</span>
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Gross freight, Zuggi platform commission (5%), net earning, and printable commercial invoice per trip.
+            </p>
+          </div>
+          <span className="text-xs font-mono font-bold text-slate-500">
+            {driverBookings.length} Trip(s)
+          </span>
+        </div>
+
+        {driverBookings.length === 0 ? (
+          <div className="p-8 text-center space-y-1.5">
+            <FileText className="w-8 h-8 text-slate-300 mx-auto" />
+            <p className="text-sm font-bold text-[#0B1120]">No trip invoices yet</p>
+            <p className="text-xs text-slate-500 max-w-sm mx-auto">
+              Once you accept and complete loads on Zuggi, each trip&apos;s freight breakdown and printable commercial invoice will appear here.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {driverBookings.map((b) => {
+              const tripLoad = logisticsStore.getLoadById(b.loadId);
+              const tripCode = tripLoad?.trackingCode || `ZUG-LD-${b.id.replace(/\D/g, '').slice(-4) || b.id.slice(-4).toUpperCase()}`;
+              const gross = Number(b.totalAgreedAmountInr) || 0;
+              const comm =
+                Number(b.partnerCommissionAmount ?? b.platformCommissionInr ?? b.driverCommissionDueInr) ||
+                Math.round(gross * 0.05);
+              const netEarn = Number(b.netDriverPayableInr) || Math.max(0, gross - comm);
+              const commPct = gross > 0 ? Math.round((comm / gross) * 100) : 5;
+
+              return (
+                <div
+                  key={b.id}
+                  className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 transition"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono tabular-nums text-xs font-extrabold text-[#F97316]">
+                        {tripCode}
+                      </span>
+                      <span className="text-sm font-extrabold text-[#0B1120]">
+                        {b.pickup.city} → {b.delivery.city}
+                      </span>
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
+                        {b.status.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 font-mono tabular-nums">
+                      <span>Gross: <strong className="text-[#0B1120]">₹{gross.toLocaleString('en-IN')}</strong></span>
+                      <span>Commission ({commPct}%): <strong className="text-amber-700">-₹{comm.toLocaleString('en-IN')}</strong></span>
+                      <span>Net Earning: <strong className="text-emerald-700">₹{netEarn.toLocaleString('en-IN')}</strong></span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 font-mono">
+                      {formatIstDateTime(b.completedAt || b.createdAt)}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setInvoiceModalBooking(b)}
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-[#0B1120] hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-[#F97316]" />
+                    <span>View / Download Invoice</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* LIVE 70/30 CASHFREE ESCROW WALLET */}
       <section className="rounded-xl bg-white border border-slate-200 shadow-xs overflow-hidden">
@@ -444,7 +564,10 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
 
       {/* ZUGGI 5% CASH-TRIP COMMISSION SETTLEMENT PANEL */}
       {cashCommissionBookings.length > 0 && (
-        <div className="p-5 rounded-2xl bg-slate-900 border border-amber-500/40 shadow-xl space-y-4">
+        <div
+          id="partner-commission-settle-panel"
+          className="p-5 rounded-2xl bg-slate-900 border border-amber-500/40 shadow-xl space-y-4"
+        >
           <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-800">
             <div>
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
@@ -780,6 +903,162 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
           </div>
         )}
       </div>
+
+      {/* PRINTABLE / PDF-READY COMMERCIAL FREIGHT & COMMISSION INVOICE MODAL */}
+      {invoiceModalBooking && (() => {
+        const invLoad = logisticsStore.getLoadById(invoiceModalBooking.loadId);
+        const invVehicle = logisticsStore.getVehicleById(invoiceModalBooking.vehicleId);
+        const invTripCode =
+          invLoad?.trackingCode ||
+          `ZUG-LD-${invoiceModalBooking.id.replace(/\D/g, '').slice(-4) || invoiceModalBooking.id.slice(-4).toUpperCase()}`;
+        const invGross = Number(invoiceModalBooking.totalAgreedAmountInr) || 0;
+        const invComm =
+          Number(
+            invoiceModalBooking.partnerCommissionAmount ??
+              invoiceModalBooking.platformCommissionInr ??
+              invoiceModalBooking.driverCommissionDueInr
+          ) || Math.round(invGross * 0.05);
+        const invCommPct = invGross > 0 ? Math.round((invComm / invGross) * 100) : 5;
+        const invNet = Number(invoiceModalBooking.netDriverPayableInr) || Math.max(0, invGross - invComm);
+        const invNumber = `ZUG-INV-${invTripCode.replace(/[^A-Z0-9]/g, '').slice(-6)}`;
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+            onClick={() => setInvoiceModalBooking(null)}
+          >
+            <div
+              className="bg-white text-[#0B1120] rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden my-auto border border-slate-200"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Modal Top Action Bar */}
+              <div className="no-print px-5 py-3.5 bg-[#0B1120] text-white flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-[#F97316]" />
+                  <span className="text-sm font-bold">Commercial Freight &amp; Commission Invoice</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Print / Save PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInvoiceModalBooking(null)}
+                    className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
+                    aria-label="Close invoice"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Printable Invoice Body */}
+              <div className="p-6 sm:p-8 space-y-6">
+                <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-slate-200">
+                  <div>
+                    <div className="text-xl font-extrabold tracking-tight text-[#0B1120]">
+                      ZUGGI <span className="text-[#F97316]">FREIGHT</span>
+                    </div>
+                    <p className="text-xs text-slate-600 mt-1">
+                      Zuggi Commercial Goods Transportation
+                      <br />
+                      Beltola Wholesale Logistics Hub, GS Road, Guwahati, Assam 781028
+                      <br />
+                      Helpline: +91 96789 44132 · support@zuggi.in
+                    </p>
+                  </div>
+                  <div className="sm:text-right space-y-1">
+                    <span className="inline-block px-2.5 py-1 rounded-md bg-orange-50 text-[#F97316] border border-orange-200 text-[11px] font-extrabold uppercase">
+                      Freight &amp; Commission Advice
+                    </span>
+                    <div className="font-mono tabular-nums text-sm font-extrabold text-[#0B1120]">
+                      Invoice #{invNumber}
+                    </div>
+                    <div className="text-xs text-slate-500 font-mono">
+                      Date: {formatIstDateTime(invoiceModalBooking.completedAt || invoiceModalBooking.createdAt)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Partner & Trip Metadata Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                  <div className="p-4 rounded-xl bg-[#F8FAFC] border border-slate-200 space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-slate-500 block">Fleet / Driver Partner</span>
+                    <div className="text-sm font-extrabold text-[#0B1120]">{liveUser.name || 'Zuggi Partner'}</div>
+                    <div className="font-mono text-slate-700">Partner ID: <strong>{partnerCode}</strong></div>
+                    <div className="font-mono text-slate-600">Mobile: {liveUser.phone}</div>
+                    <div className="font-mono text-slate-700">
+                      Truck No: <strong>{invVehicle?.registrationNumber || liveUser.rcNumber || 'Registered Truck'}</strong>
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-[#F8FAFC] border border-slate-200 space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-slate-500 block">Trip &amp; Route Details</span>
+                    <div className="font-mono text-sm font-extrabold text-[#F97316]">{invTripCode}</div>
+                    <div className="text-sm font-bold text-[#0B1120]">
+                      {invoiceModalBooking.pickup.city} → {invoiceModalBooking.delivery.city}
+                    </div>
+                    <div className="text-slate-600">
+                      Cargo: {invoiceModalBooking.goodsDescription || 'Commercial Freight'} ({invoiceModalBooking.weightKg} kg)
+                    </div>
+                    <div className="text-slate-500">
+                      Shipper: {invoiceModalBooking.pickup.contactName || 'Verified Shipper'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Financial Breakdown Table */}
+                <div className="rounded-xl border border-slate-200 overflow-hidden">
+                  <table className="w-full text-left text-xs sm:text-sm">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                      <tr>
+                        <th className="py-3 px-4">Description</th>
+                        <th className="py-3 px-4 text-right">Amount (INR)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      <tr>
+                        <td className="py-3 px-4 font-semibold text-[#0B1120]">
+                          Gross Commercial Freight ({invoiceModalBooking.pickup.city} to {invoiceModalBooking.delivery.city})
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-[#0B1120]">
+                          ₹{invGross.toLocaleString('en-IN')}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-3 px-4 text-slate-600">
+                          Zuggi Platform Dispatch Commission ({invCommPct}%)
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-rose-700">
+                          -₹{invComm.toLocaleString('en-IN')}
+                        </td>
+                      </tr>
+                      <tr className="bg-emerald-50/70">
+                        <td className="py-3.5 px-4 font-extrabold text-[#0B1120]">
+                          Net Partner Freight Earning
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono tabular-nums text-base font-extrabold text-emerald-700">
+                          ₹{invNet.toLocaleString('en-IN')}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <span>Computer-generated Partner Settlement Advice by Zuggi Freight Exchange.</span>
+                  <span className="font-mono font-semibold text-[#0B1120]">Status: {invoiceModalBooking.status.replace(/_/g, ' ').toUpperCase()}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

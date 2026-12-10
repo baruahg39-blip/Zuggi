@@ -115,6 +115,7 @@ app.get('/manifest.json', serveManifest('manifest.json'));
 app.get('/manifest.webmanifest', serveManifest('manifest.json'));
 app.get('/driver-manifest.json', serveManifest('driver-manifest.json'));
 app.get('/manifest-partner.json', serveManifest('driver-manifest.json'));
+app.get('/partner-manifest.json', serveManifest('partner-manifest.json'));
 
 // Dedicated Driver & Fleet App alias route redirecting cleanly to /partner
 app.get(['/driver-app', '/driver-app/*'], (_req, res) => {

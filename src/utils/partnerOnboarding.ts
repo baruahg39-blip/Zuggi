@@ -78,6 +78,25 @@ export function isPartnerKycRejected(user?: User | null): boolean {
   return kyc === 'REJECTED' || user.accountStatus === 'rejected';
 }
 
+export function isPartnerKycPending(user?: User | null): boolean {
+  if (!user || !isPartnerUserRole(user.role)) return false;
+  if (isPartnerKycVerified(user) || isPartnerKycRejected(user)) return false;
+  const kyc = String(user.kycStatus || user.kyc_status || '').trim().toUpperCase();
+  return Boolean(user.onboardingCompleted) && (kyc === 'PENDING' || kyc === '');
+}
+
+/**
+ * Returns true whenever a signed-in partner must be routed into the Swiggy/Shipsy-style
+ * Device Permissions + 6-Step Onboarding Wizard or Verification Status screen instead of
+ * the Live Load Board / Bidding dashboard.
+ */
+export function shouldGatePartnerOnboarding(user?: User | null): boolean {
+  if (!user || !isPartnerUserRole(user.role)) return false;
+  if (!isPartnerKycVerified(user)) return true;
+  if (user.onboardingCompleted === false) return true;
+  return false;
+}
+
 /**
  * Generates a unique human-readable Partner ID (`ZUG-PRT-XXXX`, 1000–9999).
  * Uses a stable hash of phone/userId when provided so the same partner gets a consistent code,

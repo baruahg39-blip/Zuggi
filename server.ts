@@ -413,6 +413,9 @@ app.post('/api/auth/verify-otp', loginRateLimiter, async (req, res) => {
           ? String(cachedUser.role)
           : defaultRoleForNewUser;
       const partnerRole = isPartnerRole(initialRole);
+      const alreadyOnboarded = Boolean(cachedUser?.onboardingCompleted ?? false);
+      const initialKycUpper = partnerRole && !alreadyOnboarded ? 'NOT_STARTED' : 'PENDING';
+      const initialKycLower = partnerRole && !alreadyOnboarded ? 'not_started' : 'pending';
       userRecord = {
         ...(cachedUser || {}),
         id: cachedUser?.id || `usr_${clean10}`,
@@ -422,12 +425,12 @@ app.post('/api/auth/verify-otp', loginRateLimiter, async (req, res) => {
         role: initialRole,
         city: cachedUser?.city || 'Guwahati',
         state: cachedUser?.state || 'Assam',
-        kyc_status: 'pending',
-        kycStatus: 'PENDING',
+        kyc_status: initialKycLower,
+        kycStatus: initialKycUpper,
         ...(partnerRole
           ? {
               partnerCode: cachedUser?.partnerCode || computeServerPartnerCode(clean10),
-              onboardingCompleted: Boolean(cachedUser?.onboardingCompleted ?? false),
+              onboardingCompleted: alreadyOnboarded,
               onboardingStep: typeof cachedUser?.onboardingStep === 'number' ? cachedUser.onboardingStep : 1
             }
           : {}),

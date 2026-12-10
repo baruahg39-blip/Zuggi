@@ -54,7 +54,7 @@ import { PartnerAppEntry } from './components/partner/PartnerAppEntry';
 import { PartnerOnboardingWizard } from './components/partner/PartnerOnboardingWizard';
 import { ShieldAlert, LogIn, Lock, Truck, Building2, ArrowRight, ShieldCheck } from 'lucide-react';
 import { AppPortalMode, detectPortalMode, isPartnerRole, navigateToPortal } from './utils/portalMode';
-import { isPartnerKycVerified, isPartnerUserRole } from './utils/partnerOnboarding';
+import { isPartnerKycVerified, isPartnerUserRole, shouldGatePartnerOnboarding } from './utils/partnerOnboarding';
 import {
   areCoreDriverPermissionsGranted,
   getDevicePermissionsSnapshot,
@@ -196,6 +196,8 @@ export default function App() {
 
   useEffect(() => {
     if (!currentUser || !isPartnerRole(currentUser.role)) return;
+    // PartnerOnboardingWizard renders its own full-screen "Enable Essential Permissions" screen before Step 1
+    if (shouldGatePartnerOnboarding(currentUser)) return;
     if (hasAcknowledgedPartnerPermissions(currentUser.id)) return;
     let cancelled = false;
     getDevicePermissionsSnapshot().then((snap) => {
@@ -207,7 +209,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [currentUser?.id, currentUser?.role]);
+  }, [currentUser?.id, currentUser?.role, currentUser?.onboardingCompleted, currentUser?.kycStatus]);
 
   // Test Firestore Connection on boot per Skill constraint
   useEffect(() => {
@@ -464,23 +466,50 @@ export default function App() {
     );
   }
 
+  const isPartnerLoginView =
+    !currentUser &&
+    portalMode === 'partner' &&
+    !isLegalRoute(currentPath) &&
+    !isFreeToolRoute(currentPath) &&
+    !isSeoGuideRoute(currentPath) &&
+    !isAdminRoute(currentPath) &&
+    !isBusinessDashboardRoute(currentPath) &&
+    !isPublicCatalogRoute(currentPath) &&
+    !isSeoLandingRoute(currentPath) &&
+    !isSeoLocationRoute(currentPath) &&
+    isKnownSignedOutRoute(currentPath);
+
+  const isPartnerOnboardingGated = Boolean(
+    currentUser && shouldGatePartnerOnboarding(currentUser)
+  );
+
   return (
-    <div className="min-h-screen bg-[#F8F6F8] text-[#171318] flex flex-col font-sans selection:bg-[#E83E83] selection:text-white w-full max-w-full overflow-x-hidden">
-      {/* Main Header */}
-      <Header
-        currentUser={currentUser}
-        portalMode={portalMode}
-        onOpenProfile={() => setShowProfileModal(true)}
-        onOpenKyc={() => setShowKycModal(true)}
-        onOpenSupport={() => handleOpenSupport()}
-        onOpenAuth={() => handleOpenAuthModal(portalMode === 'partner' ? 'driver' : 'customer')}
-        onOpenInstall={() => setShowInstallModal(true)}
-      />
+    <div
+      className={`min-h-[100dvh] flex flex-col font-sans selection:bg-[#E83E83] selection:text-white w-full max-w-full overflow-x-hidden ${
+        isPartnerLoginView ? 'bg-[#0f172a] text-white' : 'bg-[#F8F6F8] text-[#171318]'
+      }`}
+    >
+      {/* Main Header (hidden on Partner Login view where PartnerAppEntry renders a single compact native header) */}
+      {!isPartnerLoginView && (
+        <Header
+          currentUser={currentUser}
+          portalMode={portalMode}
+          onOpenProfile={() => setShowProfileModal(true)}
+          onOpenKyc={() => setShowKycModal(true)}
+          onOpenSupport={() => handleOpenSupport()}
+          onOpenAuth={() => handleOpenAuthModal(portalMode === 'partner' ? 'driver' : 'customer')}
+          onOpenInstall={() => setShowInstallModal(true)}
+        />
+      )}
 
       {/* Main Content Area */}
       <main
         className={
-          (!currentUser && portalMode === 'web') || (currentUser?.role === 'admin' && isAuthorizedAdmin)
+          isPartnerLoginView
+            ? 'flex-1 w-full bg-[#0f172a]'
+            : isPartnerOnboardingGated
+            ? 'flex-1 w-full pb-6 md:pb-8'
+            : (!currentUser && portalMode === 'web') || (currentUser?.role === 'admin' && isAuthorizedAdmin)
             ? 'flex-1 w-full pb-20 md:pb-0'
             : 'flex-1 p-2.5 sm:p-5 lg:p-8 pb-24 md:pb-8 max-w-7xl mx-auto w-full'
         }
@@ -767,8 +796,9 @@ export default function App() {
             )}
 
             {/* MANDATORY PARTNER ONBOARDING & VERIFICATION GATE (Blocks Load Board, Bidding & Trips until VERIFIED) */}
-            {isPartnerUserRole(currentUser.role) && !isPartnerKycVerified(currentUser) ? (
+            {shouldGatePartnerOnboarding(currentUser) ? (
               <PartnerOnboardingWizard
+                key={currentUser.id}
                 currentUser={currentUser}
                 onVerifiedUnlocked={(verifiedUser) => {
                   setCurrentUser(verifiedUser);
@@ -924,7 +954,7 @@ export default function App() {
       )}
 
       {/* Mobile Fixed Bottom Navigation Bar (hidden for unverified partners gated in Onboarding Wizard) */}
-      {currentUser && !(isPartnerUserRole(currentUser.role) && !isPartnerKycVerified(currentUser)) && (
+      {currentUser && !isPartnerOnboardingGated && (
         <MobileBottomNav
           currentUser={currentUser}
           activeDriverSubView={driverSubView === 'history' ? 'home' : driverSubView}

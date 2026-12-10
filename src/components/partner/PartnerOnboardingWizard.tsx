@@ -36,9 +36,11 @@ import {
   PARTNER_VEHICLE_TYPES,
   compressImageFileToDataUrl,
   getPartnerSupportWhatsAppUrl,
+  isPartnerKycPending,
   isPartnerKycRejected,
   isPartnerKycVerified,
-  resolveDisplayPartnerId
+  resolveDisplayPartnerId,
+  shouldGatePartnerOnboarding
 } from '../../utils/partnerOnboarding';
 import {
   type DevicePermissionState,
@@ -109,11 +111,12 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
 
   const partnerCode = useMemo(() => resolveDisplayPartnerId(liveUser), [liveUser]);
   const isRejected = isPartnerKycRejected(liveUser);
-  const isPendingReview = Boolean(liveUser.onboardingCompleted) && !isRejected && !isPartnerKycVerified(liveUser);
+  const isPendingReview = isPartnerKycPending(liveUser);
 
   // Pre-onboarding Swiggy/Shipsy-style Device Permissions Gate (shown before Step 1 if not yet acknowledged)
   const [showPermissionsGate, setShowPermissionsGate] = useState<boolean>(() => {
-    if (liveUser.onboardingCompleted) return false;
+    if (isPendingReview) return false;
+    if (liveUser.onboardingCompleted && !isRejected) return false;
     if (liveUser.devicePermissions?.acknowledged) return false;
     return !hasAcknowledgedPartnerPermissions(liveUser.id);
   });
@@ -275,7 +278,7 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
       if (!active) return;
       const fresh = logisticsStore.getCurrentUser() || logisticsStore.getUserById(currentUser.id) || currentUser;
       setLiveUser(fresh);
-      if (isPartnerKycVerified(fresh)) {
+      if (!shouldGatePartnerOnboarding(fresh)) {
         onVerifiedUnlocked(fresh);
         return;
       }
@@ -291,7 +294,7 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
       if (!active) return;
       const fresh = logisticsStore.getCurrentUser() || currentUser;
       setLiveUser(fresh);
-      if (status.isVerified || isPartnerKycVerified(fresh)) {
+      if ((status.isVerified && fresh.onboardingCompleted !== false) || !shouldGatePartnerOnboarding(fresh)) {
         onVerifiedUnlocked(fresh);
         return;
       }
@@ -366,7 +369,7 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
         void logisticsStore.refreshPartnerVerificationStatus(currentUser).then((res) => {
           if (!active) return;
           const updated = logisticsStore.getCurrentUser();
-          if (updated && (res.isVerified || isPartnerKycVerified(updated))) {
+          if (updated && ((res.isVerified && updated.onboardingCompleted !== false) || !shouldGatePartnerOnboarding(updated))) {
             showToast('Your Partner KYC is Verified! Full Load Board access unlocked.', 'success');
             onVerifiedUnlocked(updated);
           }
@@ -787,8 +790,8 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
             : liveUser.agreementAcceptedAt,
         onboardingStep: Math.max(Number(liveUser.onboardingStep || 1), nextStepValue),
         onboardingCompleted: isFinalSubmission ? true : Boolean(liveUser.onboardingCompleted),
-        kycStatus: isFinalSubmission ? 'PENDING' : liveUser.kycStatus || 'PENDING',
-        kyc_status: isFinalSubmission ? 'pending' : (liveUser.kyc_status || 'pending'),
+        kycStatus: isFinalSubmission ? 'PENDING' : liveUser.kycStatus || 'NOT_STARTED',
+        kyc_status: isFinalSubmission ? 'pending' : (liveUser.kyc_status || 'not_started'),
         accountStatus: isFinalSubmission ? 'pending' : liveUser.accountStatus || 'pending',
         kycRejectionReason: isFinalSubmission ? '' : liveUser.kycRejectionReason,
         bankDetails:
@@ -1063,10 +1066,11 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
     ];
 
     return (
-      <div className="max-w-3xl mx-auto px-4 py-6 sm:py-10">
-        <div className="bg-white border border-[#E6DCE4] rounded-2xl overflow-hidden shadow-sm">
+      <div className="min-h-[calc(100dvh-4rem)] w-full max-w-md sm:max-w-3xl mx-auto px-4 py-4 sm:py-8 flex flex-col justify-between">
+        <div className="bg-white border border-[#E6DCE4] rounded-2xl overflow-hidden shadow-sm flex-1 flex flex-col justify-between">
+          <div>
           {/* Header */}
-          <div className="p-6 sm:p-8 border-b border-slate-100 space-y-2">
+          <div className="p-5 sm:p-8 border-b border-slate-100 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
               <div className="flex items-center gap-2">
                 <span className="font-semibold text-[#171318]">Partner App Setup</span>
@@ -1158,23 +1162,24 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
             })}
           </div>
 
+          </div>
           {/* Primary Action Footer */}
-          <div className="p-6 sm:p-8 bg-slate-50/70 border-t border-slate-100 space-y-3">
+          <div className="p-5 sm:p-8 bg-slate-50/70 border-t border-slate-100 space-y-3">
             <button
               type="button"
               disabled={requestingPermissions}
               onClick={() => void handleGrantAllPermissionsAndContinue()}
-              className="w-full min-h-[52px] px-6 py-3 rounded-xl bg-[#E83E83] hover:bg-[#d12f72] disabled:opacity-60 text-white text-sm sm:text-base font-semibold inline-flex items-center justify-center gap-2 transition cursor-pointer"
+              className="w-full min-h-[52px] px-6 py-3.5 rounded-xl bg-[#E83E83] hover:bg-[#d12f72] disabled:opacity-60 text-white text-base font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer"
             >
               {requestingPermissions ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-5 h-5 animate-spin" />
                   <span>Requesting Permissions...</span>
                 </>
               ) : (
                 <>
                   <span>Grant Permissions &amp; Continue</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <ArrowRight className="w-5 h-5" />
                 </>
               )}
             </button>
@@ -1185,7 +1190,7 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
                 type="button"
                 disabled={requestingPermissions}
                 onClick={() => void handleContinuePermissionsLater()}
-                className="font-semibold text-slate-700 hover:text-[#171318] underline underline-offset-2 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+                className="min-h-[40px] font-semibold text-slate-700 hover:text-[#171318] underline underline-offset-2 cursor-pointer whitespace-nowrap self-start sm:self-auto"
               >
                 Continue to Onboarding
               </button>

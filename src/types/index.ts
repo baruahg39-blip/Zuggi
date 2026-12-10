@@ -42,7 +42,7 @@ export interface User {
   dlUrl?: string;
   panUrl?: string;
   aadhaarUrl?: string;
-  kycStatus?: 'PENDING' | 'VERIFIED' | 'APPROVED' | 'REJECTED';
+  kycStatus?: 'NOT_STARTED' | 'PENDING' | 'VERIFIED' | 'APPROVED' | 'REJECTED';
   kyc_status?: string;
   kycRejectionReason?: string;
   partnerCode?: string;

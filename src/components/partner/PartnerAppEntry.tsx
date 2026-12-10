@@ -6,10 +6,9 @@ import {
   ShieldCheck,
   Navigation,
   IndianRupee,
-  Bell,
   Camera,
   UserPlus,
-  Smartphone,
+  KeyRound,
   Share2
 } from 'lucide-react';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
@@ -27,23 +26,23 @@ export const PartnerAppEntry: React.FC<PartnerAppEntryProps> = ({
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIosGuide, setShowIosGuide] = useState(false);
 
-  return (
-    <div className="w-full max-w-md mx-auto py-3 sm:py-6 px-2 space-y-4">
-      {/* Primary Mobile-First Partner Card (#0f172a slate + #f97316 orange TWA theme) */}
-      <section className="rounded-3xl bg-[#0f172a] text-white border border-slate-800 shadow-2xl overflow-hidden">
-        <div className="h-1.5 w-full bg-gradient-to-r from-[#f97316] via-amber-500 to-orange-600" />
-        <div className="p-5 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between gap-2 text-[11px]">
-            <span className="font-bold uppercase tracking-wider text-orange-400">
-              Driver &amp; Fleet Partner Portal
-            </span>
-            <span className="font-mono text-emerald-400 font-semibold">
-              OTP &amp; Push Ready
-            </span>
-          </div>
+  const handleInstallClick = () => {
+    if (isInstallable) {
+      void install();
+    } else if (isIOS) {
+      setShowIosGuide(true);
+    } else if (onOpenInstall) {
+      onOpenInstall();
+    }
+  };
 
-          <div className="flex items-center gap-3.5">
-            <div className="w-16 h-16 rounded-2xl bg-slate-950 border border-orange-500/30 overflow-hidden flex items-center justify-center shadow-lg shadow-orange-500/15 shrink-0">
+  return (
+    <div className="w-full min-h-[100dvh] bg-[#0f172a] text-white">
+      <div className="min-h-[100dvh] w-full max-w-md mx-auto px-4 py-4 flex flex-col justify-between gap-6">
+        {/* Single Compact Native Partner App Header (replaces duplicate global header on Partner Login) */}
+        <header className="flex items-center justify-between gap-3 pt-1">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-slate-950 border border-orange-500/35 overflow-hidden flex items-center justify-center shrink-0">
               <img
                 src="/pwa-192x192.png"
                 alt="Zuggi Partner App Icon"
@@ -51,175 +50,165 @@ export const PartnerAppEntry: React.FC<PartnerAppEntryProps> = ({
               />
             </div>
             <div className="min-w-0">
-              <h1 className="text-2xl font-black tracking-tight text-white leading-tight">
+              <div className="text-base font-extrabold tracking-tight text-white leading-tight truncate">
                 Zuggi Partner
-              </h1>
-              <p className="text-xs text-slate-300 mt-1 leading-snug">
-                Live Load Board, Trip Execution with Delivery OTP &amp; POD, Fleet KYC, and Commission Ledger.
-              </p>
+              </div>
+              <div className="text-[11px] text-slate-400 leading-tight truncate">
+                Driver &amp; Fleet Portal
+              </div>
             </div>
           </div>
 
-          {/* Primary Actions: OTP Login & New Driver/Fleet Registration */}
-          <div className="space-y-2.5 pt-1">
+          {!isInstalled && (
             <button
               type="button"
-              onClick={() => onOpenAuth('driver', 'otp')}
-              className="w-full min-h-[48px] py-3.5 px-4 rounded-2xl bg-[#f97316] hover:bg-orange-600 active:scale-[0.99] text-white font-extrabold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-lg shadow-orange-600/25"
+              onClick={handleInstallClick}
+              className="min-h-[40px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-orange-300 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
             >
-              <span>Driver / Fleet Login (OTP)</span>
-              <ArrowRight className="w-4 h-4" />
+              <Download className="w-3.5 h-3.5" />
+              <span>Install App</span>
             </button>
+          )}
+        </header>
 
-            <div className="grid grid-cols-2 gap-2">
+        {/* Main Center Content: Value Proposition, Thumb-Friendly OTP CTAs, & Key Capabilities */}
+        <div className="flex-1 flex flex-col justify-center gap-6 py-2">
+          {/* Hero Title & Primary OTP / Registration Actions */}
+          <section className="space-y-5">
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-orange-400">
+                Assam · Northeast India · Direct Freight
+              </p>
+              <h1 className="text-3xl font-extrabold tracking-tight text-white leading-[1.12] [text-wrap:balance]">
+                Direct Commercial Loads &amp; Fast Settlements
+              </h1>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                Verify your mobile number via OTP to complete 6-step fleet onboarding, unlock live shipper loads, and track earnings directly.
+              </p>
+            </div>
+
+            {/* Primary Thumb-Friendly Actions (min-h-[50px] text-base) */}
+            <div className="space-y-3">
               <button
                 type="button"
                 onClick={() => onOpenAuth('driver', 'otp')}
-                className="min-h-[44px] py-2.5 px-3 rounded-xl bg-slate-800/90 hover:bg-slate-800 border border-slate-700 text-slate-100 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                className="w-full min-h-[52px] py-3.5 px-5 rounded-2xl bg-[#f97316] hover:bg-orange-600 active:scale-[0.99] text-white font-bold text-base flex items-center justify-center gap-2 transition cursor-pointer shadow-lg shadow-orange-600/25"
               >
-                <UserPlus className="w-3.5 h-3.5 text-orange-400" />
-                <span>New Registration</span>
+                <span>Driver / Fleet Login (OTP)</span>
+                <ArrowRight className="w-5 h-5 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenAuth('driver', 'otp')}
+                className="w-full min-h-[50px] py-3 px-5 rounded-2xl bg-slate-800 hover:bg-slate-700/90 active:scale-[0.99] border border-slate-700 text-white font-bold text-base flex items-center justify-center gap-2 transition cursor-pointer"
+              >
+                <UserPlus className="w-5 h-5 text-orange-400 shrink-0" />
+                <span>New Partner Registration</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => onOpenAuth('driver', 'passcode')}
-                className="min-h-[44px] py-2.5 px-3 rounded-xl bg-slate-800/90 hover:bg-slate-800 border border-slate-700 text-slate-100 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                className="w-full min-h-[44px] py-2 px-4 rounded-xl text-slate-300 hover:text-white hover:bg-white/5 text-sm font-semibold flex items-center justify-center gap-2 transition cursor-pointer"
               >
-                <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Passcode Sign In</span>
+                <KeyRound className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>Returning Partner? Sign In with Passcode</span>
               </button>
             </div>
+          </section>
 
-            {/* In-App Install Prompt (auto-hidden when already running in standalone/TWA mode) */}
-            {!isInstalled && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (isInstallable) {
-                    void install();
-                  } else if (isIOS) {
-                    setShowIosGuide(true);
-                  } else if (onOpenInstall) {
-                    onOpenInstall();
-                  }
-                }}
-                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 font-semibold text-xs flex items-center justify-center gap-2 transition cursor-pointer"
-              >
-                <Download className="w-4 h-4 text-orange-400" />
-                <span>
-                  {isInstallable
-                    ? 'Install Zuggi Partner App'
-                    : isIOS
-                    ? 'Install on iPhone / iPad'
-                    : 'Install Partner App on Android'}
-                </span>
-              </button>
-            )}
+          {/* Compact 2x2 Partner Capability Grid */}
+          <section className="grid grid-cols-2 gap-3" aria-label="Partner app capabilities">
+            <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-1.5">
+              <div className="w-8 h-8 rounded-xl bg-orange-500/15 text-orange-400 flex items-center justify-center">
+                <Truck className="w-4 h-4" />
+              </div>
+              <h2 className="text-sm font-bold text-white leading-snug">Live Load Board</h2>
+              <p className="text-xs text-slate-400 leading-snug">
+                Direct shipper loads and instant bidding across corridors.
+              </p>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-1.5">
+              <div className="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
+                <Navigation className="w-4 h-4" />
+              </div>
+              <h2 className="text-sm font-bold text-white leading-snug">GPS &amp; Delivery OTP</h2>
+              <p className="text-xs text-slate-400 leading-snug">
+                Live trip milestones, receiver OTP check &amp; digital POD.
+              </p>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-1.5">
+              <div className="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center">
+                <Camera className="w-4 h-4" />
+              </div>
+              <h2 className="text-sm font-bold text-white leading-snug">Quick 6-Step KYC</h2>
+              <p className="text-xs text-slate-400 leading-snug">
+                PAN, Aadhaar, DL, RC, live selfie &amp; bank payout setup.
+              </p>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-1.5">
+              <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center">
+                <IndianRupee className="w-4 h-4" />
+              </div>
+              <h2 className="text-sm font-bold text-white leading-snug">Direct Payouts</h2>
+              <p className="text-xs text-slate-400 leading-snug">
+                Clear 5% commission ledger and fast bank / UPI settlement.
+              </p>
+            </div>
+          </section>
+        </div>
+
+        {/* Bottom Policy & Trust Footer (Anchored cleanly at bottom of 100dvh screen) */}
+        <footer className="pt-3 border-t border-slate-800/90 safe-area-pb text-center space-y-2">
+          <div className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-400">
+            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>Verified Commercial Transport Network · Guwahati</span>
           </div>
-        </div>
-      </section>
-
-      {/* Driver & Fleet Workspace Capabilities (Strictly Partner-Focused) */}
-      <section className="grid grid-cols-2 gap-2.5">
-        <div className="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-1.5">
-          <div className="w-8 h-8 rounded-xl bg-orange-50 text-[#f97316] flex items-center justify-center">
-            <Truck className="w-4 h-4" />
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-slate-400">
+            <a
+              href="/privacy-policy"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateSpa('/privacy-policy');
+              }}
+              className="hover:text-orange-400 underline underline-offset-2 font-medium"
+            >
+              Privacy Policy
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="/account-deletion"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateSpa('/account-deletion');
+              }}
+              className="hover:text-orange-400 underline underline-offset-2 font-medium"
+            >
+              Account Deletion
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="/terms"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateSpa('/terms');
+              }}
+              className="hover:text-orange-400 underline underline-offset-2 font-medium"
+            >
+              Terms
+            </a>
           </div>
-          <h2 className="text-xs font-extrabold text-slate-900">Live Load Board</h2>
-          <p className="text-[11px] text-slate-600 leading-snug">
-            Browse verified loads and submit instant bids or accept trips directly.
-          </p>
-        </div>
-
-        <div className="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-1.5">
-          <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-            <Navigation className="w-4 h-4" />
-          </div>
-          <h2 className="text-xs font-extrabold text-slate-900">Active Trips &amp; OTP</h2>
-          <p className="text-[11px] text-slate-600 leading-snug">
-            Live GPS milestones, receiver Delivery OTP verification &amp; e-POD upload.
-          </p>
-        </div>
-
-        <div className="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-1.5">
-          <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-            <Camera className="w-4 h-4" />
-          </div>
-          <h2 className="text-xs font-extrabold text-slate-900">Fleet, KYC &amp; Selfie</h2>
-          <p className="text-[11px] text-slate-600 leading-snug">
-            Register vehicles, upload RC / DL / PAN &amp; live selfie for quick approval.
-          </p>
-        </div>
-
-        <div className="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-1.5">
-          <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-            <IndianRupee className="w-4 h-4" />
-          </div>
-          <h2 className="text-xs font-extrabold text-slate-900">Commission Ledger</h2>
-          <p className="text-[11px] text-slate-600 leading-snug">
-            Transparent 5% commission ledger, direct freight payouts &amp; push alerts.
-          </p>
-        </div>
-      </section>
-
-      {/* Instant Push Notification Note */}
-      <div className="p-3.5 rounded-2xl bg-slate-900 text-slate-200 border border-slate-800 flex items-start gap-3">
-        <div className="w-8 h-8 rounded-xl bg-orange-500/15 text-orange-400 flex items-center justify-center shrink-0 mt-0.5">
-          <Bell className="w-4 h-4" />
-        </div>
-        <div className="text-[11px] leading-relaxed">
-          <strong className="text-white block">Instant Load Push Alerts Enabled</strong>
-          Allow notifications after sign-in to receive real-time alerts whenever shippers post new loads or confirm your bids.
-        </div>
+        </footer>
       </div>
-
-      {/* Play Store Mandatory Policy & Data Safety Footer Links */}
-      <footer className="pt-2 pb-4 text-center space-y-2">
-        <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-          <span>Zuggi Partner · Verified Commercial Transport Network</span>
-        </div>
-        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
-          <a
-            href="/privacy-policy"
-            onClick={(e) => {
-              e.preventDefault();
-              navigateSpa('/privacy-policy');
-            }}
-            className="hover:text-[#f97316] underline font-medium"
-          >
-            Privacy Policy
-          </a>
-          <span>•</span>
-          <a
-            href="/account-deletion"
-            onClick={(e) => {
-              e.preventDefault();
-              navigateSpa('/account-deletion');
-            }}
-            className="hover:text-[#f97316] underline font-medium"
-          >
-            Account &amp; Data Deletion
-          </a>
-          <span>•</span>
-          <a
-            href="/terms"
-            onClick={(e) => {
-              e.preventDefault();
-              navigateSpa('/terms');
-            }}
-            className="hover:text-[#f97316] underline font-medium"
-          >
-            Terms
-          </a>
-        </div>
-      </footer>
 
       {/* iOS Safari Add to Home Screen Modal */}
       {showIosGuide && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4"
           onClick={() => setShowIosGuide(false)}
         >
           <div
@@ -244,7 +233,7 @@ export const PartnerAppEntry: React.FC<PartnerAppEntryProps> = ({
             <button
               type="button"
               onClick={() => setShowIosGuide(false)}
-              className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer"
+              className="w-full min-h-[44px] py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-sm font-bold cursor-pointer"
             >
               Got It
             </button>

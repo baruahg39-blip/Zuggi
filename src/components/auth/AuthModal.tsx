@@ -28,6 +28,7 @@ import { VEHICLE_CATEGORIES } from '../../data/mockData';
 import { showToast } from '../shared/Toast';
 
 import { AppPortalMode, isPartnerRole } from '../../utils/portalMode';
+import { isPartnerKycVerified, resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -191,8 +192,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           name: status.name,
           isChecking: false
         });
-        // Automatically switch returning users with a passcode to no-OTP Passcode Login (unless resetting)
-        if (status.hasPasscode && !isResettingPasscode && !isOtpSent) {
+        // Automatically switch returning shippers with a passcode to no-OTP Passcode Login,
+        // but respect explicit OTP selection on Partner Portal ("Driver / Fleet Login (OTP)" / "New Partner Registration")
+        if (
+          status.hasPasscode &&
+          !isResettingPasscode &&
+          !isOtpSent &&
+          !(portalMode === 'partner' && initialLoginMethod === 'otp')
+        ) {
           setLoginMethod('passcode');
         }
       })
@@ -463,6 +470,110 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         serverExistingUser && registered?.user
           ? { ...registered.user, ...serverExistingUser, id: serverExistingUser.id }
           : serverExistingUser || registered?.user || null;
+
+      // PARTNER PORTAL / DRIVER OTP FLOW:
+      // Immediately activate the verified OTP partner session and close the modal so App.tsx
+      // force-renders Enable Essential Permissions + the 6-Step Partner Onboarding Wizard
+      // (or Profile Under Verification / Live Load Board when already submitted/verified).
+      if (targetPortal === 'driver' || isPartnerRole(targetRole)) {
+        const nowIso = new Date().toISOString();
+        const partnerId = serverExistingUser?.id || resolvedBaseUser?.id || `usr_${cleanPhoneDigits}`;
+        const rawPartnerBase: Partial<User> = {
+          ...(resolvedBaseUser || {}),
+          ...(existingStoreUser || {}),
+          ...(serverExistingUser || {})
+        };
+        const partnerCode = resolveDisplayPartnerId({
+          ...rawPartnerBase,
+          id: partnerId,
+          phone: `+91 ${cleanPhoneDigits}`
+        });
+        const serverOnboardingDone =
+          serverExistingUser?.onboardingCompleted !== undefined
+            ? Boolean(serverExistingUser.onboardingCompleted)
+            : resolvedBaseUser?.onboardingCompleted !== undefined
+            ? Boolean(resolvedBaseUser.onboardingCompleted)
+            : Boolean(isPartnerKycVerified(rawPartnerBase as User));
+        const rawKycUpper = String(
+          serverExistingUser?.kycStatus ||
+            serverExistingUser?.kyc_status ||
+            resolvedBaseUser?.kycStatus ||
+            resolvedBaseUser?.kyc_status ||
+            ''
+        )
+          .trim()
+          .toUpperCase();
+        const normalizedKycStatus =
+          rawKycUpper === 'VERIFIED' || rawKycUpper === 'APPROVED'
+            ? 'VERIFIED'
+            : rawKycUpper === 'REJECTED'
+            ? 'REJECTED'
+            : serverOnboardingDone
+            ? 'PENDING'
+            : 'NOT_STARTED';
+
+        const partnerUser: User = {
+          ...(resolvedBaseUser || {}),
+          id: partnerId,
+          partnerCode,
+          name: (rawPartnerBase.name || '').trim(),
+          phone: `+91 ${cleanPhoneDigits}`,
+          email: rawPartnerBase.email || `${cleanPhoneDigits}@zuggi.in`,
+          role: targetRole,
+          businessName:
+            rawPartnerBase.businessName ||
+            (rawPartnerBase.name ? `${rawPartnerBase.name} Transport` : ''),
+          city: rawPartnerBase.city || 'Guwahati',
+          state: rawPartnerBase.state || 'Assam',
+          isVerified: normalizedKycStatus === 'VERIFIED',
+          kycStatus: normalizedKycStatus,
+          kyc_status: normalizedKycStatus.toLowerCase(),
+          accountStatus:
+            normalizedKycStatus === 'VERIFIED'
+              ? 'verified'
+              : normalizedKycStatus === 'REJECTED'
+              ? 'rejected'
+              : 'pending',
+          onboardingCompleted: serverOnboardingDone,
+          onboardingStep:
+            typeof rawPartnerBase.onboardingStep === 'number' && rawPartnerBase.onboardingStep >= 1
+              ? rawPartnerBase.onboardingStep
+              : 1,
+          isBlocked: Boolean(existingStoreUser?.isBlocked ?? resolvedBaseUser?.isBlocked ?? false),
+          blockedReason: existingStoreUser?.blockedReason ?? resolvedBaseUser?.blockedReason,
+          hasPasscode: Boolean(
+            registered?.hasPasscode ||
+              rawPartnerBase.hasPasscode ||
+              serverExistingUser?.hasPasscode ||
+              accountStatus.hasPasscode
+          ),
+          createdAt: rawPartnerBase.createdAt || nowIso
+        };
+
+        const activeVeh = registered?.vehicle;
+        if (activeVeh) {
+          logisticsStore.saveVehicle(activeVeh);
+        }
+        if (typeof window !== 'undefined') {
+          sessionStorage.removeItem('zuggi_logged_out');
+        }
+        logisticsStore.saveRegisteredProfile(phone, partnerUser, activeVeh);
+        logisticsStore.saveUser(partnerUser);
+        logisticsStore.setCurrentUser(partnerUser);
+
+        showToast(
+          partnerUser.kycStatus === 'VERIFIED'
+            ? 'OTP Verified — Welcome to Zuggi Partner'
+            : partnerUser.onboardingCompleted
+            ? `OTP Verified — Partner ID ${partnerCode} under verification`
+            : `OTP Verified — Complete Partner Setup (${partnerCode})`,
+          'success'
+        );
+        onLoginSuccess(partnerUser);
+        handleCloseModal();
+        return;
+      }
+
       if (resolvedBaseUser && resolvedBaseUser.name && resolvedBaseUser.name.trim().length > 0) {
         // Automatically restore their saved profile with the matching portal role
         const restoredUser: User = {

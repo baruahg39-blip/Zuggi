@@ -23,7 +23,8 @@ import {
   Copy,
   Check,
   Smartphone,
-  Calendar
+  Calendar,
+  Ban
 } from 'lucide-react';
 import type { User } from '../../types';
 import { VEHICLE_CATEGORIES } from '../../data/mockData';
@@ -35,6 +36,10 @@ import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 import { formatIstDateTime } from '../../utils/dateTime';
 import { showToast } from '../shared/Toast';
 import { buildHandoverPinWhatsAppUrl } from '../../utils/handoverPins';
+import {
+  isLoadCancelledStatus,
+  MASKED_CANCELLED_CONTACT_TEXT
+} from '../../utils/loadCancellation';
 
 interface TrackedShipment {
   id: string;
@@ -52,10 +57,14 @@ interface TrackedShipment {
   deliveryOtp: string;
   pickedUpAt: string | null;
   reassignedAt?: string | null;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
+  cancelledBy?: string | null;
   driverLocation: { lat: number; lng: number; heading?: number; speedKmh?: number; updatedAt: string } | null;
   driver: {
     name: string;
     phone: string;
+    contactDisabled?: boolean;
     vehicleReg: string;
     vehicleType?: string;
     partnerId?: string;
@@ -82,6 +91,9 @@ interface MobileFoundLoad {
   hasAssignedTruck: boolean;
   hasPod: boolean;
   locked: boolean;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
+  cancelledBy?: string | null;
 }
 
 interface PublicShipmentTrackPageProps {
@@ -765,7 +777,7 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
                           </div>
                         </div>
 
-                        {isMobileResultsUnlocked && (
+                        {isMobileResultsUnlocked && !isLoadCancelledStatus(item.status) && (
                           <button
                             type="button"
                             onClick={() => handleOpenUnlockedLoad(item)}
@@ -777,8 +789,34 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
                         )}
                       </div>
 
-                      {/* Privacy Safeguard Bar when Unauthenticated */}
-                      {!isMobileResultsUnlocked && (
+                      {isLoadCancelledStatus(item.status) ? (
+                        <div className="rounded-xl bg-rose-50 border border-rose-300 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                          <div className="flex items-start gap-2.5">
+                            <Ban className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                            <div className="text-xs text-rose-900 space-y-0.5">
+                              <div className="font-extrabold">
+                                Shipment Cancelled{item.cancelledBy ? ` (${item.cancelledBy === 'ADMIN' ? 'Admin' : 'Shipper'})` : ''}
+                              </div>
+                              <div className="text-rose-800">
+                                Reason: {item.cancellationReason || 'Cancelled by Admin / Shipper'}
+                                {item.cancelledAt ? ` · ${formatIstDateTime(item.cancelledAt)}` : ''}
+                              </div>
+                              <div className="text-[11px] font-semibold text-rose-700">
+                                {MASKED_CANCELLED_CONTACT_TEXT} · Pickup &amp; Delivery PINs Disabled
+                              </div>
+                            </div>
+                          </div>
+                          {isMobileResultsUnlocked && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenUnlockedLoad(item)}
+                              className="min-h-[38px] px-3.5 rounded-lg bg-white border border-rose-300 text-rose-800 hover:bg-rose-100 text-xs font-bold shrink-0 cursor-pointer"
+                            >
+                              View Cancellation Details
+                            </button>
+                          )}
+                        </div>
+                      ) : !isMobileResultsUnlocked && (
                         <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 flex-1">
                             <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white border border-slate-200">
@@ -869,8 +907,43 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
         )}
 
         {/* Full Live Shipment View (ID + Mobile or OTP-Unlocked Load) */}
-        {shipment && (
+        {shipment && (() => {
+          const isShipmentCancelled = isLoadCancelledStatus(shipment.status);
+          return (
           <>
+            {/* Prominent Red Shipment Cancelled Banner */}
+            {isShipmentCancelled && (
+              <div
+                role="alert"
+                className="rounded-2xl bg-rose-600 text-white border-2 border-rose-700 p-5 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
+                <div className="flex items-start gap-3.5">
+                  <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                    <Ban className="w-6 h-6 text-white" />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base sm:text-lg font-black tracking-tight text-white">
+                        Shipment Cancelled
+                      </h2>
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/20 text-white">
+                        Cancelled by {shipment.cancelledBy === 'SHIPPER' ? 'Shipper' : 'Admin'}
+                      </span>
+                    </div>
+                    <p className="text-sm font-semibold text-rose-50">
+                      Reason: {shipment.cancellationReason || 'Cancelled by Admin / Shipper'}
+                    </p>
+                    <p className="text-xs text-rose-100/90 font-mono">
+                      {shipment.cancelledAt
+                        ? `Cancelled on ${formatIstDateTime(shipment.cancelledAt)}`
+                        : 'Status synced from Zuggi Operations'}
+                      {' · '}Driver contact &amp; handover PINs have been automatically disabled.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Shipment Top Summary Card */}
             <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
@@ -895,8 +968,14 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
                       </>
                     )}
                   </button>
-                  <span className="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-orange-50 text-[#F97316] border border-orange-200">
-                    {shipment.status.replace(/_/g, ' ')}
+                  <span
+                    className={`text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-lg border ${
+                      isShipmentCancelled
+                        ? 'bg-rose-100 text-rose-800 border-rose-300'
+                        : 'bg-orange-50 text-[#F97316] border-orange-200'
+                    }`}
+                  >
+                    {isShipmentCancelled ? 'CANCELLED' : shipment.status.replace(/_/g, ' ')}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-base font-extrabold text-[#0B1120]">
@@ -926,7 +1005,7 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
                 className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0B1120] text-sm font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer shrink-0"
               >
                 <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-                <span>{refreshing ? 'Refreshing...' : 'Refresh Live GPS'}</span>
+                <span>{refreshing ? 'Refreshing...' : 'Refresh Status'}</span>
               </button>
             </div>
 
@@ -934,9 +1013,13 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
             <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
               <div className="px-5 py-3.5 bg-[#0B1120] text-white flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Radio className={`w-4 h-4 ${hasLiveGps ? 'text-emerald-400' : 'text-amber-400'}`} />
+                  <Radio className={`w-4 h-4 ${isShipmentCancelled ? 'text-rose-400' : hasLiveGps ? 'text-emerald-400' : 'text-amber-400'}`} />
                   <span className="text-sm font-extrabold">Live Vehicle Map</span>
-                  {hasLiveGps ? (
+                  {isShipmentCancelled ? (
+                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-rose-500/25 text-rose-200 border border-rose-400/40">
+                      Tracking Stopped — Shipment Cancelled
+                    </span>
+                  ) : hasLiveGps ? (
                     <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
                       Live GPS Active
                     </span>
@@ -947,7 +1030,7 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
                   )}
                 </div>
 
-                {googleMapsExternalUrl && (
+                {!isShipmentCancelled && googleMapsExternalUrl && (
                   <a
                     href={googleMapsExternalUrl}
                     target="_blank"
@@ -1031,17 +1114,32 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
                           {shipment.driver.partnerCode}
                         </span>
                       )}
-                      {shipment.driver?.isVerified && (
+                      {shipment.driver?.isVerified && !isShipmentCancelled && (
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
                           Verified
                         </span>
                       )}
                     </div>
+                    {isShipmentCancelled && (
+                      <div className="text-[11px] font-bold text-rose-700 mt-0.5">
+                        {MASKED_CANCELLED_CONTACT_TEXT}
+                      </div>
+                    )}
                   </div>
                 </div>
 
                 <div className="flex sm:justify-end">
-                  {shipment.driver?.phone ? (
+                  {isShipmentCancelled ? (
+                    <button
+                      type="button"
+                      disabled
+                      aria-disabled="true"
+                      className="w-full sm:w-auto min-h-[46px] px-4 rounded-xl bg-slate-200 border border-slate-300 text-slate-500 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-not-allowed select-none"
+                    >
+                      <Ban className="w-4 h-4 text-rose-500 shrink-0" />
+                      <span>Call Driver Disabled</span>
+                    </button>
+                  ) : shipment.driver?.phone ? (
                     <a
                       href={`tel:${shipment.driver.phone}`}
                       className="w-full sm:w-auto min-h-[46px] px-4 rounded-xl bg-[#0B1120] hover:bg-slate-800 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition"
@@ -1129,7 +1227,12 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
                       </p>
                     </div>
                   </div>
-                  {shipment.pinsUnlocked ? (
+                  {isShipmentCancelled ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold shrink-0">
+                      <Ban className="w-3.5 h-3.5" />
+                      Disabled
+                    </span>
+                  ) : shipment.pinsUnlocked ? (
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold shrink-0">
                       <ShieldCheck className="w-3.5 h-3.5" />
                       OTP Verified
@@ -1142,7 +1245,17 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
                   )}
                 </div>
 
-                {shipment.pinsUnlocked ? (
+                {isShipmentCancelled ? (
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 space-y-1.5">
+                    <div className="flex items-center gap-2 text-sm font-extrabold text-rose-800">
+                      <Ban className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>Pickup &amp; Delivery PINs Disabled</span>
+                    </div>
+                    <p className="text-xs text-rose-700 leading-relaxed">
+                      This shipment has been cancelled. All 4-digit Pickup and Delivery handover PINs have been permanently revoked and disabled.
+                    </p>
+                  </div>
+                ) : shipment.pinsUnlocked ? (
                   <div className="space-y-3">
                     {/* Pickup Confirmation PIN */}
                     <div className="rounded-xl bg-[#0B1120] text-white p-4 space-y-2.5 border border-slate-800">
@@ -1374,7 +1487,8 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
               </div>
             </div>
           </>
-        )}
+          );
+        })()}
       </div>
 
       {/* Fullscreen e-POD Lightbox */}

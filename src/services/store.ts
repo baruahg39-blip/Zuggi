@@ -1779,38 +1779,71 @@ class LogisticsStore {
     return newLoad;
   }
 
-  public cancelLoad(loadId: string, reason = 'Cancelled by shipper'): { success: boolean; message: string } {
+  public cancelLoad(
+    loadId: string,
+    reason = 'Cancelled by Admin / Shipper',
+    cancelledBy: 'ADMIN' | 'SHIPPER' = 'SHIPPER'
+  ): { success: boolean; message: string } {
     const loads = this.getLoads();
     const load = loads.find((l) => l.id === loadId);
     if (!load) return { success: false, message: 'Load not found' };
 
-    load.status = 'cancelled';
-    load.cancellationReason = reason;
+    const nowIso = new Date().toISOString();
+    const cleanReason = String(reason || '').trim() || 'Cancelled by Admin / Shipper';
+    const prevNested: Record<string, any> =
+      load.data && typeof load.data === 'object' ? { ...load.data } : {};
+    delete prevNested.data;
+
+    load.status = 'CANCELLED';
+    load.cancelledAt = nowIso;
+    load.cancellationReason = cleanReason;
+    load.cancelledBy = cancelledBy;
+    load.driverLocation = undefined;
+    load.data = {
+      ...prevNested,
+      status: 'CANCELLED',
+      cancelledAt: nowIso,
+      cancellationReason: cleanReason,
+      cancelledBy,
+      driverLocation: null
+    };
     localStorage.setItem(STORAGE_KEYS.LOADS, JSON.stringify(loads));
     this.syncToSupabase('zuggi_loads', load);
 
-    if (load.assignedBookingId) {
-      const bookings = this.getBookings();
-      const b = bookings.find((item) => item.id === load.assignedBookingId);
-      if (b) {
-        b.status = 'cancelled';
-        localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
-        updateDoc(doc(db, 'bookings', b.id), { status: 'cancelled' }).catch(() => {});
+    const bookings = this.getBookings();
+    let bookingChanged = false;
+    for (const b of bookings) {
+      if (b.loadId === loadId || (load.assignedBookingId && b.id === load.assignedBookingId)) {
+        b.status = 'CANCELLED';
+        b.cancelledAt = nowIso;
+        b.cancellationReason = cleanReason;
+        b.cancelledBy = cancelledBy;
+        bookingChanged = true;
+        updateDoc(doc(db, 'bookings', b.id), {
+          status: 'CANCELLED',
+          cancelledAt: nowIso,
+          cancellationReason: cleanReason,
+          cancelledBy
+        }).catch(() => {});
         this.syncToSupabase('zuggi_bookings', b);
       }
     }
+    if (bookingChanged) {
+      localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
+    }
 
     updateDoc(doc(db, 'loads', loadId), {
-      status: 'cancelled',
-      cancellationReason: reason,
-      cancelledAt: new Date().toISOString()
+      status: 'CANCELLED',
+      cancellationReason: cleanReason,
+      cancelledAt: nowIso,
+      cancelledBy
     }).catch(() => {});
 
     this.addNotification({
       recipientRole: 'driver',
       recipientId: 'all_drivers',
       title: 'Load Cancelled',
-      message: `Load ${load.pickup.city} to ${load.delivery.city} has been cancelled (${reason}).`,
+      message: `Load ${load.pickup.city} to ${load.delivery.city} has been cancelled (${cleanReason}).`,
       type: 'alert',
       linkId: loadId
     });

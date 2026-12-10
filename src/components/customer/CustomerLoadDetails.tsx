@@ -24,7 +24,8 @@ import {
   XCircle,
   Loader2,
   Copy,
-  Check
+  Check,
+  Ban
 } from 'lucide-react';
 import { Booking, LoadItem, Quotation, TripFeedback } from '../../types';
 import { logisticsStore } from '../../services/store';
@@ -52,6 +53,10 @@ import {
   resolveLoadHandoverPins
 } from '../../utils/handoverPins';
 import { resolveLoadPartnerDisplay } from '../../utils/partnerAssignment';
+import {
+  extractCancellationMetadata,
+  MASKED_CANCELLED_CONTACT_TEXT
+} from '../../utils/loadCancellation';
 
 interface CustomerLoadDetailsProps {
   loadId: string;
@@ -85,6 +90,8 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
   const [simulatorTripId, setSimulatorTripId] = useState<string>('');
   const [simulatorToken, setSimulatorToken] = useState<string>('');
   const [confirmCancel, setConfirmCancel] = useState<boolean>(false);
+  const [cancelReasonInput, setCancelReasonInput] = useState<string>('');
+  const [cancellingLoad, setCancellingLoad] = useState<boolean>(false);
   const [resendingPin, setResendingPin] = useState<boolean>(false);
   const currentUser = logisticsStore.getCurrentUser();
 
@@ -299,27 +306,63 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
     { key: 'completed', label: 'Completed' }
   ];
 
+  const cancelMeta = extractCancellationMetadata(load, booking);
+  const isCancelled = cancelMeta.isCancelled;
+  const effectiveDisplayStatus = isCancelled ? 'cancelled' : String(load.status || '').toLowerCase();
+
   const normalizedStepStatus =
-    load.status === 'en_route_pickup'
+    effectiveDisplayStatus === 'en_route_pickup'
       ? 'assigned'
-      : load.status === 'loading'
+      : effectiveDisplayStatus === 'loading'
       ? 'at_pickup'
-      : load.status === 'at_destination'
+      : effectiveDisplayStatus === 'at_destination'
       ? 'in_transit'
-      : load.status;
+      : effectiveDisplayStatus;
   const currentStepIdx = statusSteps.findIndex((s) => s.key === normalizedStepStatus);
   const activeStepIdx = currentStepIdx >= 0 ? currentStepIdx : 2;
 
-  const isTrackingAvailable = [
-    'assigned',
-    'en_route_pickup',
-    'at_pickup',
-    'loading',
-    'in_transit',
-    'at_destination',
-    'delivered',
-    'completed'
-  ].includes(load.status);
+  const isTrackingAvailable =
+    !isCancelled &&
+    [
+      'assigned',
+      'en_route_pickup',
+      'at_pickup',
+      'loading',
+      'in_transit',
+      'at_destination',
+      'delivered',
+      'completed'
+    ].includes(effectiveDisplayStatus);
+
+  const canShipperCancel =
+    !isCancelled &&
+    ['posted', 'bidding', 'assigned', 'booked'].includes(effectiveDisplayStatus);
+
+  const handleShipperCancelConfirm = async () => {
+    if (cancellingLoad) return;
+    setCancellingLoad(true);
+    try {
+      const reason = cancelReasonInput.trim() || 'Cancelled by Shipper';
+      const serverRes = await zuggiOpsClient.cancelShipperLoad(load.id, reason).catch(() => ({
+        success: false,
+        message: ''
+      }));
+      logisticsStore.cancelLoad(load.id, reason, 'SHIPPER');
+      if (!serverRes?.success) {
+        const latest = logisticsStore.getLoadById(load.id);
+        if (latest) {
+          await logisticsStore.syncLoadToCloud(latest).catch(() => null);
+        }
+      }
+      await logisticsStore.forceLiveRefresh().catch(() => null);
+      setConfirmCancel(false);
+      setCancelReasonInput('');
+      setActionMessage({ text: 'Shipment cancelled and synced. Driver contact & PINs disabled.' });
+      showToast('Shipment cancelled — Driver contact & PINs disabled.', 'success');
+    } finally {
+      setCancellingLoad(false);
+    }
+  };
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -339,63 +382,68 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
             Posted: {formatIstDateTime(load.createdAt)}
           </span>
           <span className={`text-xs px-3 py-1 rounded-full font-bold uppercase tracking-wider border ${
-            load.status === 'posted' || load.status === 'bidding'
+            isCancelled
+              ? 'bg-rose-600/30 text-rose-200 border-rose-500/60'
+              : effectiveDisplayStatus === 'posted' || effectiveDisplayStatus === 'bidding'
               ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-              : load.status === 'assigned'
+              : effectiveDisplayStatus === 'assigned'
               ? 'bg-blue-500/20 text-blue-300 border-blue-500/40'
-              : load.status === 'delivered' || load.status === 'completed'
+              : effectiveDisplayStatus === 'delivered' || effectiveDisplayStatus === 'completed'
               ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-              : load.status === 'cancelled'
-              ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
               : 'bg-purple-500/20 text-purple-300 border-purple-500/40 animate-pulse'
           }`}>
-            {load.status === 'posted' || load.status === 'bidding'
+            {isCancelled
+              ? 'CANCELLED'
+              : effectiveDisplayStatus === 'posted' || effectiveDisplayStatus === 'bidding'
               ? 'Open for Bids'
-              : load.status === 'assigned'
+              : effectiveDisplayStatus === 'assigned'
               ? 'Assigned'
-              : load.status === 'en_route_pickup'
+              : effectiveDisplayStatus === 'en_route_pickup'
               ? 'En Route to Pickup'
-              : load.status === 'at_pickup'
+              : effectiveDisplayStatus === 'at_pickup'
               ? 'At Pickup'
-              : load.status === 'loading'
+              : effectiveDisplayStatus === 'loading'
               ? 'Loading Cargo'
-              : load.status === 'at_destination'
+              : effectiveDisplayStatus === 'at_destination'
               ? 'At Destination'
-              : load.status === 'delivered' || load.status === 'completed'
+              : effectiveDisplayStatus === 'delivered' || effectiveDisplayStatus === 'completed'
               ? 'Delivered'
-              : load.status === 'blocked'
+              : effectiveDisplayStatus === 'blocked'
               ? 'Blocked'
-              : load.status === 'cancelled'
-              ? 'Cancelled'
               : 'In Transit'}
           </span>
 
 
-          {(load.status === 'posted' || load.status === 'bidding') && (
+          {canShipperCancel && (
             confirmCancel ? (
-              <div className="flex items-center gap-1.5 bg-rose-950/90 border border-rose-700 px-2.5 py-1 rounded-lg">
-                <span className="text-[11px] text-rose-200 font-semibold">Cancel load?</span>
+              <div className="flex flex-wrap items-center gap-1.5 bg-rose-950/90 border border-rose-700 px-2.5 py-1.5 rounded-lg">
+                <input
+                  type="text"
+                  value={cancelReasonInput}
+                  onChange={(e) => setCancelReasonInput(e.target.value)}
+                  placeholder="Cancellation reason (optional)"
+                  className="px-2 py-1 rounded bg-slate-900 border border-rose-800 text-white text-xs w-48 focus:outline-none focus:border-rose-400"
+                />
                 <button
-                  onClick={() => {
-                    const res = logisticsStore.cancelLoad(load.id, 'Cancelled by shipper');
-                    if (res.success) {
-                      setActionMessage({ text: 'Load cancelled successfully.' });
-                      setTimeout(() => onBack(), 1200);
-                    }
-                  }}
-                  className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold cursor-pointer"
+                  type="button"
+                  disabled={cancellingLoad}
+                  onClick={() => void handleShipperCancelConfirm()}
+                  className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer"
                 >
-                  Confirm
+                  {cancellingLoad ? 'Cancelling...' : 'Confirm Cancel'}
                 </button>
                 <button
+                  type="button"
+                  disabled={cancellingLoad}
                   onClick={() => setConfirmCancel(false)}
-                  className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] cursor-pointer"
+                  className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] cursor-pointer"
                 >
                   Keep
                 </button>
               </div>
             ) : (
               <button
+                type="button"
                 onClick={() => setConfirmCancel(true)}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900 border border-rose-800 text-rose-300 text-xs font-semibold transition cursor-pointer"
               >
@@ -405,7 +453,7 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
             )
           )}
 
-          {booking && (
+          {booking && !isCancelled && (
             <button
               onClick={() => onViewInvoice(booking.id)}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-md transition cursor-pointer"
@@ -415,7 +463,7 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
             </button>
           )}
 
-          {booking && (
+          {booking && !isCancelled && (
             <button
               onClick={() => setShowRatingModal(true)}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold shadow-md transition cursor-pointer ${
@@ -442,6 +490,39 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
           )}
         </div>
       </div>
+
+      {/* Prominent Red Shipment Cancelled Status Banner */}
+      {isCancelled && (
+        <div
+          role="alert"
+          className="p-5 rounded-2xl bg-rose-600 text-white border-2 border-rose-500 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3.5">
+            <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+              <Ban className="w-6 h-6 text-white" />
+            </div>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base sm:text-lg font-black tracking-tight text-white">
+                  Shipment Cancelled
+                </h2>
+                <span className="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/20 text-white">
+                  Cancelled by {cancelMeta.cancelledBy}
+                </span>
+              </div>
+              <p className="text-sm font-semibold text-rose-50">
+                Reason: {cancelMeta.cancellationReason}
+              </p>
+              <p className="text-xs text-rose-100 font-mono">
+                {cancelMeta.cancelledAt
+                  ? `Cancelled at ${formatIstDateTime(cancelMeta.cancelledAt)}`
+                  : 'Cancellation synced across Zuggi'}
+                {' · '}Driver phone number &amp; Pickup/Delivery PINs are disabled.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {actionMessage && (
         <div className={`p-3 rounded-xl text-xs font-medium border ${
@@ -723,7 +804,6 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
               </div>
 
               <div className="space-y-3 text-xs">
-                {/* Driver Live Selfie + Verified Identity Card */}
                 <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-950 border border-slate-800">
                   {assignedDriverSelfieUrl ? (
                     <img
@@ -744,9 +824,15 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                   )}
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="text-sm font-bold text-slate-100 truncate">{assignedDriverName}</div>
-                    <div className="text-xs text-slate-400 font-mono tabular-nums">
-                      {assignedDriverPhone || 'Phone verified'}
-                    </div>
+                    {isCancelled ? (
+                      <div className="text-xs font-bold text-rose-400">
+                        {MASKED_CANCELLED_CONTACT_TEXT}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-slate-400 font-mono tabular-nums">
+                        {assignedDriverPhone || 'Phone verified'}
+                      </div>
+                    )}
                     <div className="text-xs font-mono font-bold text-amber-400">{assignedVehicleReg}</div>
                     <div className="text-[10px] text-slate-500 font-mono">
                       Assigned: {formatIstDateTime(booking.createdAt)}
@@ -759,8 +845,18 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                   <span className="font-semibold text-slate-100">{assignedTransporterName}</span>
                 </div>
 
-                {/* Delivery Completion OTP Box with Share on WhatsApp + Send Delivery OTP to Receiver */}
-                {(load.deliveryPodPin || load.deliveryOtp || booking.deliveryOtp || booking.deliveryPodPin) && (() => {
+                {/* Delivery Completion OTP Box — Strictly Hidden when Shipment is Cancelled */}
+                {isCancelled ? (
+                  <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-800/70 space-y-1">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-rose-300">
+                      <Ban className="w-3.5 h-3.5 shrink-0" />
+                      <span>Pickup &amp; Delivery PINs Disabled</span>
+                    </div>
+                    <p className="text-[11px] text-rose-200/80">
+                      Handover PINs and direct driver calling are permanently disabled for cancelled shipments.
+                    </p>
+                  </div>
+                ) : (load.deliveryPodPin || load.deliveryOtp || booking.deliveryOtp || booking.deliveryPodPin) && (() => {
                   const podPin = load.deliveryOtp || load.deliveryPodPin || booking.deliveryOtp || booking.deliveryPodPin || '';
                   const rawReceiverPhone = (load.receiverPhone || load.delivery.contactPhone || '').replace(/\D/g, '').slice(-10);
                   const receiverName = load.receiverName || load.delivery.contactName || 'Receiver';
@@ -803,9 +899,19 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                   );
                 })()}
 
-                {/* 1-Tap Direct Call & WhatsApp Driver */}
+                {/* 1-Tap Direct Call & WhatsApp Driver — Strictly Disabled when Cancelled */}
                 <div className="flex flex-wrap items-center gap-2 pt-1">
-                  {assignedDriverPhone && (
+                  {isCancelled ? (
+                    <button
+                      type="button"
+                      disabled
+                      aria-disabled="true"
+                      className="w-full py-2.5 px-3 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-400 font-bold text-xs flex items-center justify-center gap-1.5 cursor-not-allowed select-none"
+                    >
+                      <Ban className="w-3.5 h-3.5 text-rose-400" />
+                      <span>Call Driver Disabled — Shipment Cancelled</span>
+                    </button>
+                  ) : assignedDriverPhone && (
                     <>
                       <a
                         href={`tel:${assignedDriverPhone.replace(/\s+/g, '')}`}
@@ -837,36 +943,38 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                 </div>
 
                 {/* ZUGGI PROTECTED BOOKING, TRIP START & DELIVERY CONFIRMATION OTP PANEL */}
-                <div className="pt-2">
-                  <TripOtpPanel
-                    mode="customer"
-                    bookingId={booking.id}
-                    customerId={booking.customerId || currentUser?.id}
-                    driverId={booking.driverId}
-                    ownerId={booking.transporterId}
-                    vehicleId={booking.vehicleId}
-                    status={booking.status}
-                    customerPhone={currentUser?.phone || load.pickup.contactPhone}
-                    customerName={currentUser?.name}
-                    totalAmount={Number(booking.totalAgreedAmountInr) || 0}
-                    paymentStatus={booking.paymentStatus}
-                    onRepeatBooking={
-                      onRebookTrip
-                        ? () =>
-                            onRebookTrip({
-                              sourceTripId: booking.id,
-                              pickup: load.pickup,
-                              delivery: load.delivery,
-                              requiredVehicleCategory: load.requiredVehicleCategory,
-                              goodsCategory: load.goodsCategory,
-                              goodsDescription: load.goodsDescription,
-                              weightKg: load.weightKg,
-                              packageCount: load.packageCount
-                            })
-                        : undefined
-                    }
-                  />
-                </div>
+                {!isCancelled && (
+                  <div className="pt-2">
+                    <TripOtpPanel
+                      mode="customer"
+                      bookingId={booking.id}
+                      customerId={booking.customerId || currentUser?.id}
+                      driverId={booking.driverId}
+                      ownerId={booking.transporterId}
+                      vehicleId={booking.vehicleId}
+                      status={booking.status}
+                      customerPhone={currentUser?.phone || load.pickup.contactPhone}
+                      customerName={currentUser?.name}
+                      totalAmount={Number(booking.totalAgreedAmountInr) || 0}
+                      paymentStatus={booking.paymentStatus}
+                      onRepeatBooking={
+                        onRebookTrip
+                          ? () =>
+                              onRebookTrip({
+                                sourceTripId: booking.id,
+                                pickup: load.pickup,
+                                delivery: load.delivery,
+                                requiredVehicleCategory: load.requiredVehicleCategory,
+                                goodsCategory: load.goodsCategory,
+                                goodsDescription: load.goodsDescription,
+                                weightKg: load.weightKg,
+                                packageCount: load.packageCount
+                              })
+                          : undefined
+                      }
+                    />
+                  </div>
+                )}
 
                 {/* Direct Freight Settlement Note (Zero Online Payment Gateway) */}
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">

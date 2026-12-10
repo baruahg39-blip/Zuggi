@@ -42,6 +42,7 @@ import {
 import { formatIstDateTime } from '../../utils/dateTime';
 import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 import { isBookingAssignedToPartner, isLoadAssignedToPartner } from '../../utils/partnerAssignment';
+import { isLoadOrBookingCancelled } from '../../utils/loadCancellation';
 
 interface DriverHomeProps {
   currentUser: User;
@@ -123,6 +124,7 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
 
       const active = myBookings.find((b) => {
         const linkedLoad = loadById.get(b.loadId);
+        if (isLoadOrBookingCancelled(linkedLoad, b)) return false;
         const effStatus = String(
           linkedLoad?.reassignedAt ? linkedLoad.status || b.status : b.status || linkedLoad?.status || ''
         ).toLowerCase();
@@ -138,6 +140,7 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
 
       const availableLoads = allLoads.filter((l) => {
         if (l.isBlocked) return false;
+        if (isLoadOrBookingCancelled(l, null)) return false;
         const st = String(l.status || '').toLowerCase();
         if (st !== 'posted' && st !== 'bidding') return false;
         // Hide loads explicitly assigned to a different partner

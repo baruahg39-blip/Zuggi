@@ -34,6 +34,7 @@ import {
 } from '../../utils/seo';
 import { formatIstDateTime } from '../../utils/dateTime';
 import { dedupeById } from '../../utils/idempotency';
+import { isLoadOrBookingCancelled } from '../../utils/loadCancellation';
 
 interface FindLoadsProps {
   currentUser: User;
@@ -162,10 +163,12 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
     (liveUser.role === 'transporter' || liveUser.role === 'fleet_partner' || liveUser.role === 'vehicle_owner') &&
     eligibleAssignedVehicles.length === 0;
 
-  // Open loads filter
+  // Open loads filter (strictly exclude cancelled or non-open loads)
   const openLoads = useMemo(() => {
     return loads.filter((l) => {
-      if (l.status !== 'posted' && l.status !== 'bidding') return false;
+      if (l.isBlocked || isLoadOrBookingCancelled(l, null)) return false;
+      const st = String(l.status || '').toLowerCase();
+      if (st !== 'posted' && st !== 'bidding') return false;
 
       if (selectedOrigin !== 'all' && l.pickup.city.toLowerCase() !== selectedOrigin.toLowerCase()) {
         return false;

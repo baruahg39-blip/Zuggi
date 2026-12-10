@@ -37,6 +37,10 @@ import { PartnerVerificationDocumentsPanel } from '../kyc/PartnerVerificationDoc
 import { kycClient, type KycEligibilityResult } from '../../services/kycClient';
 import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 import { isBookingAssignedToPartner } from '../../utils/partnerAssignment';
+import {
+  extractCancellationMetadata,
+  isLoadOrBookingCancelled
+} from '../../utils/loadCancellation';
 
 interface VehicleOwnerDashboardProps {
   currentUser: User;
@@ -170,22 +174,32 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
     ).sort();
   }, [loads]);
 
-  // Open loads
+  // Open loads (strictly exclude cancelled loads)
   const availableLoads = useMemo(() => {
     return loads.filter((l) => {
-      if (l.status !== 'posted' && l.status !== 'bidding') return false;
+      if (l.isBlocked || isLoadOrBookingCancelled(l, null)) return false;
+      const st = String(l.status || '').toLowerCase();
+      if (st !== 'posted' && st !== 'bidding') return false;
       if (originFilter !== 'all' && l.pickup.city.toLowerCase() !== originFilter.toLowerCase()) return false;
       if (destFilter !== 'all' && l.delivery.city.toLowerCase() !== destFilter.toLowerCase()) return false;
       return true;
     });
   }, [loads, originFilter, destFilter]);
 
+  const loadById = useMemo(() => new Map(loads.map((l) => [l.id, l])), [loads]);
+
   // Financial summary
-  const completedBookings = bookings.filter((b) => b.status === 'completed' || b.status === 'delivered');
-  const totalEarnings = completedBookings.reduce((sum, b) => sum + (b.netDriverPayableInr || 0), 0);
-  const activeTrips = bookings.filter((b) =>
-    ['assigned', 'en_route_pickup', 'at_pickup', 'loading', 'in_transit', 'at_destination'].includes(b.status)
+  const completedBookings = bookings.filter(
+    (b) => !isLoadOrBookingCancelled(loadById.get(b.loadId), b) && (b.status === 'completed' || b.status === 'delivered')
   );
+  const totalEarnings = completedBookings.reduce((sum, b) => sum + (b.netDriverPayableInr || 0), 0);
+  const activeTrips = bookings.filter((b) => {
+    const linked = loadById.get(b.loadId);
+    if (isLoadOrBookingCancelled(linked, b)) return false;
+    return ['assigned', 'en_route_pickup', 'at_pickup', 'loading', 'in_transit', 'at_destination'].includes(
+      String(b.status || '').toLowerCase()
+    );
+  });
 
   const handleRefreshApproval = async () => {
     setIsCheckingStatus(true);
@@ -758,32 +772,62 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {bookings.map((b) => (
-                <div key={b.id} className="bg-white rounded-3xl p-6 border border-[#F2E8EE] shadow-sm space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-xs text-[#77717A]">{b.id}</span>
-                    <span className="px-3 py-1 rounded-full bg-[#E8F8F0] text-[#16A36A] text-xs font-bold uppercase">
-                      {b.status.replace('_', ' ')}
-                    </span>
-                  </div>
-                  <div className="text-sm font-bold text-[#171318] flex items-center gap-2">
-                    <span>{b.pickup.city}</span>
-                    <ArrowRight className="w-4 h-4 text-[#77717A]" />
-                    <span>{b.delivery.city}</span>
-                  </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-[#F2E8EE] text-xs">
-                    <span className="text-[#77717A]">Net Payable: <strong className="text-[#16A36A] font-mono text-sm">₹{b.netDriverPayableInr.toLocaleString('en-IN')}</strong></span>
-                    {onNavigateToTrip && (
-                      <button
-                        onClick={() => onNavigateToTrip(b.id)}
-                        className="px-4 py-2 rounded-xl bg-[#E83E83] text-white font-bold hover:bg-[#D62D72] cursor-pointer"
+              {bookings.map((b) => {
+                const cancelMeta = extractCancellationMetadata(loadById.get(b.loadId), b);
+                return (
+                  <div
+                    key={b.id}
+                    className={`rounded-3xl p-6 border shadow-sm space-y-4 ${
+                      cancelMeta.isCancelled
+                        ? 'bg-slate-50 border-rose-200'
+                        : 'bg-white border-[#F2E8EE]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-xs text-[#77717A]">{b.id}</span>
+                      <span
+                        className={`px-3 py-1 rounded-full text-xs font-bold uppercase ${
+                          cancelMeta.isCancelled
+                            ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                            : 'bg-[#E8F8F0] text-[#16A36A]'
+                        }`}
                       >
-                        Track Trip
-                      </button>
+                        {cancelMeta.isCancelled ? 'Cancelled' : b.status.replace('_', ' ')}
+                      </span>
+                    </div>
+                    <div className="text-sm font-bold text-[#171318] flex items-center gap-2">
+                      <span>{b.pickup.city}</span>
+                      <ArrowRight className="w-4 h-4 text-[#77717A]" />
+                      <span>{b.delivery.city}</span>
+                    </div>
+                    {cancelMeta.isCancelled ? (
+                      <div className="pt-2 border-t border-rose-100 text-xs text-rose-800 space-y-1">
+                        <div className="font-semibold">Reason: {cancelMeta.cancellationReason}</div>
+                        <div className="text-[11px] text-rose-600">
+                          Read-only log · Trip execution &amp; customer contact disabled
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between pt-2 border-t border-[#F2E8EE] text-xs">
+                        <span className="text-[#77717A]">
+                          Net Payable:{' '}
+                          <strong className="text-[#16A36A] font-mono text-sm">
+                            ₹{b.netDriverPayableInr.toLocaleString('en-IN')}
+                          </strong>
+                        </span>
+                        {onNavigateToTrip && (
+                          <button
+                            onClick={() => onNavigateToTrip(b.id)}
+                            className="px-4 py-2 rounded-xl bg-[#E83E83] text-white font-bold hover:bg-[#D62D72] cursor-pointer"
+                          >
+                            Track Trip
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

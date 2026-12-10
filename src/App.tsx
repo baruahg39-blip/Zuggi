@@ -59,6 +59,7 @@ import { ShieldAlert, LogIn, Lock, Truck, Building2, ArrowRight, ShieldCheck } f
 import { AppPortalMode, detectPortalMode, isPartnerRole, navigateToPortal } from './utils/portalMode';
 import { isPartnerKycVerified, isPartnerUserRole, shouldGatePartnerOnboarding } from './utils/partnerOnboarding';
 import { isBookingAssignedToPartner } from './utils/partnerAssignment';
+import { isLoadOrBookingCancelled } from './utils/loadCancellation';
 import {
   areCoreDriverPermissionsGranted,
   getDevicePermissionsSnapshot,
@@ -282,6 +283,7 @@ export default function App() {
     });
     const running = myBookings.find((b) => {
       const linkedLoad = loadsById.get(b.loadId);
+      if (isLoadOrBookingCancelled(linkedLoad, b)) return false;
       const effectiveStatus = String(
         linkedLoad?.reassignedAt ? linkedLoad.status || b.status : b.status || linkedLoad?.status || ''
       ).toLowerCase();

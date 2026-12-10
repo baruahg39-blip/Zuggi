@@ -518,6 +518,9 @@ export const zuggiOpsClient = {
       status: string;
       createdAt: string;
       reassignedAt?: string | null;
+      cancelledAt?: string | null;
+      cancellationReason?: string | null;
+      cancelledBy?: string | null;
       customerName: string;
       pickup: { city: string; address: string; state: string; lat: number; lng: number };
       delivery: { city: string; address: string; state: string; lat: number; lng: number };
@@ -534,6 +537,7 @@ export const zuggiOpsClient = {
         partnerCode?: string;
         name: string;
         phone: string;
+        contactDisabled?: boolean;
         vehicleReg: string;
         vehicleType?: string;
         isVerified: boolean;
@@ -575,6 +579,9 @@ export const zuggiOpsClient = {
       hasAssignedTruck: boolean;
       hasPod: boolean;
       locked: boolean;
+      cancelledAt?: string | null;
+      cancellationReason?: string | null;
+      cancelledBy?: string | null;
     }>;
   }> {
     const cleanMobile = mobile.replace(/\D/g, '').slice(-10);
@@ -597,6 +604,23 @@ export const zuggiOpsClient = {
       credentials: 'include',
       cache: 'no-store',
       headers: logisticsStore.buildAuthHeaders(false)
+    });
+    return res.json();
+  },
+
+  async cancelShipperLoad(
+    loadId: string,
+    reason?: string
+  ): Promise<{
+    success: boolean;
+    load?: any;
+    message?: string;
+  }> {
+    const res = await fetch(`/api/shipper/loads/${encodeURIComponent(loadId)}/cancel`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify({ reason: reason || 'Cancelled by Shipper' })
     });
     return res.json();
   }

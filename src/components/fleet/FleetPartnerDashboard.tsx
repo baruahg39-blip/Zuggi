@@ -44,6 +44,10 @@ import { PartnerVerificationDocumentsPanel } from '../kyc/PartnerVerificationDoc
 import { kycClient, type KycEligibilityResult } from '../../services/kycClient';
 import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 import { isBookingAssignedToPartner } from '../../utils/partnerAssignment';
+import {
+  extractCancellationMetadata,
+  isLoadOrBookingCancelled
+} from '../../utils/loadCancellation';
 
 interface FleetPartnerDashboardProps {
   currentUser: User;
@@ -372,15 +376,25 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
     setPendingCommissionLoad(load);
   };
 
+  const loadById = useMemo(() => new Map(loads.map((l) => [l.id, l])), [loads]);
+
   // Fleet stats
   const totalFleetCount = vehicles.length;
   const activeFleetCount = vehicles.filter(v => v.isOnline && !v.isBlocked).length;
-  const activeBookingsCount = bookings.filter(b => b.status !== 'completed' && b.status !== 'cancelled').length;
+  const activeBookingsCount = bookings.filter((b) => {
+    if (isLoadOrBookingCancelled(loadById.get(b.loadId), b)) return false;
+    const st = String(b.status || '').toLowerCase();
+    return st !== 'completed' && st !== 'delivered' && st !== 'cancelled';
+  }).length;
   const totalFleetRevenue = bookings
-    .filter(b => b.status === 'completed' || b.status === 'delivered')
+    .filter((b) => !isLoadOrBookingCancelled(loadById.get(b.loadId), b) && (b.status === 'completed' || b.status === 'delivered'))
     .reduce((sum, b) => sum + (b.netDriverPayableInr || b.totalAgreedAmountInr || 0), 0);
   const inEscrowTotal = bookings
-    .filter(b => b.status !== 'completed' && b.status !== 'cancelled')
+    .filter((b) => {
+      if (isLoadOrBookingCancelled(loadById.get(b.loadId), b)) return false;
+      const st = String(b.status || '').toLowerCase();
+      return st !== 'completed' && st !== 'delivered' && st !== 'cancelled';
+    })
     .reduce((sum, b) => sum + (b.netDriverPayableInr || b.totalAgreedAmountInr || 0), 0);
 
   return (
@@ -525,7 +539,7 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
             }`}
           >
             <Search className="w-4 h-4" />
-            <span>Available Loads ({loads.filter(l => l.status === 'posted' || l.status === 'bidding').length})</span>
+            <span>Available Loads ({loads.filter(l => !isLoadOrBookingCancelled(l, null) && (l.status === 'posted' || l.status === 'bidding')).length})</span>
           </button>
 
           <button
@@ -989,7 +1003,7 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
           </div>
 
           <div className="space-y-3">
-            {loads.filter(l => l.status === 'posted' || l.status === 'bidding').map((load) => (
+            {loads.filter(l => !isLoadOrBookingCancelled(l, null) && (l.status === 'posted' || l.status === 'bidding')).map((load) => (
               <div 
                 key={load.id}
                 className="bg-white rounded-3xl p-5 border border-gray-200 shadow-sm hover:shadow-md transition space-y-4"
@@ -1136,10 +1150,16 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
                 No active bookings currently. Bid on available loads to receive consignments.
               </div>
             ) : (
-              bookings.map((booking) => (
+              bookings.map((booking) => {
+                const cancelMeta = extractCancellationMetadata(loadById.get(booking.loadId), booking);
+                return (
                 <div 
                   key={booking.id}
-                  className="bg-white rounded-3xl p-5 border border-gray-200 shadow-sm space-y-4"
+                  className={`rounded-3xl p-5 border shadow-sm space-y-4 ${
+                    cancelMeta.isCancelled
+                      ? 'bg-slate-50 border-rose-200'
+                      : 'bg-white border-gray-200'
+                  }`}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
@@ -1151,14 +1171,26 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
                       </span>
                     </div>
                     <span className={`text-xs px-3 py-1 rounded-full font-bold uppercase self-start sm:self-auto ${
-                      booking.status === 'completed'
+                      cancelMeta.isCancelled
+                        ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                        : booking.status === 'completed'
                         ? 'bg-emerald-50 text-[#16A36A]'
                         : 'bg-amber-50 text-[#E9A23B]'
                     }`}>
-                      {booking.status.replace('_', ' ')}
+                      {cancelMeta.isCancelled ? 'Cancelled' : booking.status.replace('_', ' ')}
                     </span>
                   </div>
 
+                  {cancelMeta.isCancelled ? (
+                    <div className="rounded-2xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 space-y-1">
+                      <div className="font-bold">Shipment Cancelled · Read-Only Log</div>
+                      <div>Reason: {cancelMeta.cancellationReason}</div>
+                      <div className="text-[11px] text-rose-600">
+                        Trip execution, GPS tracking, and customer contact are disabled.
+                      </div>
+                    </div>
+                  ) : (
+                  <>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-gray-50 rounded-2xl p-3 text-xs">
                     <div>
                       <span className="text-[#77717A] block">Truck Assigned</span>
@@ -1247,8 +1279,11 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
                       )}
                     </div>
                   </div>
+                  </>
+                  )}
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>

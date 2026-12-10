@@ -57,6 +57,10 @@ import { uploadToGoogleDrive } from '../../services/driveUpload';
 import { resolveLoadTrackingCode } from '../../utils/whatsappLoadHelper';
 import { formatIstDateTime } from '../../utils/dateTime';
 import { isBookingAssignedToPartner } from '../../utils/partnerAssignment';
+import {
+  extractCancellationMetadata,
+  isLoadOrBookingCancelled
+} from '../../utils/loadCancellation';
 
 interface DriverTripExecutionProps {
   bookingId: string | null;
@@ -159,12 +163,21 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
       if (currUser) {
         const allMyPast = logisticsStore
           .getBookings()
-          .filter(
-            (item) =>
-              isBookingAssignedToPartner(item, loadsById.get(item.loadId), currUser) &&
-              (item.status === 'completed' || item.status === 'delivered')
-          )
-          .sort((a, b) => new Date(b.completedAt || b.createdAt).getTime() - new Date(a.completedAt || a.createdAt).getTime());
+          .filter((item) => {
+            const itemLoad = loadsById.get(item.loadId);
+            if (!isBookingAssignedToPartner(item, itemLoad, currUser)) return false;
+            const st = String(item.status || '').toLowerCase();
+            return (
+              st === 'completed' ||
+              st === 'delivered' ||
+              isLoadOrBookingCancelled(itemLoad, item)
+            );
+          })
+          .sort(
+            (a, b) =>
+              new Date(b.cancelledAt || b.completedAt || b.createdAt).getTime() -
+              new Date(a.cancelledAt || a.completedAt || a.createdAt).getTime()
+          );
         setPastTrips(allMyPast);
       }
 
@@ -176,6 +189,19 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
       const b = logisticsStore.getBookingById(bookingId);
       const linkedLoad = b ? loadsById.get(b.loadId) || logisticsStore.getLoadById(b.loadId) : undefined;
 
+      // Immediately revoke active trip execution if shipment was CANCELLED
+      if (b && isLoadOrBookingCancelled(linkedLoad, b)) {
+        setAutoGpsEnabled(false);
+        setBooking(undefined);
+        setLoad(undefined);
+        if (reassignedExitHandledRef.current !== `cancel:${bookingId}`) {
+          reassignedExitHandledRef.current = `cancel:${bookingId}`;
+          showToast('This shipment was cancelled. Trip removed from Active Execution.', 'info');
+          onBack();
+        }
+        return;
+      }
+
       // Immediately revoke active trip view if Admin reassigned this load to a different partner
       if (
         b &&
@@ -183,6 +209,7 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
         currUser.role !== 'admin' &&
         !isBookingAssignedToPartner(b, linkedLoad, currUser)
       ) {
+        setAutoGpsEnabled(false);
         setBooking(undefined);
         setLoad(undefined);
         if (reassignedExitHandledRef.current !== bookingId) {
@@ -870,6 +897,54 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
         pastTrips.map((trip) => {
           const tripLoad = logisticsStore.getLoadById(trip.loadId);
           const trackingLabel = tripLoad?.trackingCode || `#${trip.id.slice(-8).toUpperCase()}`;
+          const cancelMeta = extractCancellationMetadata(tripLoad, trip);
+
+          if (cancelMeta.isCancelled) {
+            return (
+              <article
+                key={trip.id}
+                className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-rose-200 shadow-xs space-y-2.5 opacity-95"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2 pb-2 border-b border-rose-100">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono tabular-nums text-xs font-extrabold text-slate-600">
+                        {trackingLabel}
+                      </span>
+                      <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-300">
+                        Cancelled
+                      </span>
+                    </div>
+                    <h3 className="text-base font-extrabold text-slate-800">
+                      {trip.pickup.city} <span className="text-slate-400">→</span> {trip.delivery.city}
+                    </h3>
+                    <p className="text-xs text-rose-800 font-medium">
+                      Reason: {cancelMeta.cancellationReason}
+                    </p>
+                  </div>
+
+                  <div className="text-right shrink-0">
+                    <span className="text-[10px] font-bold uppercase text-rose-500 block">Status</span>
+                    <span className="text-xs font-extrabold text-rose-700">
+                      Read-Only Log
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                  <span>
+                    {cancelMeta.cancelledAt
+                      ? `Cancelled ${formatIstDateTime(cancelMeta.cancelledAt)}`
+                      : `Logged ${formatIstDateTime(trip.createdAt)}`}
+                  </span>
+                  <span className="font-semibold text-rose-700">
+                    Customer contact disabled
+                  </span>
+                </div>
+              </article>
+            );
+          }
+
           const commissionDue =
             Number(trip.driverCommissionDueInr ?? trip.partnerCommissionAmount ?? trip.platformCommissionInr) ||
             Math.round((Number(trip.totalAgreedAmountInr) || 0) * 0.05);

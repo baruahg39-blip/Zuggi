@@ -221,6 +221,7 @@ export type LoadStatus =
   | 'delivered'
   | 'completed'
   | 'cancelled'
+  | 'CANCELLED'
   | 'blocked';
 
 export interface LocationPoint {
@@ -296,6 +297,7 @@ export interface LoadItem {
   isTestLoad?: boolean;
   cancellationReason?: string;
   cancelledAt?: string;
+  cancelledBy?: 'ADMIN' | 'SHIPPER' | string;
   isBlocked?: boolean;
   blockedReason?: string;
   postedByAdmin?: boolean;
@@ -423,6 +425,9 @@ export interface Booking {
   vehicleNumber?: string;
   vehicleType?: string;
   reassignedAt?: string;
+  cancellationReason?: string;
+  cancelledAt?: string;
+  cancelledBy?: 'ADMIN' | 'SHIPPER' | string;
   acceptedBid?: Record<string, any> | null;
   previousDriver?: Record<string, any> | null;
   pickup: LocationPoint;

@@ -1644,6 +1644,76 @@ zuggiOpsRouter.patch('/ops/admin/entity/:table/:id', async (req, res) => {
       delete mergedNestedData.data;
       merged = { ...merged, data: mergedNestedData };
     }
+
+    // Atomic Load Cancellation Sync: whenever status transitions to CANCELLED, update both
+    // top-level and nested `load.data`, clear live GPS, and cancel all linked zuggi_bookings.
+    const isCancellingLoad =
+      String(safeUpdates.status || '').trim().toUpperCase() === 'CANCELLED' ||
+      String(incomingNested.status || '').trim().toUpperCase() === 'CANCELLED';
+
+    if (isCancellingLoad) {
+      const cancelNowIso = String(
+        safeUpdates.cancelledAt || incomingNested.cancelledAt || existing.cancelledAt || new Date().toISOString()
+      );
+      const cancelReason =
+        sanitizeText(
+          safeUpdates.cancellationReason ||
+            incomingNested.cancellationReason ||
+            existing.cancellationReason ||
+            'Cancelled by Admin / Shipper',
+          300
+        ) || 'Cancelled by Admin / Shipper';
+      const cancelActor =
+        String(safeUpdates.cancelledBy || incomingNested.cancelledBy || 'ADMIN')
+          .trim()
+          .toUpperCase() || 'ADMIN';
+
+      const currentNested: Record<string, any> =
+        merged.data && typeof merged.data === 'object' && !Array.isArray(merged.data)
+          ? { ...merged.data }
+          : { ...prevNested, ...incomingNested };
+      delete currentNested.data;
+
+      merged = {
+        ...merged,
+        status: 'CANCELLED',
+        cancelledAt: cancelNowIso,
+        cancellationReason: cancelReason,
+        cancelledBy: cancelActor,
+        driverLocation: null,
+        data: {
+          ...currentNested,
+          status: 'CANCELLED',
+          cancelledAt: cancelNowIso,
+          cancellationReason: cancelReason,
+          cancelledBy: cancelActor,
+          driverLocation: null
+        }
+      };
+
+      if (getSupabaseClient()) {
+        try {
+          const allBookings = await listSupabaseTableData('zuggi_bookings', 1000);
+          const linkedBookings = allBookings.filter(
+            (b: any) =>
+              String(b.loadId || '') === id ||
+              (merged.assignedBookingId && String(b.id) === String(merged.assignedBookingId))
+          );
+          if (linkedBookings.length > 0) {
+            const cancelledBookings = linkedBookings.map((b: any) => ({
+              ...b,
+              status: 'CANCELLED',
+              cancelledAt: cancelNowIso,
+              cancellationReason: cancelReason,
+              cancelledBy: cancelActor
+            }));
+            await upsertSupabaseRecords('zuggi_bookings', cancelledBookings, { isAdmin: true });
+          }
+        } catch {
+          // non-fatal
+        }
+      }
+    }
   }
 
   const result = await upsertSupabaseRecords(table, [merged], { isAdmin: true });
@@ -3526,28 +3596,74 @@ zuggiOpsRouter.get('/track', authActionRateLimiter, async (req, res) => {
     }
   }
 
+  // Cancellation always takes precedence over any stale booking status
+  const isCancelled =
+    String(matchedLoad.status || '').trim().toUpperCase() === 'CANCELLED' ||
+    String(loadNestedData.status || '').trim().toUpperCase() === 'CANCELLED' ||
+    String(matchedBooking?.status || '').trim().toUpperCase() === 'CANCELLED' ||
+    Boolean(matchedLoad.cancelledAt || loadNestedData.cancelledAt);
+
+  const cancelledAt = isCancelled
+    ? String(
+        matchedLoad.cancelledAt ||
+          loadNestedData.cancelledAt ||
+          matchedBooking?.cancelledAt ||
+          ''
+      ).trim() || null
+    : null;
+  const cancellationReason = isCancelled
+    ? String(
+        matchedLoad.cancellationReason ||
+          loadNestedData.cancellationReason ||
+          matchedBooking?.cancellationReason ||
+          ''
+      ).trim() || 'Cancelled by Admin / Shipper'
+    : null;
+  const cancelledBy = isCancelled
+    ? String(
+        matchedLoad.cancelledBy ||
+          loadNestedData.cancelledBy ||
+          matchedBooking?.cancelledBy ||
+          'ADMIN'
+      )
+        .trim()
+        .toUpperCase()
+    : null;
+
   // If load was reassigned, load.status is authoritative over any stale booking status
-  const effectiveStatus = matchedLoad.reassignedAt
+  const effectiveStatus = isCancelled
+    ? 'CANCELLED'
+    : matchedLoad.reassignedAt
     ? String(matchedLoad.status || matchedBooking?.status || 'assigned')
     : String(matchedBooking?.status || matchedLoad.status || 'posted');
-  const podPhotoUrl = isSafeImagePreviewUrl(
-    matchedBooking?.podUrl ||
-      matchedBooking?.podPhotoUrl ||
-      matchedBooking?.podDocumentUrl ||
-      matchedLoad.podUrl ||
-      matchedLoad.podPhotoUrl ||
-      matchedLoad.podDocumentUrl
-  );
+
+  if (isCancelled) {
+    driverLocation = null;
+  }
+
+  const podPhotoUrl = isCancelled
+    ? null
+    : isSafeImagePreviewUrl(
+        matchedBooking?.podUrl ||
+          matchedBooking?.podPhotoUrl ||
+          matchedBooking?.podDocumentUrl ||
+          matchedLoad.podUrl ||
+          matchedLoad.podPhotoUrl ||
+          matchedLoad.podDocumentUrl
+      );
 
   // Ensure every load (including legacy loads) has persisted distinct 4-digit Pickup & Delivery PINs
-  const ensuredPins = await ensureLoadAndBookingHandoverPins(matchedLoad, matchedBooking);
+  const ensuredPins = isCancelled
+    ? { pickupOtp: '', deliveryOtp: '' }
+    : await ensureLoadAndBookingHandoverPins(matchedLoad, matchedBooking);
 
   // Cargo Security Safeguard: Only reveal Pickup PIN & Delivery PIN on /track after Shipper OTP sign-in (or Admin)
+  // AND NEVER reveal PINs or Driver Phone when shipment is CANCELLED.
   const isTrackAdmin = verifyAdminTokenFromReq(req);
   const trackCaller = !isTrackAdmin ? verifyUserTokenFromReq(req) : null;
-  let pinsUnlocked = isTrackAdmin;
+  let pinsUnlocked = !isCancelled && isTrackAdmin;
 
-  if (!pinsUnlocked && trackCaller) {
+  if (!isCancelled && !pinsUnlocked && trackCaller) {
     const callerUserId = String(trackCaller.userId || '');
     const shipmentPhones = [
       normalizeTenDigitPhone(matchedLoad.customerPhone),
@@ -3581,6 +3697,9 @@ zuggiOpsRouter.get('/track', authActionRateLimiter, async (req, res) => {
       status: effectiveStatus,
       createdAt: matchedLoad.createdAt,
       reassignedAt: matchedLoad.reassignedAt || loadNestedData.reassignedAt || null,
+      cancelledAt,
+      cancellationReason,
+      cancelledBy,
       customerName: matchedLoad.customerName || 'Shipper',
       pickup: {
         city: matchedLoad.pickup?.city || 'Guwahati',
@@ -3599,9 +3718,9 @@ zuggiOpsRouter.get('/track', authActionRateLimiter, async (req, res) => {
       goodsDescription: matchedLoad.goodsDescription || 'Commercial Freight',
       weightKg: Number(matchedLoad.weightKg || 0),
       requiredVehicleCategory: vehicleType || matchedLoad.requiredVehicleCategory || 'eicher_14ft',
-      pinsUnlocked,
-      pickupOtp: pinsUnlocked ? ensuredPins.pickupOtp : '',
-      deliveryOtp: pinsUnlocked ? ensuredPins.deliveryOtp : '',
+      pinsUnlocked: isCancelled ? false : pinsUnlocked,
+      pickupOtp: !isCancelled && pinsUnlocked ? ensuredPins.pickupOtp : '',
+      deliveryOtp: !isCancelled && pinsUnlocked ? ensuredPins.deliveryOtp : '',
       pickedUpAt: matchedBooking?.pickedUpAt || matchedLoad.pickedUpAt || null,
       driverLocation,
       driver: driverName || vehicleReg || effectivePartnerId
@@ -3609,14 +3728,15 @@ zuggiOpsRouter.get('/track', authActionRateLimiter, async (req, res) => {
             partnerId: effectivePartnerId || undefined,
             partnerCode: partnerCode || undefined,
             name: driverName || 'Verified Zuggi Partner',
-            phone: driverPhone,
+            phone: isCancelled ? '' : driverPhone,
+            contactDisabled: isCancelled,
             vehicleReg: vehicleReg || 'Assigning Truck',
             vehicleType: vehicleType || undefined,
             isVerified: driverVerified || Boolean(matchedBooking || effectivePartnerId)
           }
         : null,
       podPhotoUrl,
-      podVerified: Boolean(matchedBooking?.podVerified || matchedLoad.podVerified || podPhotoUrl),
+      podVerified: !isCancelled && Boolean(matchedBooking?.podVerified || matchedLoad.podVerified || podPhotoUrl),
       completedAt: matchedBooking?.completedAt || matchedLoad.completedAt || null,
       agreedAmountInr: Number(matchedBooking?.totalAgreedAmountInr || matchedLoad.targetBudgetInr || 0)
     }
@@ -3717,11 +3837,23 @@ zuggiOpsRouter.get('/track/by-mobile', authActionRateLimiter, async (req, res) =
           ? allBookings.find((b) => String(b.id) === String(l.assignedBookingId))
           : null) || bookingByLoadId.get(String(l.id)) || null;
 
-      const effectiveStatus = String(booking?.status || l.status || 'posted');
+      const loadNested =
+        l.data && typeof l.data === 'object' && !Array.isArray(l.data) ? l.data : {};
+      const rowCancelled =
+        String(l.status || '').trim().toUpperCase() === 'CANCELLED' ||
+        String(loadNested.status || '').trim().toUpperCase() === 'CANCELLED' ||
+        String(booking?.status || '').trim().toUpperCase() === 'CANCELLED' ||
+        Boolean(l.cancelledAt || loadNested.cancelledAt);
+
+      const effectiveStatus = rowCancelled
+        ? 'CANCELLED'
+        : l.reassignedAt
+        ? String(l.status || booking?.status || 'assigned')
+        : String(booking?.status || l.status || 'posted');
       const trackingCode = String(
         l.trackingCode || `ZUG-LD-${String(l.id).replace(/[^A-Z0-9]/gi, '').slice(-4).toUpperCase()}`
       ).toUpperCase();
-      const hasPod = Boolean(
+      const hasPod = !rowCancelled && Boolean(
         booking?.podUrl ||
           booking?.podPhotoUrl ||
           booking?.podDocumentUrl ||
@@ -3760,7 +3892,21 @@ zuggiOpsRouter.get('/track/by-mobile', authActionRateLimiter, async (req, res) =
         milestoneLabel: resolveMilestoneLabelServer(effectiveStatus),
         hasAssignedTruck,
         hasPod,
-        locked: !isOtpVerifiedForMobile
+        locked: !isOtpVerifiedForMobile,
+        cancelledAt: rowCancelled
+          ? String(l.cancelledAt || loadNested.cancelledAt || booking?.cancelledAt || '') || null
+          : null,
+        cancellationReason: rowCancelled
+          ? String(
+              l.cancellationReason ||
+                loadNested.cancellationReason ||
+                booking?.cancellationReason ||
+                'Cancelled by Admin / Shipper'
+            )
+          : null,
+        cancelledBy: rowCancelled
+          ? String(l.cancelledBy || loadNested.cancelledBy || booking?.cancelledBy || 'ADMIN').toUpperCase()
+          : null
       };
     });
 
@@ -3862,41 +4008,264 @@ zuggiOpsRouter.get('/shipper/shipments', async (req, res) => {
     })
   );
 
-  // Reconcile any returned booking with the authoritative reassigned partner fields on its parent load
+  // Reconcile returned loads & bookings with authoritative reassigned partner fields AND
+  // strictly mask driver mobile + handover PINs on any CANCELLED shipment for shippers.
   const loadById = new Map<string, Record<string, any>>();
-  for (const l of matchedLoads) {
-    if (l?.id) loadById.set(String(l.id), l);
-  }
+  const sanitizedLoads = matchedLoads.map((l) => {
+    const nested = l.data && typeof l.data === 'object' && !Array.isArray(l.data) ? l.data : {};
+    const linkedB = bookingByLoadId.get(String(l.id)) || null;
+    const isCancelled =
+      String(l.status || '').trim().toUpperCase() === 'CANCELLED' ||
+      String(nested.status || '').trim().toUpperCase() === 'CANCELLED' ||
+      String(linkedB?.status || '').trim().toUpperCase() === 'CANCELLED' ||
+      Boolean(l.cancelledAt || nested.cancelledAt);
+
+    if (!isCancelled) {
+      if (l?.id) loadById.set(String(l.id), l);
+      return l;
+    }
+
+    const cancelledAt = String(l.cancelledAt || nested.cancelledAt || linkedB?.cancelledAt || '') || null;
+    const cancellationReason =
+      String(l.cancellationReason || nested.cancellationReason || linkedB?.cancellationReason || '').trim() ||
+      'Cancelled by Admin / Shipper';
+    const cancelledBy =
+      String(l.cancelledBy || nested.cancelledBy || linkedB?.cancelledBy || 'ADMIN').trim().toUpperCase();
+
+    const sanitizedLoad: Record<string, any> = {
+      ...l,
+      status: 'CANCELLED',
+      cancelledAt,
+      cancellationReason,
+      cancelledBy,
+      driverLocation: null,
+      ...(!isAdmin
+        ? {
+            partnerMobile: '',
+            driverMobile: '',
+            partnerPhone: '',
+            assignedDriverPhone: '',
+            pickupOtp: '',
+            deliveryOtp: '',
+            deliveryPodPin: ''
+          }
+        : {}),
+      data: {
+        ...nested,
+        status: 'CANCELLED',
+        cancelledAt,
+        cancellationReason,
+        cancelledBy,
+        driverLocation: null,
+        ...(!isAdmin
+          ? {
+              partnerMobile: '',
+              driverMobile: '',
+              partnerPhone: '',
+              assignedDriverPhone: '',
+              pickupOtp: '',
+              deliveryOtp: '',
+              deliveryPodPin: ''
+            }
+          : {})
+      }
+    };
+    if (l?.id) loadById.set(String(l.id), sanitizedLoad);
+    return sanitizedLoad;
+  });
+
   const reconciledBookings = matchedBookings.map((b) => {
     const parentLoad = b?.loadId ? loadById.get(String(b.loadId)) : null;
-    if (!parentLoad) return b;
-    const pId = String(parentLoad.partnerId || parentLoad.assignedPartnerId || parentLoad.driverId || '').trim();
-    if (!pId) return b;
-    return {
-      ...b,
-      partnerId: pId,
-      assignedPartnerId: pId,
-      driverId: pId,
-      transporterId: pId,
-      partnerName: parentLoad.partnerName || parentLoad.driverName || parentLoad.assignedPartnerName || b.partnerName || b.driverName,
-      driverName: parentLoad.driverName || parentLoad.partnerName || parentLoad.assignedDriverName || b.driverName,
-      partnerMobile: parentLoad.partnerMobile || parentLoad.driverMobile || parentLoad.partnerPhone || b.partnerMobile,
-      driverMobile: parentLoad.driverMobile || parentLoad.partnerMobile || b.driverMobile,
-      partnerCode: parentLoad.partnerCode || b.partnerCode,
-      vehicleId: parentLoad.assignedVehicleId ?? b.vehicleId,
-      vehicleNumber: parentLoad.vehicleNumber || parentLoad.assignedVehicleReg || b.vehicleNumber,
-      vehicleType: parentLoad.vehicleType || b.vehicleType,
-      reassignedAt: parentLoad.reassignedAt || b.reassignedAt,
-      ...(parentLoad.reassignedAt ? { status: parentLoad.status || b.status } : {})
-    };
+    const isCancelled =
+      String(b.status || '').trim().toUpperCase() === 'CANCELLED' ||
+      String(parentLoad?.status || '').trim().toUpperCase() === 'CANCELLED' ||
+      Boolean(parentLoad?.cancelledAt || b.cancelledAt);
+
+    const baseBooking: Record<string, any> = { ...b };
+    if (parentLoad) {
+      const pId = String(parentLoad.partnerId || parentLoad.assignedPartnerId || parentLoad.driverId || '').trim();
+      if (pId) {
+        baseBooking.partnerId = pId;
+        baseBooking.assignedPartnerId = pId;
+        baseBooking.driverId = pId;
+        baseBooking.transporterId = pId;
+        baseBooking.partnerName =
+          parentLoad.partnerName || parentLoad.driverName || parentLoad.assignedPartnerName || b.partnerName || b.driverName;
+        baseBooking.driverName =
+          parentLoad.driverName || parentLoad.partnerName || parentLoad.assignedDriverName || b.driverName;
+        baseBooking.partnerMobile =
+          parentLoad.partnerMobile || parentLoad.driverMobile || parentLoad.partnerPhone || b.partnerMobile;
+        baseBooking.driverMobile =
+          parentLoad.driverMobile || parentLoad.partnerMobile || b.driverMobile;
+        baseBooking.partnerCode = parentLoad.partnerCode || b.partnerCode;
+        baseBooking.vehicleId = parentLoad.assignedVehicleId ?? b.vehicleId;
+        baseBooking.vehicleNumber = parentLoad.vehicleNumber || parentLoad.assignedVehicleReg || b.vehicleNumber;
+        baseBooking.vehicleType = parentLoad.vehicleType || b.vehicleType;
+        baseBooking.reassignedAt = parentLoad.reassignedAt || b.reassignedAt;
+        if (parentLoad.reassignedAt && !isCancelled) {
+          baseBooking.status = parentLoad.status || b.status;
+        }
+      }
+    }
+
+    if (isCancelled) {
+      baseBooking.status = 'CANCELLED';
+      baseBooking.cancelledAt = parentLoad?.cancelledAt || b.cancelledAt || null;
+      baseBooking.cancellationReason =
+        parentLoad?.cancellationReason || b.cancellationReason || 'Cancelled by Admin / Shipper';
+      baseBooking.cancelledBy = parentLoad?.cancelledBy || b.cancelledBy || 'ADMIN';
+      if (!isAdmin) {
+        baseBooking.partnerMobile = '';
+        baseBooking.driverMobile = '';
+        baseBooking.partnerPhone = '';
+        baseBooking.pickupOtp = '';
+        baseBooking.deliveryOtp = '';
+        baseBooking.deliveryPodPin = '';
+      }
+    }
+
+    return baseBooking;
   });
 
   return res.json({
     success: true,
-    loads: matchedLoads,
+    loads: sanitizedLoads,
     bookings: reconciledBookings
   });
 });
+
+// ============================================================================
+// 17B. AUTHENTICATED SHIPPER LOAD CANCELLATION (POST /api/shipper/loads/:id/cancel)
+// ============================================================================
+
+zuggiOpsRouter.post('/shipper/loads/:id/cancel', authActionRateLimiter, async (req, res) => {
+  const isAdmin = verifyAdminTokenFromReq(req);
+  const caller = !isAdmin ? verifyUserTokenFromReq(req) : null;
+  if (!isAdmin && !caller) {
+    return res.status(401).json({ success: false, message: 'Authentication required to cancel a load.' });
+  }
+
+  const loadId = sanitizeText(req.params.id, 120);
+  if (!loadId) {
+    return res.status(400).json({ success: false, message: 'Valid load ID is required.' });
+  }
+
+  const reason = sanitizeText(req.body?.reason || '', 300) || (isAdmin ? 'Cancelled by Admin' : 'Cancelled by Shipper');
+  const nowIso = new Date().toISOString();
+
+  let targetLoad: Record<string, any> | null = null;
+  if (getSupabaseClient()) {
+    try {
+      const dbLoads = await listSupabaseTableData('zuggi_loads', 1000);
+      targetLoad = dbLoads.find((l: any) => String(l.id) === loadId) || null;
+    } catch {
+      // fallback to memory
+    }
+  }
+  if (!targetLoad && memoryPublicLoads.has(loadId)) {
+    targetLoad = memoryPublicLoads.get(loadId) || null;
+  }
+
+  if (!targetLoad) {
+    return res.status(404).json({ success: false, message: 'Load not found.' });
+  }
+
+  // Ownership check for non-admin shippers
+  if (!isAdmin && caller) {
+    const callerUserId = String(caller.userId || '');
+    let callerPhone10 = normalizeTenDigitPhone(callerUserId);
+    if (callerPhone10.length !== 10 && callerUserId && getSupabaseClient()) {
+      const u = await findSupabaseUserById(callerUserId).catch(() => null);
+      if (u?.phone) callerPhone10 = normalizeTenDigitPhone(u.phone);
+    }
+
+    const loadPhones = [
+      normalizeTenDigitPhone(targetLoad.customerPhone),
+      normalizeTenDigitPhone(targetLoad.pickup?.contactPhone),
+      normalizeTenDigitPhone(targetLoad.receiverPhone)
+    ].filter((p) => p.length === 10);
+
+    const ownsLoad =
+      (callerUserId && String(targetLoad.customerId || '') === callerUserId) ||
+      (callerPhone10.length === 10 && loadPhones.includes(callerPhone10));
+
+    if (!ownsLoad) {
+      return res.status(403).json({ success: false, message: 'Not authorized to cancel this shipment.' });
+    }
+  }
+
+  const currentStatusLower = String(targetLoad.status || '').trim().toLowerCase();
+  if (currentStatusLower === 'completed' || currentStatusLower === 'delivered') {
+    return res.status(400).json({
+      success: false,
+      message: 'Delivered or completed shipments cannot be cancelled.'
+    });
+  }
+
+  const cancelledBy = isAdmin ? 'ADMIN' : 'SHIPPER';
+  const prevNested: Record<string, any> =
+    targetLoad.data && typeof targetLoad.data === 'object' && !Array.isArray(targetLoad.data)
+      ? { ...targetLoad.data }
+      : {};
+  delete prevNested.data;
+
+  const cancelledLoad: Record<string, any> = {
+    ...targetLoad,
+    status: 'CANCELLED',
+    cancelledAt: nowIso,
+    cancellationReason: reason,
+    cancelledBy,
+    driverLocation: null,
+    data: {
+      ...prevNested,
+      status: 'CANCELLED',
+      cancelledAt: nowIso,
+      cancellationReason: reason,
+      cancelledBy,
+      driverLocation: null
+    }
+  };
+
+  if (getSupabaseClient()) {
+    const upsertRes = await upsertSupabaseRecords('zuggi_loads', [cancelledLoad], { isAdmin: true });
+    if (!upsertRes.ok) {
+      return res.status(500).json({ success: false, message: upsertRes.error || 'Failed to sync cancellation to Supabase.' });
+    }
+
+    // Atomically cancel all linked zuggi_bookings so drivers immediately lose active execution
+    try {
+      const allBookings = await listSupabaseTableData('zuggi_bookings', 1000);
+      const linkedBookings = allBookings.filter(
+        (b: any) =>
+          String(b.loadId || '') === loadId ||
+          (targetLoad?.assignedBookingId && String(b.id) === String(targetLoad.assignedBookingId))
+      );
+      if (linkedBookings.length > 0) {
+        const cancelledBookings = linkedBookings.map((b: any) => ({
+          ...b,
+          status: 'CANCELLED',
+          cancelledAt: nowIso,
+          cancellationReason: reason,
+          cancelledBy
+        }));
+        await upsertSupabaseRecords('zuggi_bookings', cancelledBookings, { isAdmin: true });
+      }
+    } catch {
+      // non-fatal
+    }
+  }
+
+  if (memoryPublicLoads.has(loadId)) {
+    memoryPublicLoads.set(loadId, cancelledLoad);
+  }
+
+  return res.json({
+    success: true,
+    load: cancelledLoad,
+    message: 'Load cancelled and synced across Shipper & Partner Apps.'
+  });
+});
+
 
 
 

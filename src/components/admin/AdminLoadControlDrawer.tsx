@@ -393,8 +393,11 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
           }
         : {};
 
+      const isCancelling = effectiveControlStatus === 'cancelled';
+      const cancelReason = cancellationReason.trim() || 'Cancelled by Admin / Shipper';
+
       const loadUpdates: Record<string, any> = {
-        status: canonicalStatus,
+        status: isCancelling ? 'CANCELLED' : canonicalStatus,
         pickup: updatedPickup,
         delivery: updatedDelivery,
         pickupLat: updatedPickup.lat,
@@ -407,17 +410,28 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
         targetBudgetInr: parsedFreight > 0 ? parsedFreight : load.targetBudgetInr,
         assignedBookingId: activeBookingId || load.assignedBookingId,
         ...atomicPartnerFields,
+        ...(isCancelling
+          ? {
+              cancellationReason: cancelReason,
+              cancelledAt: nowIso,
+              cancelledBy: 'ADMIN',
+              driverLocation: null
+            }
+          : {}),
         data: {
           ...prevNestedData,
           ...atomicPartnerFields,
-          status: canonicalStatus === 'assigned' ? 'ASSIGNED' : canonicalStatus
+          status: isCancelling ? 'CANCELLED' : canonicalStatus === 'assigned' ? 'ASSIGNED' : canonicalStatus,
+          ...(isCancelling
+            ? {
+                cancellationReason: cancelReason,
+                cancelledAt: nowIso,
+                cancelledBy: 'ADMIN',
+                driverLocation: null
+              }
+            : {})
         }
       };
-
-      if (effectiveControlStatus === 'cancelled') {
-        loadUpdates.cancellationReason = cancellationReason.trim();
-        loadUpdates.cancelledAt = nowIso;
-      }
 
       // 1. Persist atomic load update immediately to zuggi_loads in Supabase
       const loadRes = await zuggiOpsClient.patchAdminEntity('zuggi_loads', load.id, loadUpdates);
@@ -434,7 +448,7 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
       // 2. Sync linked booking in zuggi_bookings atomically so old driver immediately loses access
       if (activeBookingId) {
         const bookingUpdates: Record<string, any> = {
-          status: canonicalStatus,
+          status: isCancelling ? 'CANCELLED' : canonicalStatus,
           pickup: updatedPickup,
           delivery: updatedDelivery,
           pickupLat: updatedPickup.lat,
@@ -442,7 +456,14 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
           dropLat: updatedDelivery.lat,
           dropLng: updatedDelivery.lng,
           acceptedBid: null,
-          previousDriver: null
+          previousDriver: null,
+          ...(isCancelling
+            ? {
+                cancellationReason: cancelReason,
+                cancelledAt: nowIso,
+                cancelledBy: 'ADMIN'
+              }
+            : {})
         };
         if (parsedFreight > 0) bookingUpdates.totalAgreedAmountInr = parsedFreight;
         if (selectedPartnerId && selectedPartner) {
@@ -480,15 +501,19 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
           bookingUpdates.reassignedAt = nowIso;
         }
         await zuggiOpsClient.patchAdminEntity('zuggi_bookings', activeBookingId, bookingUpdates).catch(() => null);
-        logisticsStore.adminOverrideBookingStatus(
-          activeBookingId,
-          canonicalStatus,
-          effectiveControlStatus === 'cancelled'
-            ? cancellationReason.trim()
-            : partnerChanged && selectedPartner
-            ? `Reassigned to ${selectedPartner.name}`
-            : `Updated via Zuggi Control Tower`
-        );
+        if (isCancelling) {
+          logisticsStore.cancelLoad(load.id, cancelReason, 'ADMIN');
+        } else {
+          logisticsStore.adminOverrideBookingStatus(
+            activeBookingId,
+            canonicalStatus,
+            partnerChanged && selectedPartner
+              ? `Reassigned to ${selectedPartner.name}`
+              : `Updated via Zuggi Control Tower`
+          );
+        }
+      } else if (isCancelling) {
+        logisticsStore.cancelLoad(load.id, cancelReason, 'ADMIN');
       }
 
       await logisticsStore.forceLiveRefresh();
@@ -510,7 +535,7 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
 
   const handleCancelLoad = async () => {
     if (!canEdit || cancelling) return;
-    const reason = cancellationReason.trim();
+    const reason = cancellationReason.trim() || 'Cancelled by Admin / Shipper';
     if (reason.length < 3) {
       showToast('A mandatory cancellation reason (min 3 characters) is required.', 'error');
       return;
@@ -518,30 +543,50 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
     setCancelling(true);
     try {
       const nowIso = new Date().toISOString();
-      logisticsStore.cancelLoad(load.id, reason);
+      logisticsStore.cancelLoad(load.id, reason, 'ADMIN');
 
-      await zuggiOpsClient
-        .patchAdminEntity('zuggi_loads', load.id, {
-          status: 'cancelled',
+      const prevNested: Record<string, any> =
+        load.data && typeof load.data === 'object' ? { ...load.data } : {};
+      delete prevNested.data;
+
+      const cancelPatch = {
+        status: 'CANCELLED',
+        cancellationReason: reason,
+        cancelledAt: nowIso,
+        cancelledBy: 'ADMIN',
+        driverLocation: null,
+        data: {
+          ...prevNested,
+          status: 'CANCELLED',
           cancellationReason: reason,
-          cancelledAt: nowIso
-        })
-        .catch(() => null);
+          cancelledAt: nowIso,
+          cancelledBy: 'ADMIN',
+          driverLocation: null
+        }
+      };
+
+      const patchRes = await zuggiOpsClient
+        .patchAdminEntity('zuggi_loads', load.id, cancelPatch)
+        .catch(() => ({ success: false }));
+
+      if (!patchRes?.success) {
+        await logisticsStore.syncLoadToCloud({ ...load, ...cancelPatch } as LoadItem).catch(() => null);
+      }
 
       const bookingIdToCancel = booking?.id || load.assignedBookingId;
       if (bookingIdToCancel) {
-        logisticsStore.adminOverrideBookingStatus(bookingIdToCancel, 'cancelled', reason);
         await zuggiOpsClient
           .patchAdminEntity('zuggi_bookings', bookingIdToCancel, {
-            status: 'cancelled',
+            status: 'CANCELLED',
             cancellationReason: reason,
-            cancelledAt: nowIso
+            cancelledAt: nowIso,
+            cancelledBy: 'ADMIN'
           })
           .catch(() => null);
       }
 
       await logisticsStore.forceLiveRefresh();
-      showToast(`Load ${load.id} cancelled across zuggi_loads & zuggi_bookings.`, 'success');
+      showToast(`Load ${trackingCode || load.id} cancelled — Synced across Shipper & Partner Apps.`, 'success');
       onSaved();
       onClose();
     } finally {

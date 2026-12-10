@@ -579,6 +579,189 @@ zuggiOpsRouter.post('/ops/loads/:loadId/resend-pin', async (req, res) => {
   });
 });
 
+function generateDistinct4DigitPinsServer(
+  existingPickup?: unknown,
+  existingDelivery?: unknown
+): { pickupOtp: string; deliveryOtp: string } {
+  const cleanDelivery =
+    typeof existingDelivery === 'string' && /^\d{4,6}$/.test(existingDelivery.trim())
+      ? existingDelivery.trim()
+      : String(crypto.randomInt(1000, 10000));
+
+  const cleanPickupCandidate =
+    typeof existingPickup === 'string' && /^\d{4,6}$/.test(existingPickup.trim())
+      ? existingPickup.trim()
+      : '';
+
+  let pickupOtp = cleanPickupCandidate;
+  if (!pickupOtp || pickupOtp === cleanDelivery) {
+    do {
+      pickupOtp = String(crypto.randomInt(1000, 10000));
+    } while (pickupOtp === cleanDelivery);
+  }
+
+  return { pickupOtp, deliveryOtp: cleanDelivery };
+}
+
+async function ensureLoadAndBookingHandoverPins(
+  load?: Record<string, any> | null,
+  booking?: Record<string, any> | null
+): Promise<{ pickupOtp: string; deliveryOtp: string }> {
+  const existingPickup = String(
+    load?.pickupOtp ||
+      load?.data?.pickupOtp ||
+      booking?.pickupOtp ||
+      booking?.data?.pickupOtp ||
+      ''
+  ).trim();
+  const existingDelivery = String(
+    booking?.deliveryOtp ||
+      booking?.deliveryPodPin ||
+      load?.deliveryOtp ||
+      load?.deliveryPodPin ||
+      load?.data?.deliveryOtp ||
+      load?.data?.deliveryPodPin ||
+      ''
+  ).trim();
+
+  const needsGeneration =
+    !/^\d{4,6}$/.test(existingPickup) ||
+    !/^\d{4,6}$/.test(existingDelivery) ||
+    existingPickup === existingDelivery;
+
+  const { pickupOtp, deliveryOtp } = needsGeneration
+    ? generateDistinct4DigitPinsServer(existingPickup, existingDelivery)
+    : { pickupOtp: existingPickup, deliveryOtp: existingDelivery };
+
+  const loadNeedsUpdate =
+    Boolean(load?.id) &&
+    (String(load?.pickupOtp || '').trim() !== pickupOtp ||
+      String(load?.deliveryOtp || '').trim() !== deliveryOtp ||
+      String(load?.deliveryPodPin || '').trim() !== deliveryOtp);
+
+  const bookingNeedsUpdate =
+    Boolean(booking?.id) &&
+    (String(booking?.pickupOtp || '').trim() !== pickupOtp ||
+      String(booking?.deliveryOtp || '').trim() !== deliveryOtp ||
+      String(booking?.deliveryPodPin || '').trim() !== deliveryOtp);
+
+  if (loadNeedsUpdate && load) {
+    const updatedLoad: Record<string, any> = {
+      ...load,
+      pickupOtp,
+      deliveryOtp,
+      deliveryPodPin: deliveryOtp
+    };
+    load.pickupOtp = pickupOtp;
+    load.deliveryOtp = deliveryOtp;
+    load.deliveryPodPin = deliveryOtp;
+    if (updatedLoad.id) {
+      memoryPublicLoads.set(String(updatedLoad.id), updatedLoad);
+    }
+    if (getSupabaseClient()) {
+      await upsertSupabaseRecords('zuggi_loads', [updatedLoad], { isAdmin: true }).catch(() => {});
+    }
+  }
+
+  if (bookingNeedsUpdate && booking) {
+    const updatedBooking: Record<string, any> = {
+      ...booking,
+      pickupOtp,
+      deliveryOtp,
+      deliveryPodPin: deliveryOtp
+    };
+    booking.pickupOtp = pickupOtp;
+    booking.deliveryOtp = deliveryOtp;
+    booking.deliveryPodPin = deliveryOtp;
+    if (getSupabaseClient()) {
+      await upsertSupabaseRecords('zuggi_bookings', [updatedBooking], { isAdmin: true }).catch(() => {});
+    }
+  }
+
+  return { pickupOtp, deliveryOtp };
+}
+
+// ============================================================================
+// 5A. DRIVER PICKUP PIN VERIFICATION (Mandatory Gate for -> IN_TRANSIT)
+// ============================================================================
+
+zuggiOpsRouter.post('/ops/bookings/:bookingId/verify-pickup-pin', async (req, res) => {
+  if (!isCsrfSafeMutation(req)) {
+    return res.status(403).json({ success: false, message: 'Cross-site request blocked.' });
+  }
+  const isAdmin = verifyAdminTokenFromReq(req);
+  const caller = !isAdmin ? verifyUserTokenFromReq(req) : null;
+  if (!isAdmin && !caller) {
+    return res.status(401).json({ success: false, message: 'Authentication required.' });
+  }
+
+  const bookingId = sanitizeText(req.params.bookingId, 80);
+  const providedPin = sanitizeText(req.body?.pin, 6);
+  const loadingProofUrl = typeof req.body?.loadingProofUrl === 'string' ? req.body.loadingProofUrl.trim() : '';
+
+  if (!/^\d{4}$/.test(providedPin)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid Pickup PIN — Ask shipper for the 4-digit Pickup PIN'
+    });
+  }
+
+  const booking = await findSupabaseBookingById(bookingId);
+  if (!booking) {
+    return res.status(404).json({
+      success: false,
+      message: 'Booking record not found.'
+    });
+  }
+
+  if (!isAdmin && caller && booking.driverId !== caller.userId && booking.transporterId !== caller.userId) {
+    return res.status(403).json({
+      success: false,
+      message: 'Forbidden: Only the assigned driver/transporter can verify Pickup PIN.'
+    });
+  }
+
+  const loadRow = booking.loadId ? await findSupabaseLoadById(String(booking.loadId)) : null;
+  const { pickupOtp: expectedPickupPin } = await ensureLoadAndBookingHandoverPins(loadRow?.data || null, booking);
+
+  if (providedPin !== expectedPickupPin) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid Pickup PIN — Ask shipper for the 4-digit Pickup PIN'
+    });
+  }
+
+  const nowIso = new Date().toISOString();
+  const updatedBooking = {
+    ...booking,
+    status: 'in_transit',
+    pickupOtp: expectedPickupPin,
+    pickedUpAt: nowIso,
+    pickupConfirmedAt: booking.pickupConfirmedAt || nowIso,
+    ...(loadingProofUrl ? { loadingProofUrl } : {})
+  };
+  await upsertSupabaseRecords('zuggi_bookings', [updatedBooking], { isAdmin: true });
+
+  if (loadRow?.data) {
+    const updatedLoad = {
+      ...loadRow.data,
+      status: 'in_transit',
+      pickupOtp: expectedPickupPin,
+      pickedUpAt: nowIso
+    };
+    await upsertSupabaseRecords('zuggi_loads', [updatedLoad], { isAdmin: true });
+    memoryPublicLoads.set(String(updatedLoad.id), updatedLoad);
+  }
+
+  return res.json({
+    success: true,
+    bookingId: booking.id,
+    status: 'in_transit',
+    pickedUpAt: nowIso,
+    message: 'Pickup PIN verified! Loading confirmed and trip is now IN TRANSIT.'
+  });
+});
+
 // ============================================================================
 // 5. DRIVER POD + 4-DIGIT PIN COMPLETION (Triggers Unpaid Commission Lock)
 // ============================================================================
@@ -598,10 +781,10 @@ zuggiOpsRouter.post('/ops/bookings/:bookingId/complete-pod', async (req, res) =>
   const podPhotoUrl = typeof req.body?.podPhotoUrl === 'string' ? req.body.podPhotoUrl.trim() : '';
 
   if (!/^\d{4,6}$/.test(providedPin)) {
-    return res.status(400).json({ success: false, message: 'Valid 4-digit or 6-digit Delivery OTP is required.' });
+    return res.status(400).json({ success: false, message: 'Valid 4-digit Delivery PIN is required.' });
   }
   if (!podPhotoUrl) {
-    return res.status(400).json({ success: false, message: 'Proof of Delivery (POD) photo is mandatory.' });
+    return res.status(400).json({ success: false, message: 'Proof of Delivery (e-POD) photo is mandatory.' });
   }
 
   const booking = await findSupabaseBookingById(bookingId);
@@ -613,15 +796,12 @@ zuggiOpsRouter.post('/ops/bookings/:bookingId/complete-pod', async (req, res) =>
       return res.status(403).json({ success: false, message: 'Forbidden: Only the assigned driver/transporter can complete POD.' });
     }
     const loadForPin = booking.loadId ? await findSupabaseLoadById(String(booking.loadId)) : null;
-    const expectedPin = String(
-      booking.deliveryOtp ||
-        booking.deliveryPodPin ||
-        loadForPin?.data?.deliveryOtp ||
-        loadForPin?.data?.deliveryPodPin ||
-        ''
-    ).trim();
-    if (expectedPin && providedPin !== expectedPin) {
-      return res.status(400).json({ success: false, message: 'Incorrect Receiver Delivery OTP. Please check with the receiver.' });
+    const { deliveryOtp: expectedPin } = await ensureLoadAndBookingHandoverPins(loadForPin?.data || null, booking);
+    if (!expectedPin || providedPin !== expectedPin) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid Delivery PIN — Ask shipper/receiver for the 4-digit Delivery PIN'
+      });
     }
     const now = new Date().toISOString();
     const totalAgreed = Number(booking.totalAgreedAmountInr || 0);
@@ -786,6 +966,7 @@ zuggiOpsRouter.get('/ops/admin/live-trips', async (req, res) => {
       vehicleReg: vehicle?.registrationNumber || 'N/A',
       receiverName: load?.receiverName || load?.delivery?.contactName || '',
       receiverPhone: load?.receiverPhone || load?.delivery?.contactPhone || '',
+      pickupOtp: load?.pickupOtp || b.pickupOtp || '',
       deliveryPodPin: load?.deliveryPodPin || load?.deliveryOtp || b.deliveryPodPin || b.deliveryOtp || '',
       podVerified: Boolean(b.podVerified),
       geofenceOverridden: Boolean(trip?.geofence_overridden || b.geofenceOverridden),
@@ -2478,10 +2659,10 @@ zuggiOpsRouter.post('/loads', authActionRateLimiter, async (req, res) => {
     }
 
     const nowIso = new Date().toISOString();
-    const deliveryOtp =
-      typeof payload.deliveryOtp === 'string' && /^\d{4,6}$/.test(payload.deliveryOtp.trim())
-        ? payload.deliveryOtp.trim()
-        : String(crypto.randomInt(1000, 9999));
+    const { pickupOtp, deliveryOtp } = generateDistinct4DigitPinsServer(
+      payload.pickupOtp,
+      payload.deliveryOtp || payload.deliveryPodPin
+    );
 
     const sanitizeHttpUrl = (val: unknown): string | undefined => {
       const s = sanitizeText(val || '', 500);
@@ -2574,6 +2755,7 @@ zuggiOpsRouter.post('/loads', authActionRateLimiter, async (req, res) => {
       weightKg,
       status: 'posted',
       postedByAdmin: isAdmin ? Boolean(payload.postedByAdmin) : false,
+      pickupOtp,
       deliveryOtp,
       deliveryPodPin: sanitizeText(payload.deliveryPodPin || deliveryOtp, 10),
       receiverName: sanitizeText(payload.receiverName || payload.delivery?.contactName || '', 120),
@@ -2904,6 +3086,40 @@ zuggiOpsRouter.get('/track', authActionRateLimiter, async (req, res) => {
       matchedLoad.podDocumentUrl
   );
 
+  // Ensure every load (including legacy loads) has persisted distinct 4-digit Pickup & Delivery PINs
+  const ensuredPins = await ensureLoadAndBookingHandoverPins(matchedLoad, matchedBooking);
+
+  // Cargo Security Safeguard: Only reveal Pickup PIN & Delivery PIN on /track after Shipper OTP sign-in (or Admin)
+  const isTrackAdmin = verifyAdminTokenFromReq(req);
+  const trackCaller = !isTrackAdmin ? verifyUserTokenFromReq(req) : null;
+  let pinsUnlocked = isTrackAdmin;
+
+  if (!pinsUnlocked && trackCaller) {
+    const callerUserId = String(trackCaller.userId || '');
+    const shipmentPhones = [
+      normalizeTenDigitPhone(matchedLoad.customerPhone),
+      normalizeTenDigitPhone(matchedLoad.pickup?.contactPhone),
+      normalizeTenDigitPhone(matchedLoad.receiverPhone),
+      normalizeTenDigitPhone(matchedLoad.delivery?.contactPhone),
+      mobile10
+    ].filter((p) => p.length === 10);
+
+    if (callerUserId && String(matchedLoad.customerId || '') === callerUserId) {
+      pinsUnlocked = true;
+    } else if (callerUserId && shipmentPhones.includes(normalizeTenDigitPhone(callerUserId))) {
+      pinsUnlocked = true;
+    } else if (callerUserId && getSupabaseClient()) {
+      try {
+        const userRecord = await findSupabaseUserById(callerUserId);
+        if (userRecord?.phone && shipmentPhones.includes(normalizeTenDigitPhone(userRecord.phone))) {
+          pinsUnlocked = true;
+        }
+      } catch {
+        // Non-fatal: keep PINs masked
+      }
+    }
+  }
+
   return res.json({
     success: true,
     shipment: {
@@ -2929,12 +3145,10 @@ zuggiOpsRouter.get('/track', authActionRateLimiter, async (req, res) => {
       goodsDescription: matchedLoad.goodsDescription || 'Commercial Freight',
       weightKg: Number(matchedLoad.weightKg || 0),
       requiredVehicleCategory: matchedLoad.requiredVehicleCategory || 'eicher_14ft',
-      deliveryOtp: String(
-        matchedBooking?.deliveryOtp ||
-          matchedLoad.deliveryOtp ||
-          matchedLoad.deliveryPodPin ||
-          ''
-      ),
+      pinsUnlocked,
+      pickupOtp: pinsUnlocked ? ensuredPins.pickupOtp : '',
+      deliveryOtp: pinsUnlocked ? ensuredPins.deliveryOtp : '',
+      pickedUpAt: matchedBooking?.pickedUpAt || matchedLoad.pickedUpAt || null,
       driverLocation,
       driver: driverName || vehicleReg
         ? {
@@ -3171,6 +3385,18 @@ zuggiOpsRouter.get('/shipper/shipments', async (req, res) => {
       return false;
     })
     .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+
+  // Auto-backfill missing 4-digit Pickup & Delivery PINs on older loads so every load has both PINs persisted
+  const bookingByLoadId = new Map<string, Record<string, any>>();
+  for (const b of matchedBookings) {
+    if (b?.loadId) bookingByLoadId.set(String(b.loadId), b);
+  }
+  await Promise.all(
+    matchedLoads.slice(0, 50).map(async (l) => {
+      const linkedB = bookingByLoadId.get(String(l.id)) || null;
+      await ensureLoadAndBookingHandoverPins(l, linkedB);
+    })
+  );
 
   return res.json({
     success: true,

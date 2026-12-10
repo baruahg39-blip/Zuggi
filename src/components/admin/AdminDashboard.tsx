@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
+  Copy,
   Edit3,
   FileSpreadsheet,
   IndianRupee,
+  KeyRound,
   LayoutDashboard,
   LifeBuoy,
   Megaphone,
@@ -47,6 +50,7 @@ import {
   resolveLoadTrackingCode
 } from '../../utils/whatsappLoadHelper';
 import { formatIstDateTime } from '../../utils/dateTime';
+import { copyPinSafely, resolveLoadHandoverPins } from '../../utils/handoverPins';
 import { dedupeById } from '../../utils/idempotency';
 import { extractPartnerKycFields, resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 import { AdminFleetRadarMap } from '../maps/AdminFleetRadarMap';
@@ -388,6 +392,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [editingLoadId, setEditingLoadId] = useState<string | null>(null);
   const [editingPartnerId, setEditingPartnerId] = useState<string | null>(null);
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
+  const [copiedAdminPinKey, setCopiedAdminPinKey] = useState<string | null>(null);
+
+  const handleCopyAdminPin = async (key: string, pin: string, label: string) => {
+    const ok = await copyPinSafely(pin);
+    if (ok) {
+      setCopiedAdminPinKey(key);
+      showToast(`${label} (${pin}) copied!`, 'success');
+      window.setTimeout(() => {
+        setCopiedAdminPinKey((prev) => (prev === key ? null : prev));
+      }, 2000);
+    } else {
+      showToast(`Unable to copy ${label}.`, 'error');
+    }
+  };
 
   const syncFromStore = useCallback(() => {
     setUsers(
@@ -1238,6 +1256,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <th className="py-2.5 px-3 whitespace-nowrap">Load ID</th>
                         <th className="py-2.5 px-3 whitespace-nowrap">Posted Date &amp; Time</th>
                         <th className="py-2.5 px-3 whitespace-nowrap">Load Status</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">Handover PINs</th>
                         <th className="py-2.5 px-3 whitespace-nowrap">Assigned Partner</th>
                         <th className="py-2.5 px-3 whitespace-nowrap">ETA</th>
                         <th className="py-2.5 px-3 whitespace-nowrap">Shipper Name</th>
@@ -1248,7 +1267,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <tbody className="divide-y divide-slate-100 text-xs">
                       {filteredLoads.length === 0 ? (
                         <tr>
-                          <td colSpan={8} className="py-10 text-center text-slate-500">
+                          <td colSpan={9} className="py-10 text-center text-slate-500">
                             No loads match the current search or status filter.
                           </td>
                         </tr>
@@ -1276,6 +1295,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           const weightTonnesLabel = load.weightKg
                             ? (load.weightKg / 1000).toFixed(1).replace(/\.0$/, '')
                             : '0';
+                          const { pickupOtp, deliveryOtp } = resolveLoadHandoverPins(load, booking);
+                          const pickupPinKey = `p:${load.id}`;
+                          const deliveryPinKey = `d:${load.id}`;
 
                           return (
                             <tr
@@ -1319,6 +1341,52 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               {/* Load Status */}
                               <td className="py-2.5 px-3 align-top whitespace-nowrap">
                                 <LoadStatusBadge status={controlStatus} />
+                              </td>
+
+                              {/* Handover PINs (Pickup & Delivery) */}
+                              <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                                <div className="flex flex-col gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleCopyAdminPin(pickupPinKey, pickupOtp, 'Pickup PIN')
+                                    }
+                                    title={`Click to copy 4-digit Pickup PIN (${pickupOtp})`}
+                                    className="inline-flex items-center justify-between gap-1.5 px-2 py-0.5 rounded border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 font-mono text-[11px] font-bold transition-colors cursor-pointer"
+                                  >
+                                    <span className="inline-flex items-center gap-1">
+                                      <KeyRound className="w-2.5 h-2.5 text-sky-600" />
+                                      <span>P: {pickupOtp}</span>
+                                    </span>
+                                    {copiedAdminPinKey === pickupPinKey ? (
+                                      <Check className="w-3 h-3 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="w-2.5 h-2.5 text-sky-500" />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleCopyAdminPin(
+                                        deliveryPinKey,
+                                        deliveryOtp,
+                                        'Delivery PIN'
+                                      )
+                                    }
+                                    title={`Click to copy 4-digit Delivery PIN (${deliveryOtp})`}
+                                    className="inline-flex items-center justify-between gap-1.5 px-2 py-0.5 rounded border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-900 font-mono text-[11px] font-bold transition-colors cursor-pointer"
+                                  >
+                                    <span className="inline-flex items-center gap-1">
+                                      <KeyRound className="w-2.5 h-2.5 text-orange-600" />
+                                      <span>D: {deliveryOtp}</span>
+                                    </span>
+                                    {copiedAdminPinKey === deliveryPinKey ? (
+                                      <Check className="w-3 h-3 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="w-2.5 h-2.5 text-orange-500" />
+                                    )}
+                                  </button>
+                                </div>
                               </td>
 
                               {/* Assigned Partner */}

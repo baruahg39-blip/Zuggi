@@ -286,6 +286,8 @@ export interface LoadItem {
   createdAt: string;
   matchedVehicleCount: number;
   assignedBookingId?: string;
+  pickupOtp?: string; // 4-digit code generated for pickup/loading handover verification
+  pickedUpAt?: string; // Timestamp recorded when driver verifies Pickup PIN at loading
   deliveryOtp: string; // 4-digit code generated for consignee confirmation
   deliveryPodPin?: string; // Canonical alias for delivery_pod_pin in zuggi_loads
   receiverName?: string;
@@ -431,6 +433,8 @@ export interface Booking {
   cashfreeStage1SplitId?: string;
   cashfreeStage2SplitId?: string;
   dispute?: PaymentDispute;
+  pickupOtp?: string;
+  pickedUpAt?: string;
   deliveryOtp: string;
   deliveryPodPin?: string;
   pickupConfirmedAt?: string;

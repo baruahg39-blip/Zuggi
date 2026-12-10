@@ -36,6 +36,10 @@ import {
 import { LiveTelemetryFallbackMap } from '../maps/LiveTelemetryFallbackMap';
 import { showToast } from '../shared/Toast';
 import {
+  buildHandoverPinWhatsAppUrl,
+  resolveLoadHandoverPins
+} from '../../utils/handoverPins';
+import {
   CUSTOMER_WHATSAPP_TEMPLATE,
   buildShipperTrackingUrl,
   buildShipperTrackingWhatsAppUrl,
@@ -873,6 +877,7 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
   };
 
   const createdTrackingCode = createdResult ? resolveLoadTrackingCode(createdResult.load) : '';
+  const createdHandoverPins = createdResult ? resolveLoadHandoverPins(createdResult.load) : null;
   const shipperTrackUrl = createdResult ? buildShipperTrackingUrl(createdResult.load) : '';
   const shipperWhatsAppTrackUrl = createdResult ? buildShipperTrackingWhatsAppUrl(createdResult.load) : '#';
   const shareText = createdResult ? buildTransporterWhatsAppShareText(createdResult.load) : '';
@@ -990,6 +995,91 @@ export const AdminWhatsAppLoadModal: React.FC<AdminWhatsAppLoadModalProps> = ({
                     )}
                   </span>
                 </div>
+
+                {/* Auto-Generated Pickup & Delivery Security Handover PINs */}
+                {createdHandoverPins && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="p-3 rounded-xl bg-white/5 border border-sky-400/30 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300 block">
+                          Pickup PIN (Loading)
+                        </span>
+                        <span className="font-mono text-xl font-black tracking-[0.22em] text-white">
+                          {createdHandoverPins.pickupOtp}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ok = await copyTextSafely(createdHandoverPins.pickupOtp);
+                            if (ok) showToast(`Pickup PIN (${createdHandoverPins.pickupOtp}) copied!`, 'success');
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Copy
+                        </button>
+                        <a
+                          href={buildHandoverPinWhatsAppUrl({
+                            kind: 'pickup',
+                            pin: createdHandoverPins.pickupOtp,
+                            trackingCode: createdTrackingCode,
+                            pickupCity: createdResult.load.pickup?.city || 'Pickup',
+                            dropCity: createdResult.load.delivery?.city || 'Drop',
+                            recipientPhone: createdResult.customer.phone,
+                            recipientName: createdResult.customer.name
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold"
+                        >
+                          WhatsApp
+                        </a>
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-white/5 border border-orange-400/30 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-orange-300 block">
+                          Delivery PIN (Unloading)
+                        </span>
+                        <span className="font-mono text-xl font-black tracking-[0.22em] text-white">
+                          {createdHandoverPins.deliveryOtp}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ok = await copyTextSafely(createdHandoverPins.deliveryOtp);
+                            if (ok) showToast(`Delivery PIN (${createdHandoverPins.deliveryOtp}) copied!`, 'success');
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Copy
+                        </button>
+                        <a
+                          href={buildHandoverPinWhatsAppUrl({
+                            kind: 'delivery',
+                            pin: createdHandoverPins.deliveryOtp,
+                            trackingCode: createdTrackingCode,
+                            pickupCity: createdResult.load.pickup?.city || 'Pickup',
+                            dropCity: createdResult.load.delivery?.city || 'Drop',
+                            recipientPhone:
+                              createdResult.load.receiverPhone || createdResult.customer.phone,
+                            recipientName:
+                              createdResult.load.receiverName || createdResult.customer.name
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold"
+                        >
+                          WhatsApp
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Direct Tracking URL Strip */}
                 <div className="p-3 rounded-xl bg-white/5 border border-white/10 flex flex-wrap items-center justify-between gap-2">

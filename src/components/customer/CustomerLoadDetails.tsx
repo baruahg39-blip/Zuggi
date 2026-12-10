@@ -22,7 +22,9 @@ import {
   Receipt,
   ShieldAlert,
   XCircle,
-  Loader2
+  Loader2,
+  Copy,
+  Check
 } from 'lucide-react';
 import { Booking, LoadItem, Quotation, TripFeedback } from '../../types';
 import { logisticsStore } from '../../services/store';
@@ -44,6 +46,11 @@ import {
   loadItemToPublicFreight
 } from '../../utils/seo';
 import { formatIstDateTime } from '../../utils/dateTime';
+import {
+  buildHandoverPinWhatsAppUrl,
+  copyPinSafely,
+  resolveLoadHandoverPins
+} from '../../utils/handoverPins';
 
 interface CustomerLoadDetailsProps {
   loadId: string;
@@ -436,36 +443,106 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
               <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
               Live Vehicle GPS Telemetry &amp; Route
             </h3>
-            {(load.deliveryPodPin || load.deliveryOtp || booking?.deliveryOtp || booking?.deliveryPodPin) && (() => {
-              const podPin = load.deliveryOtp || load.deliveryPodPin || booking?.deliveryOtp || booking?.deliveryPodPin || '';
-              const rawReceiverPhone = (load.receiverPhone || load.delivery.contactPhone || '').replace(/\D/g, '').slice(-10);
-              const receiverName = load.receiverName || load.delivery.contactName || 'Receiver';
-              const waMessage = `Namaste ${receiverName}, your Zuggi freight delivery (Trip/Load ID: ${booking?.id || load.id}, ${load.pickup.city} to ${load.delivery.city}) is on its way. Please share this Delivery OTP with the driver upon delivery: ${podPin}`;
-              const waHref = `https://wa.me/${rawReceiverPhone.length === 10 ? `91${rawReceiverPhone}` : ''}?text=${encodeURIComponent(waMessage)}`;
+            {(() => {
+              const { pickupOtp, deliveryOtp } = resolveLoadHandoverPins(load, booking);
+              const trackingCode = load.trackingCode || `ZUG-LD-${load.id.slice(0, 4).toUpperCase()}`;
+              const pickupWaHref = buildHandoverPinWhatsAppUrl({
+                kind: 'pickup',
+                pin: pickupOtp,
+                trackingCode,
+                pickupCity: load.pickup.city,
+                dropCity: load.delivery.city
+              });
+              const deliveryWaHref = buildHandoverPinWhatsAppUrl({
+                kind: 'delivery',
+                pin: deliveryOtp,
+                trackingCode,
+                pickupCity: load.pickup.city,
+                dropCity: load.delivery.city,
+                recipientPhone: load.receiverPhone || load.delivery.contactPhone,
+                recipientName: load.receiverName || load.delivery.contactName
+              });
               return (
-                <div className="flex flex-wrap items-center gap-2 bg-slate-900 px-3 py-1.5 rounded-lg border border-amber-500/30">
-                  <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                  <span className="text-xs text-slate-300">Delivery OTP:</span>
-                  <span className="text-sm font-mono tabular-nums font-black text-amber-400 tracking-widest">
-                    {podPin}
-                  </span>
-                  <a
-                    href={waHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="ml-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
-                  >
-                    <MessageSquare className="w-3 h-3" />
-                    <span>Share OTP on WhatsApp</span>
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => void handleResendPinToReceiver()}
-                    disabled={resendingPin}
-                    className="px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-[11px] font-bold transition cursor-pointer"
-                  >
-                    {resendingPin ? 'Sending...' : 'Send Delivery OTP to Receiver'}
-                  </button>
+                <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-3 mt-1">
+                  {/* Pickup PIN Card */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 px-3.5 py-2.5 rounded-xl border border-sky-500/35">
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <KeyRound className="w-3.5 h-3.5 text-sky-400" />
+                        <span className="text-xs font-bold text-sky-200">Pickup PIN:</span>
+                        <span className="text-base font-mono tabular-nums font-black text-sky-400 tracking-widest">
+                          {pickupOtp}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-400 mt-0.5">Share with driver at loading</p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await copyPinSafely(pickupOtp);
+                          showToast(ok ? `Pickup PIN ${pickupOtp} copied!` : 'Copy failed', ok ? 'success' : 'error');
+                        }}
+                        className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>Copy</span>
+                      </button>
+                      <a
+                        href={pickupWaHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
+                      >
+                        <MessageSquare className="w-3 h-3" />
+                        <span>WhatsApp</span>
+                      </a>
+                    </div>
+                  </div>
+
+                  {/* Delivery PIN Card */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 px-3.5 py-2.5 rounded-xl border border-amber-500/35">
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                        <span className="text-xs font-bold text-amber-200">Delivery PIN:</span>
+                        <span className="text-base font-mono tabular-nums font-black text-amber-400 tracking-widest">
+                          {deliveryOtp}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-400 mt-0.5">Share with driver only after unloading</p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await copyPinSafely(deliveryOtp);
+                          showToast(ok ? `Delivery PIN ${deliveryOtp} copied!` : 'Copy failed', ok ? 'success' : 'error');
+                        }}
+                        className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>Copy</span>
+                      </button>
+                      <a
+                        href={deliveryWaHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
+                      >
+                        <MessageSquare className="w-3 h-3" />
+                        <span>WhatsApp</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => void handleResendPinToReceiver()}
+                        disabled={resendingPin}
+                        className="px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-[11px] font-bold transition cursor-pointer"
+                      >
+                        {resendingPin ? 'Sending...' : 'SMS Receiver'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               );
             })()}

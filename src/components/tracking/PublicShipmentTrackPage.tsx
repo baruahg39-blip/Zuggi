@@ -34,6 +34,7 @@ import { getCustomerWhatsAppLoadUrl, ZUGGI_ADMIN_WHATSAPP } from '../../constant
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 import { formatIstDateTime } from '../../utils/dateTime';
 import { showToast } from '../shared/Toast';
+import { buildHandoverPinWhatsAppUrl } from '../../utils/handoverPins';
 
 interface TrackedShipment {
   id: string;
@@ -46,7 +47,10 @@ interface TrackedShipment {
   goodsDescription: string;
   weightKg: number;
   requiredVehicleCategory: string;
+  pinsUnlocked: boolean;
+  pickupOtp: string;
   deliveryOtp: string;
+  pickedUpAt: string | null;
   driverLocation: { lat: number; lng: number; heading?: number; speedKmh?: number; updatedAt: string } | null;
   driver: { name: string; phone: string; vehicleReg: string; isVerified: boolean } | null;
   podPhotoUrl: string | null;
@@ -303,12 +307,21 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
     }
   }, [initialParams.id, initialParams.mobile, performLookup, performMobileLookup]);
 
-  // Auto-unlock mobile lookup immediately if the shipper signs in via OTP with that mobile number
+  // Auto-unlock mobile lookup & active shipment PINs immediately if the shipper signs in via OTP
   useEffect(() => {
     if (mobileLookupDone && mobileSearchedNumber && isSignedInForSearchedMobile && !serverUnlockedForMobile) {
       void performMobileLookup(mobileSearchedNumber, true);
     }
   }, [mobileLookupDone, mobileSearchedNumber, isSignedInForSearchedMobile, serverUnlockedForMobile, performMobileLookup]);
+
+  useEffect(() => {
+    if (shipment && !shipment.pinsUnlocked && currentUser) {
+      const lookupMob = mobileInput || initialParams.mobile || mobileSearchedNumber || signedInPhone10;
+      if (lookupMob.length === 10) {
+        void performLookup(shipment.trackingCode, lookupMob, true);
+      }
+    }
+  }, [currentUser, shipment, mobileInput, initialParams.mobile, mobileSearchedNumber, signedInPhone10, performLookup]);
 
   // Live relative clock tick (every 5s)
   useEffect(() => {
@@ -1053,44 +1066,201 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
               </div>
             </div>
 
-            {/* Delivery Verification OTP + Digital e-POD Viewer */}
+            {/* Security Handover PINs + Digital e-POD Viewer */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              {/* Delivery Verification OTP Card */}
+              {/* Security Handover PINs Card (Masked until Shipper OTP Verified) */}
               <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-xl bg-orange-50 border border-orange-200 text-[#F97316] flex items-center justify-center shrink-0">
-                    <KeyRound className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-extrabold text-[#0B1120]">
-                      Delivery Verification OTP
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      Required by driver at unloading handover
-                    </p>
-                  </div>
-                </div>
-
-                <div className="rounded-xl bg-[#0B1120] text-white p-4 flex items-center justify-between">
-                  <div>
-                    <div className="text-[11px] uppercase tracking-wider text-slate-400 font-bold">
-                      4-Digit Unloading PIN
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-xl bg-orange-50 border border-orange-200 text-[#F97316] flex items-center justify-center shrink-0">
+                      <KeyRound className="w-5 h-5" />
                     </div>
-                    <div className="text-3xl font-black tracking-[0.28em] font-mono text-[#F97316] mt-1">
-                      {shipment.deliveryOtp || '----'}
+                    <div>
+                      <h3 className="text-base font-extrabold text-[#0B1120]">
+                        Security Handover PINs
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        4-digit Pickup &amp; Delivery verification codes
+                      </p>
                     </div>
                   </div>
-                  {shipment.podVerified && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Verified
+                  {shipment.pinsUnlocked ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold shrink-0">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      OTP Verified
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold shrink-0">
+                      <Lock className="w-3.5 h-3.5" />
+                      Protected
                     </span>
                   )}
                 </div>
 
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Share this Delivery OTP with the assigned driver only after inspecting your goods and completing safe unloading at <strong>{shipment.delivery.city}</strong>.
-                </p>
+                {shipment.pinsUnlocked ? (
+                  <div className="space-y-3">
+                    {/* Pickup Confirmation PIN */}
+                    <div className="rounded-xl bg-[#0B1120] text-white p-4 space-y-2.5 border border-slate-800">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-[11px] uppercase tracking-wider text-sky-300 font-bold">
+                            Pickup Confirmation PIN
+                          </div>
+                          <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-200 border border-sky-400/30 text-[11px] font-semibold">
+                            Share with driver at loading
+                          </span>
+                        </div>
+                        {shipment.pickedUpAt ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Verified
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                        <div className="text-3xl font-black tracking-[0.26em] font-mono text-sky-400">
+                          {shipment.pickupOtp || '----'}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyTrackingCode(shipment.pickupOtp)}
+                            className="min-h-[38px] px-3 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                          >
+                            {copiedTrackingId === shipment.pickupOtp ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                          <a
+                            href={buildHandoverPinWhatsAppUrl({
+                              kind: 'pickup',
+                              pin: shipment.pickupOtp,
+                              trackingCode: shipment.trackingCode,
+                              pickupCity: shipment.pickup.city,
+                              dropCity: shipment.delivery.city
+                            })}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[38px] px-3 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+                          >
+                            <WhatsAppIcon className="w-3.5 h-3.5" />
+                            <span>WhatsApp</span>
+                          </a>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Delivery Confirmation PIN */}
+                    <div className="rounded-xl bg-[#0B1120] text-white p-4 space-y-2.5 border border-slate-800">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-[11px] uppercase tracking-wider text-orange-300 font-bold">
+                            Delivery Confirmation PIN
+                          </div>
+                          <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-orange-500/20 text-orange-200 border border-orange-400/30 text-[11px] font-semibold">
+                            Share with driver only after unloading
+                          </span>
+                        </div>
+                        {shipment.podVerified ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Verified
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                        <div className="text-3xl font-black tracking-[0.26em] font-mono text-[#F97316]">
+                          {shipment.deliveryOtp || '----'}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyTrackingCode(shipment.deliveryOtp)}
+                            className="min-h-[38px] px-3 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                          >
+                            {copiedTrackingId === shipment.deliveryOtp ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                          <a
+                            href={buildHandoverPinWhatsAppUrl({
+                              kind: 'delivery',
+                              pin: shipment.deliveryOtp,
+                              trackingCode: shipment.trackingCode,
+                              pickupCity: shipment.pickup.city,
+                              dropCity: shipment.delivery.city
+                            })}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[38px] px-3 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+                          >
+                            <WhatsAppIcon className="w-3.5 h-3.5" />
+                            <span>WhatsApp</span>
+                          </a>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="rounded-xl bg-slate-900 text-white p-4 border border-slate-800">
+                        <div className="text-[11px] uppercase tracking-wider text-slate-400 font-bold">
+                          Pickup Confirmation PIN
+                        </div>
+                        <div className="text-2xl font-black tracking-[0.28em] font-mono text-slate-500 mt-1 select-none">
+                          • • • •
+                        </div>
+                        <span className="inline-block mt-1.5 text-[11px] text-slate-400">
+                          Share with driver at loading
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-slate-900 text-white p-4 border border-slate-800">
+                        <div className="text-[11px] uppercase tracking-wider text-slate-400 font-bold">
+                          Delivery Confirmation PIN
+                        </div>
+                        <div className="text-2xl font-black tracking-[0.28em] font-mono text-slate-500 mt-1 select-none">
+                          • • • •
+                        </div>
+                        <span className="inline-block mt-1.5 text-[11px] text-slate-400">
+                          Share only after unloading
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 space-y-2.5">
+                      <p className="text-xs text-amber-950 font-medium leading-relaxed">
+                        For cargo handover security, both 4-digit Pickup and Delivery PINs remain masked until you verify your shipper mobile number via OTP.
+                      </p>
+                      {onOpenOtpLogin && (
+                        <button
+                          type="button"
+                          onClick={onOpenOtpLogin}
+                          className="w-full min-h-[44px] px-4 rounded-xl bg-[#0B1120] hover:bg-slate-800 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer"
+                        >
+                          <Lock className="w-4 h-4 text-[#F97316]" />
+                          <span>Verify Shipper OTP to Unlock Pickup &amp; Delivery PINs</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Digital e-POD Preview & Download Card */}

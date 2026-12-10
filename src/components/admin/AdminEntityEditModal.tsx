@@ -456,7 +456,20 @@ export const AdminEntityEditModal: React.FC<AdminEntityEditModalProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="font-bold text-[#171318] block mb-1">Delivery OTP (4–6 Digits)</label>
+                  <label className="font-bold text-[#171318] block mb-1">Pickup PIN (4 Digits)</label>
+                  <input
+                    type="text"
+                    maxLength={4}
+                    value={form.pickupOtp || ''}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '').slice(0, 4);
+                      setField('pickupOtp', val);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E6DCE4] bg-[#F8F6F8] font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-[#171318] block mb-1">Delivery PIN (4 Digits)</label>
                   <input
                     type="text"
                     maxLength={6}
@@ -543,7 +556,20 @@ export const AdminEntityEditModal: React.FC<AdminEntityEditModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-[#171318] block mb-1">Delivery OTP (4–6 Digits)</label>
+                  <label className="font-bold text-[#171318] block mb-1">Pickup PIN (4 Digits)</label>
+                  <input
+                    type="text"
+                    maxLength={4}
+                    value={form.pickupOtp || ''}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '').slice(0, 4);
+                      setField('pickupOtp', val);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E6DCE4] bg-[#F8F6F8] font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-[#171318] block mb-1">Delivery PIN (4 Digits)</label>
                   <input
                     type="text"
                     maxLength={6}

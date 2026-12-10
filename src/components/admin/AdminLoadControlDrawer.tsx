@@ -2,11 +2,15 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
+  Check,
+  Copy,
   ExternalLink,
+  KeyRound,
   Loader2,
   MapPin,
   Navigation,
   Save,
+  ShieldCheck,
   Truck,
   X
 } from 'lucide-react';
@@ -22,7 +26,15 @@ import { zuggiOpsClient } from '../../services/zuggiOpsClient';
 import { LiveTelemetryFallbackMap } from '../maps/LiveTelemetryFallbackMap';
 import { reverseGeocodeNominatim } from '../../services/osmMapService';
 import { buildDriverTripDispatchWhatsAppUrl } from '../../utils/adminRbac';
-import { buildTransporterWhatsAppShareUrl } from '../../utils/whatsappLoadHelper';
+import {
+  buildTransporterWhatsAppShareUrl,
+  resolveLoadTrackingCode
+} from '../../utils/whatsappLoadHelper';
+import {
+  buildHandoverPinWhatsAppUrl,
+  copyPinSafely,
+  resolveLoadHandoverPins
+} from '../../utils/handoverPins';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 import { showToast } from '../shared/Toast';
 
@@ -110,6 +122,23 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
   const [activePinMode, setActivePinMode] = useState<'pickup' | 'drop' | 'preview'>('pickup');
   const [saving, setSaving] = useState<boolean>(false);
   const [cancelling, setCancelling] = useState<boolean>(false);
+  const [copiedPinKey, setCopiedPinKey] = useState<'pickup' | 'delivery' | null>(null);
+
+  const handoverPins = useMemo(() => resolveLoadHandoverPins(load, booking), [load, booking]);
+  const trackingCode = useMemo(() => (load ? resolveLoadTrackingCode(load) : ''), [load]);
+
+  const handleCopyHandoverPin = async (kind: 'pickup' | 'delivery', pin: string) => {
+    const ok = await copyPinSafely(pin);
+    if (ok) {
+      setCopiedPinKey(kind);
+      showToast(`${kind === 'pickup' ? 'Pickup' : 'Delivery'} PIN (${pin}) copied!`, 'success');
+      window.setTimeout(() => {
+        setCopiedPinKey((prev) => (prev === kind ? null : prev));
+      }, 2000);
+    } else {
+      showToast('Failed to copy PIN.', 'error');
+    }
+  };
 
   useEffect(() => {
     if (!load) return;
@@ -438,6 +467,148 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
 
         {/* Drawer Form Body */}
         <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
+          {/* Security Handover PINs (Operations Support) */}
+          <div className="rounded-xl bg-[#0B1120] text-white p-4 border border-slate-800 space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-orange-500/20 border border-orange-400/30 flex items-center justify-center text-[#F97316]">
+                  <KeyRound className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-extrabold tracking-tight text-white">
+                    Security Handover PINs (Operations Support)
+                  </h4>
+                  <p className="text-[11px] text-slate-400">
+                    Share directly with verified shipper or receiver for driver handover verification
+                  </p>
+                </div>
+              </div>
+              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-white/10 text-orange-300 border border-white/10">
+                {trackingCode}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Pickup PIN */}
+              <div className="rounded-xl bg-white/5 border border-sky-400/30 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                    Pickup PIN
+                  </span>
+                  {load.pickedUpAt || booking?.pickedUpAt ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                      <ShieldCheck className="w-3 h-3" />
+                      Verified
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-200">
+                      Loading Handover
+                    </span>
+                  )}
+                </div>
+                <div className="font-mono text-2xl font-black tracking-[0.25em] text-white tabular-nums">
+                  {handoverPins.pickupOtp}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyHandoverPin('pickup', handoverPins.pickupOtp)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold transition cursor-pointer"
+                  >
+                    {copiedPinKey === 'pickup' ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy PIN</span>
+                      </>
+                    )}
+                  </button>
+                  <a
+                    href={buildHandoverPinWhatsAppUrl({
+                      kind: 'pickup',
+                      pin: handoverPins.pickupOtp,
+                      trackingCode,
+                      pickupCity: load.pickup?.city || pickupCity || 'Pickup',
+                      dropCity: load.delivery?.city || dropCity || 'Drop',
+                      recipientPhone: load.customerPhone || load.pickup?.contactPhone,
+                      recipientName: load.customerName || load.pickup?.contactName
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition"
+                  >
+                    <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>Share PIN on WhatsApp</span>
+                  </a>
+                </div>
+              </div>
+
+              {/* Delivery PIN */}
+              <div className="rounded-xl bg-white/5 border border-orange-400/30 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-orange-300">
+                    Delivery PIN
+                  </span>
+                  {booking?.podVerified ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                      <ShieldCheck className="w-3 h-3" />
+                      POD Verified
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-200">
+                      Unloading Handover
+                    </span>
+                  )}
+                </div>
+                <div className="font-mono text-2xl font-black tracking-[0.25em] text-white tabular-nums">
+                  {handoverPins.deliveryOtp}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyHandoverPin('delivery', handoverPins.deliveryOtp)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold transition cursor-pointer"
+                  >
+                    {copiedPinKey === 'delivery' ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy PIN</span>
+                      </>
+                    )}
+                  </button>
+                  <a
+                    href={buildHandoverPinWhatsAppUrl({
+                      kind: 'delivery',
+                      pin: handoverPins.deliveryOtp,
+                      trackingCode,
+                      pickupCity: load.pickup?.city || pickupCity || 'Pickup',
+                      dropCity: load.delivery?.city || dropCity || 'Drop',
+                      recipientPhone:
+                        load.receiverPhone || load.delivery?.contactPhone || load.customerPhone,
+                      recipientName:
+                        load.receiverName || load.delivery?.contactName || load.customerName
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition"
+                  >
+                    <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>Share PIN on WhatsApp</span>
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* Section 1: Live Trip Status & Metrics */}
           <div className="space-y-3">
             <h4 className="text-xs font-bold text-slate-900">Trip Status &amp; Dispatch Details</h4>

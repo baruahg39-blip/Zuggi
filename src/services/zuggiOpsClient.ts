@@ -40,6 +40,7 @@ export interface LiveAdminTripRow {
   vehicleReg: string;
   receiverName: string;
   receiverPhone: string;
+  pickupOtp?: string;
   deliveryPodPin: string;
   podVerified: boolean;
   geofenceOverridden: boolean;
@@ -478,6 +479,20 @@ export const zuggiOpsClient = {
     return res.json();
   },
 
+  async verifyPickupPin(
+    bookingId: string,
+    pin: string,
+    loadingProofUrl?: string
+  ): Promise<{ success: boolean; status?: string; pickedUpAt?: string; message?: string }> {
+    const res = await fetch(`/api/ops/bookings/${encodeURIComponent(bookingId)}/verify-pickup-pin`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify({ pin, loadingProofUrl })
+    });
+    return res.json();
+  },
+
   async trackShipment(
     trackingCode: string,
     mobile: string
@@ -495,7 +510,10 @@ export const zuggiOpsClient = {
       goodsDescription: string;
       weightKg: number;
       requiredVehicleCategory: string;
+      pinsUnlocked: boolean;
+      pickupOtp: string;
       deliveryOtp: string;
+      pickedUpAt: string | null;
       driverLocation: { lat: number; lng: number; heading?: number; speedKmh?: number; updatedAt: string } | null;
       driver: { name: string; phone: string; vehicleReg: string; isVerified: boolean } | null;
       podPhotoUrl: string | null;
@@ -509,7 +527,9 @@ export const zuggiOpsClient = {
       mobile: mobile.replace(/\D/g, '').slice(-10)
     });
     const res = await fetch(`/api/track?${params.toString()}`, {
-      cache: 'no-store'
+      credentials: 'include',
+      cache: 'no-store',
+      headers: logisticsStore.buildAuthHeaders(false)
     });
     return res.json();
   },

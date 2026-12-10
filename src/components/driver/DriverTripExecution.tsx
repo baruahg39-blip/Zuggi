@@ -11,6 +11,7 @@ import {
   Camera,
   LocateFixed,
   Lock,
+  AlertCircle,
   AlertTriangle,
   Clock,
   ExternalLink,
@@ -120,7 +121,11 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
     bookingId ? logisticsStore.getBookingById(bookingId) : undefined
   );
   const [load, setLoad] = useState<LoadItem | undefined>(undefined);
+  const [pickupOtpInput, setPickupOtpInput] = useState<string>('');
+  const [pickupPinError, setPickupPinError] = useState<string | null>(null);
+  const [verifyingPickupPin, setVerifyingPickupPin] = useState<boolean>(false);
   const [deliveryOtpInput, setDeliveryOtpInput] = useState<string>('');
+  const [deliveryPinError, setDeliveryPinError] = useState<string | null>(null);
   const [loadingProofDataUrl, setLoadingProofDataUrl] = useState<string | null>(null);
   const [podPhotoDataUrl, setPodPhotoDataUrl] = useState<string | null>(null);
   const [uploadingPhotoType, setUploadingPhotoType] = useState<'loading' | 'pod' | null>(null);
@@ -1110,6 +1115,13 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
 
   // Handle advancing through the driver workflow
   const handleAdvanceMilestone = (nextStatus: Booking['status']) => {
+    if (nextStatus === 'in_transit') {
+      const msg = 'Invalid Pickup PIN — Ask shipper for the 4-digit Pickup PIN';
+      setPickupPinError(msg);
+      setStatusFeedback({ text: msg, error: true });
+      showToast(msg, 'error');
+      return;
+    }
     if (isGpsLocked) {
       const msg = 'Location Off — Turn ON GPS to continue trip progression.';
       setStatusFeedback({ text: msg, error: true });
@@ -1142,7 +1154,6 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
         nextStatus === 'en_route_pickup' ||
         nextStatus === 'at_pickup' ||
         nextStatus === 'loading' ||
-        nextStatus === 'in_transit' ||
         nextStatus === 'at_destination'
       ) {
         setAutoGpsEnabled(true);
@@ -1151,6 +1162,85 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
     } else {
       setStatusFeedback({ text: res.message, error: true });
       showToast(res.message, 'error');
+    }
+  };
+
+  // Mandatory 4-digit Pickup PIN gate before transitioning to IN_TRANSIT
+  const handleVerifyPickupPinAndStartTransit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (verifyingPickupPin) return;
+    setPickupPinError(null);
+
+    if (isGpsLocked) {
+      const msg = 'Location Off — Turn ON GPS to verify Pickup PIN and start transit.';
+      setPickupPinError(msg);
+      setStatusFeedback({ text: msg, error: true });
+      showToast(msg, 'error');
+      return;
+    }
+
+    const trimmedPin = pickupOtpInput.trim();
+    if (!/^\d{4}$/.test(trimmedPin)) {
+      const msg = 'Invalid Pickup PIN — Ask shipper for the 4-digit Pickup PIN';
+      setPickupPinError(msg);
+      setStatusFeedback({ text: msg, error: true });
+      showToast(msg, 'error');
+      return;
+    }
+
+    setVerifyingPickupPin(true);
+    try {
+      const opsRes = await zuggiOpsClient.verifyPickupPin(
+        booking.id,
+        trimmedPin,
+        loadingProofDataUrl || undefined
+      );
+
+      if (!opsRes.success) {
+        const isNotFoundOnly =
+          typeof opsRes.message === 'string' &&
+          opsRes.message.toLowerCase().includes('booking record not found');
+        if (!isNotFoundOnly) {
+          const err = opsRes.message || 'Invalid Pickup PIN — Ask shipper for the 4-digit Pickup PIN';
+          setPickupPinError(err);
+          setStatusFeedback({ text: err, error: true });
+          showToast(err, 'error');
+          return;
+        }
+      }
+
+      const localRes = logisticsStore.verifyPickupPinAndStartTransit(
+        booking.id,
+        trimmedPin,
+        loadingProofDataUrl || undefined,
+        opsRes.pickedUpAt
+      );
+
+      if (!localRes.success && !opsRes.success) {
+        const err = localRes.message || 'Invalid Pickup PIN — Ask shipper for the 4-digit Pickup PIN';
+        setPickupPinError(err);
+        setStatusFeedback({ text: err, error: true });
+        showToast(err, 'error');
+        return;
+      }
+
+      setPickupOtpInput('');
+      setPickupPinError(null);
+      setAutoGpsEnabled(true);
+      void syncStatusToServer(booking, 'in_transit');
+      await logisticsStore.forceLiveRefresh();
+
+      const okMsg = 'Pickup PIN verified! Loading confirmed & trip is now IN TRANSIT.';
+      setStatusFeedback({ text: okMsg });
+      showToast(okMsg, 'success');
+      setTimeout(() => setStatusFeedback(null), 4000);
+    } catch {
+      const err = 'Could not verify Pickup PIN right now. Please check connection and retry.';
+      setPickupPinError(err);
+      setStatusFeedback({ text: err, error: true });
+      showToast(err, 'error');
+    } finally {
+      setVerifyingPickupPin(false);
     }
   };
 
@@ -1188,9 +1278,11 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
   const handleVerifyOtpAndComplete = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submittingPod) return;
+    setDeliveryPinError(null);
 
     if (isGpsLocked) {
       const err = 'Location Off — Turn ON GPS to upload e-POD and mark delivery complete.';
+      setDeliveryPinError(err);
       setStatusFeedback({ text: err, error: true });
       showToast(err, 'error');
       return;
@@ -1198,21 +1290,24 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
 
     if (deliveryGeofenceBlocked) {
       const err = `Move within 400m of location to unlock (Currently ${formatKmLabel(deliveryDistanceMeters)} km away)`;
+      setDeliveryPinError(err);
       setStatusFeedback({ text: err, error: true });
       showToast(err, 'error');
       return;
     }
 
     if (!podPhotoDataUrl) {
-      const err = 'Please capture or upload the Signed Proof of Delivery (POD) photo first.';
+      const err = 'Proof of Delivery (e-POD) photo is mandatory before marking delivery complete.';
+      setDeliveryPinError(err);
       setStatusFeedback({ text: err, error: true });
       showToast(err, 'error');
       return;
     }
 
     const trimmedOtp = deliveryOtpInput.trim();
-    if (trimmedOtp.length < 4 || trimmedOtp.length > 6) {
-      const err = 'Enter the Receiver’s 4 or 6-digit Delivery OTP.';
+    if (!/^\d{4,6}$/.test(trimmedOtp)) {
+      const err = 'Invalid Delivery PIN — Ask shipper/receiver for the 4-digit Delivery PIN';
+      setDeliveryPinError(err);
       setStatusFeedback({ text: err, error: true });
       showToast(err, 'error');
       return;
@@ -1227,7 +1322,8 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
         podPhotoDataUrl
       );
       if (!opsRes.success) {
-        const err = opsRes.message || 'Invalid Delivery OTP or POD verification failed.';
+        const err = opsRes.message || 'Invalid Delivery PIN — Ask shipper/receiver for the 4-digit Delivery PIN';
+        setDeliveryPinError(err);
         setStatusFeedback({ text: err, error: true });
         showToast(err, 'error');
         return;
@@ -1238,6 +1334,13 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
         deliveryOtpInput.trim(),
         podPhotoDataUrl
       );
+      if (!res.success && !opsRes.success) {
+        const err = res.message || 'Invalid Delivery PIN — Ask shipper/receiver for the 4-digit Delivery PIN';
+        setDeliveryPinError(err);
+        setStatusFeedback({ text: err, error: true });
+        showToast(err, 'error');
+        return;
+      }
 
       setAutoGpsEnabled(false);
       void syncStatusToServer(booking, 'completed');
@@ -1760,9 +1863,11 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
         )}
 
         {(booking.status === 'at_pickup' || booking.status === 'loading') && (
-          <div className="space-y-4">
-            <div className="p-4 rounded-2xl bg-[#060309] border border-gray-800 text-xs text-gray-300 space-y-3">
-              <span className="text-[#FF85B7] font-bold block">STEP 3: Loading Goods onto Truck</span>
+          <form onSubmit={handleVerifyPickupPinAndStartTransit} className="space-y-4">
+            <div className="p-4 rounded-2xl bg-[#060309] border border-gray-800 text-xs text-gray-300 space-y-3.5">
+              <span className="text-[#FF85B7] font-bold block">
+                STEP 3: Loading Handover &amp; Mandatory 4-Digit Pickup PIN
+              </span>
               <p>
                 Verify carton / sack count:{' '}
                 <strong className="text-white">
@@ -1805,17 +1910,57 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
                   </span>
                 </button>
               </div>
+
+              {/* Mandatory 4-Digit Pickup PIN Input Box */}
+              <div className="pt-3 border-t border-gray-800 space-y-2">
+                <label
+                  htmlFor="driver-pickup-pin-input"
+                  className="text-sky-300 font-bold text-xs flex items-center gap-1.5"
+                >
+                  <KeyRound className="w-4 h-4 text-sky-400" />
+                  <span>Enter Shipper&apos;s 4-Digit Pickup PIN (Mandatory)</span>
+                </label>
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 absolute left-3.5 top-3.5 text-sky-400" />
+                  <input
+                    id="driver-pickup-pin-input"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={pickupOtpInput}
+                    onChange={(e) => {
+                      setPickupOtpInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                      if (pickupPinError) setPickupPinError(null);
+                    }}
+                    placeholder="Enter 4-digit Pickup PIN"
+                    className="w-full bg-gray-900 border border-sky-500/50 rounded-xl pl-10 pr-3 py-3 text-center text-lg font-mono font-black tracking-[0.35em] text-sky-300 focus:outline-none focus:border-sky-400"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Ask the shipper (<strong className="text-white">{booking.pickup.contactName || load.customerName}</strong>) for the 4-digit Pickup PIN at loading to unlock transit.
+                </p>
+                {pickupPinError && (
+                  <div className="p-2.5 rounded-xl bg-rose-950/70 border border-rose-700/80 text-rose-200 text-xs font-bold flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span>{pickupPinError}</span>
+                  </div>
+                )}
+              </div>
             </div>
 
             <button
-              onClick={() => handleAdvanceMilestone('in_transit')}
-              disabled={isGpsLocked}
+              type="submit"
+              disabled={isGpsLocked || verifyingPickupPin || pickupOtpInput.trim().length < 4}
               className="w-full py-4 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed active:scale-98 text-white font-black text-sm uppercase tracking-wider shadow-xl shadow-orange-500/25 flex items-center justify-center gap-2 transition cursor-pointer"
             >
               <Truck className="w-5 h-5" />
-              <span>Confirm Loading &amp; Start Transit</span>
+              <span>
+                {verifyingPickupPin
+                  ? 'Verifying Pickup PIN...'
+                  : 'Verify Pickup PIN & Start Transit'}
+              </span>
             </button>
-          </div>
+          </form>
         )}
 
         {booking.status === 'in_transit' && (
@@ -1971,17 +2116,26 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
                     inputMode="numeric"
                     maxLength={6}
                     value={deliveryOtpInput}
-                    onChange={(e) => setDeliveryOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="Enter 4 or 6-digit Receiver OTP"
+                    onChange={(e) => {
+                      setDeliveryOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6));
+                      if (deliveryPinError) setDeliveryPinError(null);
+                    }}
+                    placeholder="Enter 4-digit Delivery PIN"
                     className="w-full bg-gray-900 border border-gray-700 rounded-xl pl-10 pr-3 py-3 text-center text-lg font-mono font-black tracking-widest text-[#FF85B7] focus:outline-none focus:border-[#E83E83]"
                   />
                 </div>
+                {deliveryPinError && (
+                  <div className="p-2.5 rounded-xl bg-rose-950/70 border border-rose-700/80 text-rose-200 text-xs font-bold flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span>{deliveryPinError}</span>
+                  </div>
+                )}
                 <p className="text-[11px] text-amber-300/90">
                   Receiver: <strong className="text-white">{load.receiverName || booking.delivery.contactName}</strong>
                   {(load.receiverPhone || booking.delivery.contactPhone) && (
                     <span className="font-mono text-gray-300"> ({load.receiverPhone || booking.delivery.contactPhone})</span>
                   )}
-                  . Tap &ldquo;Send Delivery OTP to Receiver&rdquo; if needed, then verify the receiver&apos;s secret OTP to mark this trip Delivered / Completed.
+                  . Both the exact 4-digit Delivery PIN and the signed e-POD photo are required to mark this trip Delivered.
                 </p>
               </div>
             </div>

@@ -19,7 +19,9 @@ import {
   ExternalLink,
   X,
   RotateCcw,
-  Package
+  Package,
+  Copy,
+  Check
 } from 'lucide-react';
 import { LoadItem, User, Booking } from '../../types';
 import { logisticsStore } from '../../services/store';
@@ -33,6 +35,12 @@ import { dedupeById } from '../../utils/idempotency';
 import { navigateSpa } from '../../utils/seo';
 import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
+import { showToast } from '../shared/Toast';
+import {
+  buildHandoverPinWhatsAppUrl,
+  copyPinSafely,
+  resolveLoadHandoverPins
+} from '../../utils/handoverPins';
 
 interface CustomerHomeProps {
   currentUser: User;
@@ -83,6 +91,18 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
     url: string;
     completedAt?: string;
   } | null>(null);
+  const [copiedPinKey, setCopiedPinKey] = useState<string | null>(null);
+
+  const handleCopyHandoverPin = async (key: string, pin: string, label: string) => {
+    const ok = await copyPinSafely(pin);
+    if (ok) {
+      setCopiedPinKey(key);
+      showToast(`${label} ${pin} copied!`, 'success');
+      window.setTimeout(() => setCopiedPinKey((prev) => (prev === key ? null : prev)), 2000);
+    } else {
+      showToast('Could not copy automatically. Please copy manually.', 'error');
+    }
+  };
 
   const userPhone10 = useMemo(() => normalizeTenDigit(currentUser.phone), [currentUser.phone]);
 
@@ -368,7 +388,12 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
                 const statusStr = String(booking?.status || load.status || 'posted');
                 const trackingCode = load.trackingCode || `ZUG-LD-${load.id.slice(0, 4).toUpperCase()}`;
                 const hasLivePing = Boolean(load.driverLocation?.lat && load.driverLocation?.lng);
-                const deliveryOtp = booking?.deliveryOtp || load.deliveryOtp || load.deliveryPodPin;
+                const { pickupOtp, deliveryOtp } = resolveLoadHandoverPins(load, booking);
+                const pickupVerified = Boolean(
+                  booking?.pickedUpAt ||
+                    load.pickedUpAt ||
+                    ['in_transit', 'at_destination', 'delivered', 'completed'].includes(statusStr.toLowerCase())
+                );
 
                 return (
                   <div
@@ -412,16 +437,126 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
                             {load.assignedVehicleReg || load.requiredVehicleCategory?.replace(/_/g, ' ') || 'Truck'}
                           </span>
                         </div>
-                        <div className="flex items-center gap-1.5 text-slate-600">
+                        <div className="col-span-2 flex items-center gap-1.5 text-slate-600">
                           <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span className="truncate">{formatIstDateTime(load.createdAt)}</span>
                         </div>
-                        {deliveryOtp && (
-                          <div className="flex items-center gap-1.5 text-[#0B1120]">
-                            <KeyRound className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                            <span className="font-mono font-extrabold">OTP: {deliveryOtp}</span>
+                      </div>
+
+                      {/* Security Handover PINs Card */}
+                      <div className="rounded-xl bg-[#0B1120] text-white p-3.5 space-y-2.5 border border-slate-800">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-300">
+                            <KeyRound className="w-3.5 h-3.5 text-[#F97316]" />
+                            <span>Security Handover PINs</span>
                           </div>
-                        )}
+                          <span className="text-[10px] font-semibold text-emerald-300">OTP Protected</span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {/* Pickup Confirmation PIN */}
+                          <div className="rounded-lg bg-slate-900/90 border border-slate-700/80 p-2.5 space-y-1.5">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                                Pickup PIN
+                              </span>
+                              {pickupVerified && (
+                                <span className="text-[10px] font-bold text-emerald-400">Verified</span>
+                              )}
+                            </div>
+                            <div className="text-xl font-black font-mono tracking-[0.22em] text-sky-400">
+                              {pickupOtp}
+                            </div>
+                            <div className="text-[10px] font-medium text-sky-200/90 leading-snug">
+                              Share with driver at loading
+                            </div>
+                            <div className="flex items-center gap-1.5 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyHandoverPin(`p-${load.id}`, pickupOtp, 'Pickup PIN')}
+                                className="flex-1 min-h-[32px] px-2 rounded-md bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition"
+                              >
+                                {copiedPinKey === `p-${load.id}` ? (
+                                  <>
+                                    <Check className="w-3 h-3 text-emerald-400" />
+                                    <span>Copied</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3 h-3" />
+                                    <span>Copy</span>
+                                  </>
+                                )}
+                              </button>
+                              <a
+                                href={buildHandoverPinWhatsAppUrl({
+                                  kind: 'pickup',
+                                  pin: pickupOtp,
+                                  trackingCode,
+                                  pickupCity: load.pickup?.city || 'Pickup',
+                                  dropCity: load.delivery?.city || 'Drop'
+                                })}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex-1 min-h-[32px] px-2 rounded-md bg-[#25D366] hover:bg-[#1ebe5d] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 transition"
+                              >
+                                <WhatsAppIcon className="w-3 h-3" />
+                                <span>Share</span>
+                              </a>
+                            </div>
+                          </div>
+
+                          {/* Delivery Confirmation PIN */}
+                          <div className="rounded-lg bg-slate-900/90 border border-slate-700/80 p-2.5 space-y-1.5">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-orange-300">
+                                Delivery PIN
+                              </span>
+                            </div>
+                            <div className="text-xl font-black font-mono tracking-[0.22em] text-[#F97316]">
+                              {deliveryOtp}
+                            </div>
+                            <div className="text-[10px] font-medium text-orange-200/90 leading-snug">
+                              Share with driver only after unloading
+                            </div>
+                            <div className="flex items-center gap-1.5 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyHandoverPin(`d-${load.id}`, deliveryOtp, 'Delivery PIN')}
+                                className="flex-1 min-h-[32px] px-2 rounded-md bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition"
+                              >
+                                {copiedPinKey === `d-${load.id}` ? (
+                                  <>
+                                    <Check className="w-3 h-3 text-emerald-400" />
+                                    <span>Copied</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3 h-3" />
+                                    <span>Copy</span>
+                                  </>
+                                )}
+                              </button>
+                              <a
+                                href={buildHandoverPinWhatsAppUrl({
+                                  kind: 'delivery',
+                                  pin: deliveryOtp,
+                                  trackingCode,
+                                  pickupCity: load.pickup?.city || 'Pickup',
+                                  dropCity: load.delivery?.city || 'Drop',
+                                  recipientPhone: load.receiverPhone || load.delivery?.contactPhone,
+                                  recipientName: load.receiverName || load.delivery?.contactName
+                                })}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex-1 min-h-[32px] px-2 rounded-md bg-[#25D366] hover:bg-[#1ebe5d] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 transition"
+                              >
+                                <WhatsAppIcon className="w-3 h-3" />
+                                <span>Share</span>
+                              </a>
+                            </div>
+                          </div>
+                        </div>
                       </div>
                     </div>
 

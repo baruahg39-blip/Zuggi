@@ -39,6 +39,7 @@ import {
   triggerLoadStatusPushNotification
 } from './fcmClient';
 import { extractPartnerKycFields } from '../utils/partnerOnboarding';
+import { generateDistinctHandoverPins, resolveLoadHandoverPins } from '../utils/handoverPins';
 import {
   DEFAULT_GEOFENCE_CONFIG,
   evaluateGeofenceCrossing,
@@ -1628,7 +1629,10 @@ class LogisticsStore {
     options?: { idempotencyKey?: string; skipDriverPush?: boolean }
   ): Promise<CloudSyncResult & { load?: LoadItem; deduplicated?: boolean }> {
     const idempotencyKey = (options?.idempotencyKey || generateIdempotencyKey()).trim().toLowerCase();
-    const deliveryOtp = Math.floor(1000 + Math.random() * 9000).toString();
+    const { pickupOtp, deliveryOtp } = generateDistinctHandoverPins(
+      newLoadData.pickupOtp,
+      newLoadData.deliveryPodPin
+    );
     const vehicles = this.getVehicles();
     const matched = vehicles.filter(
       (v) => v.category === newLoadData.requiredVehicleCategory && v.isOnline && v.isAvailable
@@ -1643,6 +1647,7 @@ class LogisticsStore {
       createdAt: new Date().toISOString(),
       status: 'posted',
       matchedVehicleCount: Math.max(matched, 0),
+      pickupOtp,
       deliveryOtp,
       deliveryPodPin: newLoadData.deliveryPodPin || deliveryOtp,
       receiverName: newLoadData.receiverName || newLoadData.delivery?.contactName || '',
@@ -1695,7 +1700,10 @@ class LogisticsStore {
     options?: { skipImmediateSync?: boolean; idempotencyKey?: string }
   ): LoadItem {
     const idempotencyKey = (options?.idempotencyKey || generateIdempotencyKey()).trim().toLowerCase();
-    const deliveryOtp = Math.floor(1000 + Math.random() * 9000).toString();
+    const { pickupOtp, deliveryOtp } = generateDistinctHandoverPins(
+      newLoadData.pickupOtp,
+      newLoadData.deliveryPodPin
+    );
 
     // Match count based on vehicle category & capacity
     const vehicles = this.getVehicles();
@@ -1713,6 +1721,7 @@ class LogisticsStore {
       createdAt: new Date().toISOString(),
       status: 'posted',
       matchedVehicleCount: Math.max(matched, 0),
+      pickupOtp,
       deliveryOtp,
       deliveryPodPin: newLoadData.deliveryPodPin || deliveryOtp,
       receiverName: newLoadData.receiverName || newLoadData.delivery?.contactName || '',
@@ -2110,7 +2119,9 @@ class LogisticsStore {
       paymentBalanceStatus: 'pending',
       payoutStage1Status: 'pending',
       payoutStage2Status: 'pending',
-      deliveryOtp: load.deliveryOtp,
+      pickupOtp: resolveLoadHandoverPins(load).pickupOtp,
+      deliveryOtp: resolveLoadHandoverPins(load).deliveryOtp,
+      deliveryPodPin: resolveLoadHandoverPins(load).deliveryOtp,
       eWayBillNumber: load.specialRequirements?.eWayBillNumber,
       trackingToken: localTrackingToken,
       isTestBooking: !!(load.isTestLoad || quote.isTestBid),
@@ -2406,7 +2417,9 @@ class LogisticsStore {
       paymentBalanceStatus: 'pending',
       payoutStage1Status: 'pending',
       payoutStage2Status: 'pending',
-      deliveryOtp: load.deliveryOtp,
+      pickupOtp: resolveLoadHandoverPins(load).pickupOtp,
+      deliveryOtp: resolveLoadHandoverPins(load).deliveryOtp,
+      deliveryPodPin: resolveLoadHandoverPins(load).deliveryOtp,
       eWayBillNumber: load.specialRequirements.eWayBillNumber,
       trackingToken: localTrackingToken,
       isTestBooking: !!(load.isTestLoad || partnerUser.isTestAccount),
@@ -2860,6 +2873,7 @@ class LogisticsStore {
       podDocumentUrl?: string;
       podSignatureUrl?: string;
       eWayBillNumber?: string;
+      pickedUpAt?: string;
     }
   ): { success: boolean; message: string } {
     const bookings = this.getBookings();
@@ -2875,6 +2889,11 @@ class LogisticsStore {
     const dispute = milestone === 'completed' ? this.getDisputeByBookingId(booking.id) : undefined;
     if (milestone === 'at_pickup') {
       booking.pickupConfirmedAt = new Date().toISOString();
+    }
+    if (milestone === 'in_transit') {
+      const pickedAt = metadata?.pickedUpAt || new Date().toISOString();
+      booking.pickedUpAt = pickedAt;
+      if (!booking.pickupConfirmedAt) booking.pickupConfirmedAt = pickedAt;
     }
     if (milestone === 'completed') {
       booking.completedAt = new Date().toISOString();
@@ -2999,6 +3018,44 @@ class LogisticsStore {
     return { success: true, message: `Status updated to ${milestone}` };
   }
 
+  public verifyPickupPinAndStartTransit(
+    bookingId: string,
+    inputPin: string,
+    loadingProofUrl?: string,
+    pickedUpAt?: string
+  ): { success: boolean; message: string } {
+    const booking = this.getBookingById(bookingId);
+    if (!booking) return { success: false, message: 'Booking not found.' };
+
+    const load = this.getLoadById(booking.loadId);
+    const { pickupOtp: expectedPickupOtp } = resolveLoadHandoverPins(load, booking);
+    const trimmed = String(inputPin || '').trim();
+    if (!/^\d{4}$/.test(trimmed) || trimmed !== expectedPickupOtp) {
+      return {
+        success: false,
+        message: 'Invalid Pickup PIN — Ask shipper for the 4-digit Pickup PIN'
+      };
+    }
+
+    const nowIso = pickedUpAt || new Date().toISOString();
+    // Persist pickedUpAt onto local load cache as well
+    if (load) {
+      const allLoads = this.getLoads();
+      const targetLoad = allLoads.find((l) => l.id === load.id);
+      if (targetLoad) {
+        targetLoad.pickupOtp = expectedPickupOtp;
+        targetLoad.pickedUpAt = nowIso;
+        targetLoad.status = 'in_transit';
+        localStorage.setItem(STORAGE_KEYS.LOADS, JSON.stringify(allLoads));
+      }
+    }
+
+    return this.updateBookingMilestone(bookingId, 'in_transit', {
+      loadingProofUrl: loadingProofUrl || undefined,
+      pickedUpAt: nowIso
+    });
+  }
+
   public verifyDeliveryOtpAndComplete(
     bookingId: string,
     inputOtp: string,
@@ -3007,12 +3064,17 @@ class LogisticsStore {
     const booking = this.getBookingById(bookingId);
     if (!booking) return { success: false, message: 'Booking not found.' };
 
+    if (!podUrl || !podUrl.trim()) {
+      return { success: false, message: 'Proof of Delivery (e-POD) photo is mandatory.' };
+    }
+
     const load = this.getLoadById(booking.loadId);
-    const expectedOtp = String(
-      booking.deliveryOtp || booking.deliveryPodPin || load?.deliveryOtp || load?.deliveryPodPin || ''
-    ).trim();
-    if (expectedOtp && expectedOtp !== inputOtp.trim()) {
-      return { success: false, message: 'Invalid Delivery Confirmation OTP. Please ask consignee for the correct code.' };
+    const { deliveryOtp: expectedOtp } = resolveLoadHandoverPins(load, booking);
+    if (!expectedOtp || expectedOtp !== inputOtp.trim()) {
+      return {
+        success: false,
+        message: 'Invalid Delivery PIN — Ask shipper/receiver for the 4-digit Delivery PIN'
+      };
     }
 
     return this.updateBookingMilestone(bookingId, 'completed', {

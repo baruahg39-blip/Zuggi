@@ -2414,20 +2414,15 @@ async function requireStaffManagerAccess(
       return { ok: false, isMasterOwner: false };
     }
     const staffUser = staffState.user;
-    const isSuper =
-      isPrimarySuperAdminRecord(staffUser) ||
-      String(staffUser.designation || '').trim().toLowerCase() === 'super admin';
-    const perms = staffUser.permissions || {};
-    const perm = perms.staff_roles || { view: false, edit: false };
-    const allowed = isSuper || (needEdit ? Boolean(perm.edit) : Boolean(perm.view || perm.edit));
-    if (!allowed) {
+    const isMasterOwner = isPrimarySuperAdminRecord(staffUser);
+    if (!isMasterOwner) {
       res.status(403).json({
         success: false,
-        message: 'Forbidden: You do not have permission to manage Staff & Roles.'
+        message: 'Forbidden: Staff & Roles management is strictly restricted to Super Admin (Gunjan Pandit).'
       });
       return { ok: false, isMasterOwner: false };
     }
-    return { ok: true, isMasterOwner: isPrimarySuperAdminRecord(staffUser), actorUser: staffUser };
+    return { ok: true, isMasterOwner: true, actorUser: staffUser };
   }
   // Master Super Admin token
   return { ok: true, isMasterOwner: true };

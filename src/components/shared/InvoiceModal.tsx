@@ -1,8 +1,9 @@
-import React from 'react';
-import { X, Printer, Download, ShieldCheck, Truck, FileText } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { X, Printer, FileText } from 'lucide-react';
 import { Invoice } from '../../types';
 import { logisticsStore } from '../../services/store';
 import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
+import { resolveLoadTrackingCode } from '../../utils/whatsappLoadHelper';
 
 interface InvoiceModalProps {
   bookingId: string;
@@ -13,21 +14,128 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   bookingId,
   onClose
 }) => {
-  const invoice = logisticsStore.getInvoiceByBookingId(bookingId) || logisticsStore.getInvoices()[0];
-  const booking = logisticsStore.getBookingById(bookingId);
+  const booking =
+    logisticsStore.getBookingById(bookingId) ||
+    logisticsStore.getBookings().find((b) => b.loadId === bookingId);
+  const linkedLoad =
+    (booking ? logisticsStore.getLoads().find((l) => l.id === booking.loadId) : null) ||
+    logisticsStore.getLoads().find((l) => l.id === bookingId) ||
+    null;
+
+  const invoice: Invoice = useMemo(() => {
+    const existing =
+      logisticsStore.getInvoiceByBookingId(bookingId) ||
+      (booking ? logisticsStore.getInvoiceByBookingId(booking.id) : undefined);
+    if (existing) return existing;
+
+    const customer =
+      (booking?.customerId ? logisticsStore.getUserById(booking.customerId) : undefined) ||
+      (linkedLoad?.customerId ? logisticsStore.getUserById(linkedLoad.customerId) : undefined);
+    const partner =
+      (booking?.driverId ? logisticsStore.getUserById(booking.driverId) : undefined) ||
+      (booking?.transporterId ? logisticsStore.getUserById(booking.transporterId) : undefined) ||
+      (linkedLoad?.assignedPartnerId
+        ? logisticsStore.getUserById(linkedLoad.assignedPartnerId)
+        : undefined);
+    const vehicle =
+      (booking?.vehicleId ? logisticsStore.getVehicleById(booking.vehicleId) : undefined) ||
+      (linkedLoad?.assignedVehicleId
+        ? logisticsStore.getVehicleById(linkedLoad.assignedVehicleId)
+        : undefined);
+
+    const freightAmount = Math.max(
+      0,
+      Math.round(
+        Number(booking?.totalAgreedAmountInr || linkedLoad?.targetBudgetInr || 0)
+      )
+    );
+    const pickupState = (booking?.pickup?.state || linkedLoad?.pickup?.state || 'Assam').trim();
+    const deliveryState = (booking?.delivery?.state || linkedLoad?.delivery?.state || 'Assam').trim();
+    const isIntraState =
+      pickupState.toLowerCase() === deliveryState.toLowerCase() &&
+      pickupState.toLowerCase().includes('assam');
+    const cgst = isIntraState ? Number((freightAmount * 0.025).toFixed(2)) : 0;
+    const sgst = isIntraState ? Number((freightAmount * 0.025).toFixed(2)) : 0;
+    const igst = isIntraState ? 0 : Number((freightAmount * 0.05).toFixed(2));
+    const totalAmount = Number((freightAmount + cgst + sgst + igst).toFixed(2));
+
+    const trackingCode = linkedLoad ? resolveLoadTrackingCode(linkedLoad) : booking?.id || bookingId;
+    const invoiceDateSource = booking?.completedAt || booking?.createdAt || linkedLoad?.createdAt;
+    const formattedDate = invoiceDateSource
+      ? new Date(invoiceDateSource).toLocaleDateString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric'
+        })
+      : new Date().toLocaleDateString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric'
+        });
+
+    const deliveryContactName =
+      booking?.delivery?.contactName || linkedLoad?.delivery?.contactName || linkedLoad?.customerName || 'Consignee Receiver';
+
+    return {
+      id: `inv_${booking?.id || linkedLoad?.id || bookingId}`,
+      invoiceNumber: `ZUG-INV-${String(trackingCode).replace(/[^A-Z0-9-]/gi, '').slice(-10).toUpperCase()}`,
+      bookingId: booking?.id || linkedLoad?.id || bookingId,
+      loadId: booking?.loadId || linkedLoad?.id || bookingId,
+      invoiceDate: formattedDate,
+      consignor: {
+        name: customer?.name || linkedLoad?.customerName || 'Registered Shipper',
+        company: customer?.businessName || customer?.name || linkedLoad?.customerName || 'Shipper',
+        gstin: customer?.gstin || 'Unregistered / B2C',
+        address:
+          booking?.pickup?.address ||
+          linkedLoad?.pickup?.address ||
+          `${booking?.pickup?.city || linkedLoad?.pickup?.city || 'Guwahati'}, ${pickupState}`,
+        state: pickupState
+      },
+      consignee: {
+        name: deliveryContactName,
+        company: booking?.delivery?.city || linkedLoad?.delivery?.city || deliveryContactName,
+        address:
+          booking?.delivery?.address ||
+          linkedLoad?.delivery?.address ||
+          `${booking?.delivery?.city || linkedLoad?.delivery?.city || 'Destination'}, ${deliveryState}`,
+        state: deliveryState
+      },
+      transporter: {
+        name: partner?.name || linkedLoad?.assignedPartnerName || 'Verified Zuggi Fleet Partner',
+        gstin: ZUGGI_BUSINESS_INFO.gstin,
+        pan: partner?.pan || 'ON-FILE',
+        regNumber:
+          vehicle?.registrationNumber ||
+          vehicle?.vehicleNumber ||
+          linkedLoad?.assignedVehicleReg ||
+          'Assigned Commercial Truck'
+      },
+      freightAmount,
+      cgst,
+      sgst,
+      igst,
+      totalAmount,
+      gstPayableUnderRcm: true,
+      sacCode: '996511',
+      status: booking?.status === 'cancelled' ? 'cancelled' : 'issued'
+    };
+  }, [booking, bookingId, linkedLoad]);
 
   const handlePrint = () => {
     window.print();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm overflow-y-auto">
+    <div className="fixed inset-0 z-[9998] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm overflow-y-auto">
       <div className="bg-white text-slate-900 w-full max-w-3xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
         {/* Modal Controls Bar (Hidden during print) */}
         <div className="no-print p-4 bg-slate-900 border-b border-slate-800 text-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <FileText className="w-5 h-5 text-amber-400" />
-            <span className="font-bold text-sm">Goods Transport Agency (GTA) Tax Invoice</span>
+            <span className="font-bold text-sm">
+              {ZUGGI_BUSINESS_INFO.tradeName} — Goods Transport Agency (GTA) Tax Invoice / Bilty
+            </span>
           </div>
 
           <div className="flex items-center gap-2">
@@ -57,8 +165,12 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                   ZUG
                 </div>
                 <div>
-                  <h1 className="text-lg font-black tracking-tight text-slate-900">{ZUGGI_BUSINESS_INFO.tradeName}</h1>
-                  <p className="text-[10px] text-slate-500">Commercial Goods Transportation Platform (India)</p>
+                  <h1 className="text-lg font-black tracking-tight text-slate-900">
+                    {ZUGGI_BUSINESS_INFO.tradeName}
+                  </h1>
+                  <p className="text-[10px] text-slate-500">
+                    Commercial Goods Transportation Platform (India)
+                  </p>
                 </div>
               </div>
               <div className="text-[11px] text-slate-600 mt-2 space-y-0.5">

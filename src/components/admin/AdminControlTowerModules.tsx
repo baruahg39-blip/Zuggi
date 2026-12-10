@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   FileSpreadsheet,
+  FileText,
   IndianRupee,
   KeyRound,
   Loader2,
@@ -25,7 +26,7 @@ import {
   UserPlus,
   X
 } from 'lucide-react';
-import { SUPER_ADMIN_EMAIL } from '../../services/firebase';
+import { SUPER_ADMIN_EMAIL, SUPER_ADMIN_NAME, SUPER_ADMIN_PHONE } from '../../services/firebase';
 import {
   AdminModuleKey,
   AdminPermissionsMap,
@@ -48,10 +49,16 @@ import {
   AdminRolePresetName,
   buildCommissionReminderWhatsAppUrl,
   downloadCsvFile,
+  isPrimarySuperAdminOwner,
   isSuperAdminUser,
   resolveEffectivePermissions
 } from '../../utils/adminRbac';
-import { normalizeIndianPhone10 } from '../../utils/whatsappLoadHelper';
+import {
+  normalizeIndianPhone10,
+  resolveLoadTrackingCode
+} from '../../utils/whatsappLoadHelper';
+import { isLoadOrBookingCancelled } from '../../utils/loadCancellation';
+import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 import { formatIstDateTime } from '../../utils/dateTime';
 import { showToast } from '../shared/Toast';
@@ -62,27 +69,50 @@ import { showToast } from '../shared/Toast';
 
 interface AdminFinanceModuleProps {
   bookings: Booking[];
+  loads?: LoadItem[];
   users: User[];
   commissions: AdminCommissionRow[];
   appSettings: ZuggiAppSettings | null;
   canEdit: boolean;
   initialFilter?: 'all' | 'pending' | 'settled';
+  onViewInvoice?: (bookingId: string) => void;
   onRefresh: () => Promise<void> | void;
 }
 
+type FinanceLedgerRow = {
+  bookingId: string;
+  loadId: string;
+  trackingCode: string;
+  route: string;
+  partnerId: string;
+  partnerName: string;
+  partnerPhone: string;
+  freightAmountInr: number;
+  commissionAmountInr: number;
+  status: 'pending' | 'verifying_utr' | 'settled';
+  utr: string;
+  settledAt?: string;
+  tripDate: string;
+};
+
 export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
   bookings,
+  loads = [],
   users,
   commissions,
   appSettings,
   canEdit,
   initialFilter = 'all',
+  onViewInvoice,
   onRefresh
 }) => {
   const [filter, setFilter] = useState<'all' | 'pending' | 'settled'>(initialFilter);
   const [search, setSearch] = useState('');
-  const [utrInputs, setUtrInputs] = useState<Record<string, string>>({});
   const [settlingId, setSettlingId] = useState<string | null>(null);
+  const [settleModalRow, setSettleModalRow] = useState<FinanceLedgerRow | null>(null);
+  const [modalUtr, setModalUtr] = useState('');
+  const [modalDate, setModalDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [modalNotes, setModalNotes] = useState('');
   const [commissionPercent, setCommissionPercent] = useState(
     String(appSettings?.platform_commission?.percent ?? 5)
   );
@@ -97,32 +127,26 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
     return map;
   }, [users]);
 
+  const loadById = useMemo(() => {
+    const map = new Map<string, LoadItem>();
+    for (const l of loads) map.set(l.id, l);
+    return map;
+  }, [loads]);
+
   const effectivePercent = Number(appSettings?.platform_commission?.percent ?? 5) || 5;
   const effectiveUpi = appSettings?.upi_settlement?.upi_id || upiId || 'zuggi.logistics@hdfcbank';
 
   // Combine bookings + server commission rows into unified trip-wise ledger
   const ledgerRows = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        bookingId: string;
-        loadId: string;
-        route: string;
-        partnerId: string;
-        partnerName: string;
-        partnerPhone: string;
-        freightAmountInr: number;
-        commissionAmountInr: number;
-        status: 'pending' | 'verifying_utr' | 'settled';
-        utr: string;
-        tripDate: string;
-      }
-    >();
+    const map = new Map<string, FinanceLedgerRow>();
 
     for (const b of bookings) {
-      if (b.status === 'cancelled') continue;
+      const linkedLoad = loadById.get(b.loadId);
+      if (isLoadOrBookingCancelled(b) || (linkedLoad && isLoadOrBookingCancelled(linkedLoad))) {
+        continue;
+      }
       const partner = userById.get(b.driverId) || userById.get(b.transporterId);
-      const freight = Number(b.totalAgreedAmountInr || 0);
+      const freight = Number(b.totalAgreedAmountInr || linkedLoad?.targetBudgetInr || 0);
       const comm =
         Number(b.partnerCommissionAmount ?? b.platformCommissionInr ?? b.driverCommissionDueInr ?? 0) ||
         Math.round((freight * effectivePercent) / 100);
@@ -136,18 +160,26 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
         : utr || b.driverCommissionStatus === 'verifying_utr'
         ? 'verifying_utr'
         : 'pending';
+      const trackingCode = linkedLoad ? resolveLoadTrackingCode(linkedLoad) : b.id;
 
       map.set(b.id, {
         bookingId: b.id,
         loadId: b.loadId,
-        route: `${b.pickup?.city || 'Origin'} → ${b.delivery?.city || 'Drop'}`,
+        trackingCode,
+        route: `${b.pickup?.city || linkedLoad?.pickup?.city || 'Origin'} → ${b.delivery?.city || linkedLoad?.delivery?.city || 'Drop'}`,
         partnerId: b.driverId || b.transporterId,
-        partnerName: partner?.name || b.driverId || 'Partner',
-        partnerPhone: partner?.phone || '',
+        partnerName: partner?.name || linkedLoad?.assignedPartnerName || b.driverId || 'Partner',
+        partnerPhone:
+          partner?.phone ||
+          (linkedLoad as any)?.partnerMobile ||
+          (linkedLoad as any)?.driverMobile ||
+          (linkedLoad as any)?.assignedPartnerPhone ||
+          '',
         freightAmountInr: freight,
         commissionAmountInr: comm,
         status,
         utr,
+        settledAt: b.commissionSettledAt,
         tripDate: b.completedAt || b.createdAt
       });
     }
@@ -155,9 +187,12 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
     for (const c of commissions) {
       const existing = map.get(c.bookingId);
       if (!existing) {
+        const linkedLoad = loadById.get(c.loadId);
+        if (linkedLoad && isLoadOrBookingCancelled(linkedLoad)) continue;
         map.set(c.bookingId, {
           bookingId: c.bookingId,
           loadId: c.loadId,
+          trackingCode: linkedLoad ? resolveLoadTrackingCode(linkedLoad) : c.bookingId,
           route: c.route,
           partnerId: c.partnerId,
           partnerName: c.partnerName,
@@ -174,7 +209,7 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
     return Array.from(map.values()).sort(
       (a, b) => new Date(b.tripDate || 0).getTime() - new Date(a.tripDate || 0).getTime()
     );
-  }, [bookings, commissions, userById, effectivePercent]);
+  }, [bookings, commissions, loadById, userById, effectivePercent]);
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -184,6 +219,7 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
       if (!q) return true;
       return (
         row.bookingId.toLowerCase().includes(q) ||
+        row.trackingCode.toLowerCase().includes(q) ||
         row.loadId.toLowerCase().includes(q) ||
         row.partnerName.toLowerCase().includes(q) ||
         row.partnerPhone.toLowerCase().includes(q) ||
@@ -203,29 +239,42 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
     return { pendingSum, settledSum };
   }, [ledgerRows]);
 
-  const handleMarkSettled = async (row: (typeof ledgerRows)[number]) => {
-    if (!canEdit || settlingId) return;
-    const utr = (utrInputs[row.bookingId] ?? row.utr ?? '').trim();
-    if (!utr) {
-      showToast('Enter a UTR / UPI reference number before marking settled.', 'error');
+  const openSettleModal = (row: FinanceLedgerRow) => {
+    setSettleModalRow(row);
+    setModalUtr(row.utr || '');
+    setModalDate(new Date().toISOString().slice(0, 10));
+    setModalNotes('');
+  };
+
+  const handleConfirmMarkSettled = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEdit || !settleModalRow || settlingId) return;
+    const row = settleModalRow;
+    const utr = modalUtr.trim();
+    if (!utr || utr.length < 4) {
+      showToast('Enter a valid UTR / UPI reference number (at least 4 characters).', 'error');
       return;
     }
+    const settledIso = modalDate
+      ? new Date(`${modalDate}T12:00:00+05:30`).toISOString()
+      : new Date().toISOString();
+
     setSettlingId(row.bookingId);
     try {
       const apiRes = await zuggiOpsClient.settleAdminCommission(row.bookingId, utr).catch(() => ({
         success: false
       }));
-      if (!apiRes.success) {
-        await zuggiOpsClient
-          .patchAdminEntity('zuggi_bookings', row.bookingId, {
-            partnerCommissionSettled: true,
-            driverCommissionStatus: 'paid',
-            commissionUtr: utr,
-            driverCommissionUtr: utr,
-            commissionSettledAt: new Date().toISOString()
-          })
-          .catch(() => null);
-      }
+      await zuggiOpsClient
+        .patchAdminEntity('zuggi_bookings', row.bookingId, {
+          partnerCommissionSettled: true,
+          driverCommissionStatus: 'paid',
+          commissionUtr: utr,
+          driverCommissionUtr: utr,
+          commissionSettledAt: settledIso,
+          ...(modalNotes.trim() ? { commissionSettlementNote: modalNotes.trim() } : {})
+        })
+        .catch(() => null);
+
       // Clear partner hold if no other pending commissions remain for that partner
       const remainingPending = ledgerRows.filter(
         (r) =>
@@ -245,7 +294,13 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
       }
       await logisticsStore.forceLiveRefresh();
       await onRefresh();
-      showToast(`Commission for ${row.bookingId} settled (UTR: ${utr}).`, 'success');
+      setSettleModalRow(null);
+      showToast(
+        apiRes.success
+          ? `Commission collected for ${row.trackingCode} (UTR: ${utr}).`
+          : `Commission recorded as collected for ${row.trackingCode} (UTR: ${utr}).`,
+        'success'
+      );
     } finally {
       setSettlingId(null);
     }
@@ -367,16 +422,24 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
           </div>
         </div>
 
+        <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+          <span className="font-semibold text-slate-800">
+            {ZUGGI_BUSINESS_INFO.tradeName} · GSTIN: <span className="font-mono">{ZUGGI_BUSINESS_INFO.gstin}</span> · Udyam:{' '}
+            <span className="font-mono">{ZUGGI_BUSINESS_INFO.udyamNumber}</span>
+          </span>
+          <span className="text-slate-500">All GST Invoices / Bilty auto-branded with official Zuggi registration</span>
+        </div>
+
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
-                <th className="py-2.5 px-4 whitespace-nowrap">Booking ID</th>
+                <th className="py-2.5 px-4 whitespace-nowrap">Tracking / Booking ID</th>
                 <th className="py-2.5 px-4 whitespace-nowrap">Partner</th>
-                <th className="py-2.5 px-4 whitespace-nowrap text-right">Freight Amount</th>
+                <th className="py-2.5 px-4 whitespace-nowrap text-right">Total Freight (₹)</th>
                 <th className="py-2.5 px-4 whitespace-nowrap text-right">Zuggi Commission (₹)</th>
-                <th className="py-2.5 px-4 whitespace-nowrap">Payment Status</th>
-                <th className="py-2.5 px-4 whitespace-nowrap text-right">Collection Actions</th>
+                <th className="py-2.5 px-4 whitespace-nowrap">Commission Status</th>
+                <th className="py-2.5 px-4 whitespace-nowrap text-right">Actions &amp; GST Invoice</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -391,7 +454,7 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
                   const reminderUrl = buildCommissionReminderWhatsAppUrl({
                     partnerPhone: row.partnerPhone,
                     partnerName: row.partnerName,
-                    bookingId: row.bookingId,
+                    bookingId: row.trackingCode || row.bookingId,
                     route: row.route,
                     freightAmountInr: row.freightAmountInr,
                     commissionAmountInr: row.commissionAmountInr,
@@ -400,8 +463,10 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
                   return (
                     <tr key={row.bookingId} className="hover:bg-slate-50/80">
                       <td className="py-2.5 px-4 whitespace-nowrap">
-                        <div className="font-mono font-bold text-slate-900">{row.bookingId}</div>
-                        <div className="text-[11px] text-slate-500">{row.route}</div>
+                        <div className="font-mono font-bold text-slate-900">{row.trackingCode}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {row.route} · <span className="font-mono">{row.bookingId}</span>
+                        </div>
                       </td>
                       <td className="py-2.5 px-4 whitespace-nowrap">
                         <div className="font-semibold text-slate-900">{row.partnerName}</div>
@@ -416,9 +481,14 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
                       <td className="py-2.5 px-4 whitespace-nowrap">
                         {row.status === 'settled' ? (
                           <div>
-                            <span className="font-bold text-emerald-700">Settled</span>
+                            <span className="font-bold text-emerald-700">Collected</span>
                             {row.utr && (
                               <div className="text-[10px] font-mono text-slate-500">UTR: {row.utr}</div>
+                            )}
+                            {row.settledAt && (
+                              <div className="text-[10px] text-slate-400">
+                                {formatIstDateTime(row.settledAt)}
+                              </div>
                             )}
                           </div>
                         ) : row.status === 'verifying_utr' ? (
@@ -433,43 +503,46 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
                         )}
                       </td>
                       <td className="py-2.5 px-4 whitespace-nowrap text-right">
-                        {row.status === 'settled' ? (
-                          <span className="text-[11px] font-semibold text-emerald-700 inline-flex items-center gap-1">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Reconciled</span>
-                          </span>
-                        ) : (
-                          <div className="inline-flex items-center gap-2 justify-end">
-                            <a
-                              href={reminderUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-2.5 py-1.5 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white text-[11px] font-bold inline-flex items-center gap-1"
-                              title="Send WhatsApp Payment Reminder"
-                            >
-                              <WhatsAppIcon className="w-3.5 h-3.5" />
-                              <span>WhatsApp Reminder</span>
-                            </a>
-                            <input
-                              type="text"
-                              disabled={!canEdit}
-                              value={utrInputs[row.bookingId] ?? row.utr ?? ''}
-                              onChange={(e) =>
-                                setUtrInputs((prev) => ({ ...prev, [row.bookingId]: e.target.value }))
-                              }
-                              placeholder="UTR / UPI Ref"
-                              className="w-32 px-2 py-1.5 rounded-lg border border-slate-300 font-mono text-[11px] text-slate-900 disabled:bg-slate-100"
-                            />
+                        <div className="inline-flex items-center gap-1.5 justify-end">
+                          {onViewInvoice && (
                             <button
                               type="button"
-                              disabled={!canEdit || settlingId === row.bookingId}
-                              onClick={() => void handleMarkSettled(row)}
-                              className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-black disabled:opacity-50 text-white text-[11px] font-semibold cursor-pointer"
+                              onClick={() => onViewInvoice(row.bookingId)}
+                              className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              title="Download GST Invoice / Bilty"
                             >
-                              {settlingId === row.bookingId ? 'Settling...' : 'Mark Settled'}
+                              <FileText className="w-3.5 h-3.5 text-slate-500" />
+                              <span>GST Invoice / Bilty</span>
                             </button>
-                          </div>
-                        )}
+                          )}
+                          {row.status === 'settled' ? (
+                            <span className="px-2 py-1 text-[11px] font-semibold text-emerald-700 inline-flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Reconciled</span>
+                            </span>
+                          ) : (
+                            <>
+                              <a
+                                href={reminderUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-2.5 py-1.5 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white text-[11px] font-bold inline-flex items-center gap-1"
+                                title="Send WhatsApp Commission Reminder"
+                              >
+                                <WhatsAppIcon className="w-3.5 h-3.5" />
+                                <span>Remind</span>
+                              </a>
+                              <button
+                                type="button"
+                                disabled={!canEdit || settlingId === row.bookingId}
+                                onClick={() => openSettleModal(row)}
+                                className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-black disabled:opacity-50 text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                Mark Commission Collected
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -479,6 +552,115 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
           </table>
         </div>
       </div>
+
+      {/* Mark Commission Collected Modal */}
+      {settleModalRow && (
+        <div
+          className="fixed inset-0 z-[130] bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => !settlingId && setSettleModalRow(null)}
+        >
+          <form
+            onSubmit={handleConfirmMarkSettled}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border border-slate-200 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden text-xs"
+          >
+            <div className="px-5 py-4 bg-[#111318] text-white flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-mono text-slate-400">
+                  {settleModalRow.trackingCode} · {settleModalRow.bookingId}
+                </div>
+                <h3 className="text-sm font-bold text-white mt-0.5">
+                  Mark Commission Collected
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(settlingId)}
+                onClick={() => setSettleModalRow(null)}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3.5">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-slate-900">{settleModalRow.partnerName}</div>
+                  <div className="text-[11px] text-slate-500">{settleModalRow.route}</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[10px] uppercase font-bold text-slate-500">Commission Due</div>
+                  <div className="text-sm font-black font-mono text-emerald-700">
+                    ₹{Math.round(settleModalRow.commissionAmountInr).toLocaleString('en-IN')}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  UTR / UPI Reference Number <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={modalUtr}
+                  onChange={(e) => setModalUtr(e.target.value)}
+                  placeholder="e.g. 423198745120 / UPI-REF"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-[#E83E83]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Collection Date <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={modalDate}
+                  onChange={(e) => setModalDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-[#E83E83]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Reconciliation Note (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={modalNotes}
+                  onChange={(e) => setModalNotes(e.target.value)}
+                  placeholder="e.g. Verified on HDFC UPI statement"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#E83E83]"
+                />
+              </div>
+            </div>
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={Boolean(settlingId)}
+                onClick={() => setSettleModalRow(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={Boolean(settlingId)}
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {settlingId ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                )}
+                <span>Confirm Commission Collected</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };
@@ -896,6 +1078,8 @@ export const AdminSupportsModule: React.FC<AdminSupportsModuleProps> = ({
   const [search, setSearch] = useState('');
   const [activeTicket, setActiveTicket] = useState<SupportTicket | null>(null);
   const [replyText, setReplyText] = useState('');
+  const [resolveTarget, setResolveTarget] = useState<SupportTicket | null>(null);
+  const [resolveNoteDraft, setResolveNoteDraft] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const filteredTickets = useMemo(() => {
@@ -943,10 +1127,16 @@ export const AdminSupportsModule: React.FC<AdminSupportsModuleProps> = ({
     setBusyId(ticket.id);
     try {
       const resolveNote = note?.trim() || `Resolved by ${currentUser.name}`;
-      logisticsStore.updateTicketStatus(ticket.id, 'resolved', resolveNote, ticket.assignedAdminName || currentUser.name);
+      logisticsStore.updateTicketStatus(
+        ticket.id,
+        'resolved',
+        resolveNote,
+        ticket.assignedAdminName || currentUser.name
+      );
       await zuggiOpsClient
         .patchAdminEntity('zuggi_support_tickets', ticket.id, {
           status: 'resolved',
+          resolutionNote: resolveNote,
           resolvedAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
           assignedAdminName: ticket.assignedAdminName || currentUser.name
@@ -954,6 +1144,8 @@ export const AdminSupportsModule: React.FC<AdminSupportsModuleProps> = ({
         .catch(() => null);
       await onRefresh();
       showToast(`Ticket ${ticket.ticketNumber} marked Resolved.`, 'success');
+      setResolveTarget(null);
+      setResolveNoteDraft('');
       if (activeTicket?.id === ticket.id) setActiveTicket(null);
     } finally {
       setBusyId(null);
@@ -1064,6 +1256,11 @@ export const AdminSupportsModule: React.FC<AdminSupportsModuleProps> = ({
                       <td className="py-2.5 px-4 max-w-xs">
                         <div className="font-semibold text-slate-900 truncate">{t.subject}</div>
                         <div className="text-[11px] text-slate-500 truncate">{t.description}</div>
+                        {t.resolutionNote && (
+                          <div className="text-[10px] text-emerald-700 font-medium truncate mt-0.5">
+                            Resolution: {t.resolutionNote}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-4 whitespace-nowrap">
                         <span
@@ -1106,7 +1303,10 @@ export const AdminSupportsModule: React.FC<AdminSupportsModuleProps> = ({
                             <button
                               type="button"
                               disabled={!canEdit || busyId === t.id}
-                              onClick={() => void handleResolveTicket(t)}
+                              onClick={() => {
+                                setResolveTarget(t);
+                                setResolveNoteDraft('');
+                              }}
                               className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer"
                             >
                               Resolve
@@ -1122,6 +1322,75 @@ export const AdminSupportsModule: React.FC<AdminSupportsModuleProps> = ({
           </table>
         </div>
       </div>
+
+      {/* Resolution Note Modal */}
+      {resolveTarget && (
+        <div
+          className="fixed inset-0 z-[130] bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => !busyId && setResolveTarget(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border border-slate-200 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden text-xs"
+          >
+            <div className="px-5 py-4 bg-[#111318] text-white flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-mono text-slate-400">
+                  {resolveTarget.ticketNumber} · {resolveTarget.userName}
+                </div>
+                <h3 className="text-sm font-bold text-white mt-0.5">Resolve Support Ticket</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResolveTarget(null)}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="font-bold text-slate-900">{resolveTarget.subject}</div>
+                <p className="text-[11px] text-slate-600 mt-1">{resolveTarget.description}</p>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Admin Resolution Note
+                </label>
+                <textarea
+                  rows={3}
+                  value={resolveNoteDraft}
+                  onChange={(e) => setResolveNoteDraft(e.target.value)}
+                  placeholder="Enter resolution summary (e.g. Coordinated with driver, updated ETA, issue resolved with shipper)..."
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-900 focus:outline-none focus:border-[#E83E83]"
+                />
+              </div>
+            </div>
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setResolveTarget(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busyId === resolveTarget.id}
+                onClick={() => void handleResolveTicket(resolveTarget, resolveNoteDraft)}
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {busyId === resolveTarget.id ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                )}
+                <span>Confirm Resolve</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Ticket Detail & Reply Modal/Drawer */}
       {activeTicket && (
@@ -1149,6 +1418,14 @@ export const AdminSupportsModule: React.FC<AdminSupportsModuleProps> = ({
                 </div>
                 <p className="text-slate-700 mt-1 leading-relaxed">{activeTicket.description}</p>
               </div>
+              {activeTicket.resolutionNote && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                    Admin Resolution Note
+                  </div>
+                  <p className="mt-0.5 font-medium">{activeTicket.resolutionNote}</p>
+                </div>
+              )}
               <div className="space-y-2">
                 {(activeTicket.messages || []).map((m) => (
                   <div
@@ -1175,7 +1452,7 @@ export const AdminSupportsModule: React.FC<AdminSupportsModuleProps> = ({
                     type="text"
                     value={replyText}
                     onChange={(e) => setReplyText(e.target.value)}
-                    placeholder="Type operational reply..."
+                    placeholder="Type operational reply or resolution note..."
                     className="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-900"
                   />
                   <button
@@ -1559,17 +1836,6 @@ interface AdminStaffRolesModuleProps {
   onRefresh: () => Promise<void> | void;
 }
 
-function isPrimarySuperAdminOwner(u: User): boolean {
-  const email = String(u.email || '').trim().toLowerCase();
-  const phone10 = normalizeIndianPhone10(u.phone);
-  return (
-    u.id === 'owner_baruahg39' ||
-    u.id.toLowerCase().includes('owner') ||
-    (Boolean(email) && email === SUPER_ADMIN_EMAIL.toLowerCase()) ||
-    phone10 === '9678944132'
-  );
-}
-
 function buildStaffLoginInviteText(params: {
   name: string;
   phone10: string;
@@ -1598,9 +1864,11 @@ export const AdminStaffRolesModule: React.FC<AdminStaffRolesModuleProps> = ({
   users,
   staffDirectory = [],
   currentUser,
-  canEdit,
+  canEdit: rawCanEdit,
   onRefresh
 }) => {
+  const isMasterSuperAdmin = isPrimarySuperAdminOwner(currentUser);
+  const canEdit = Boolean(rawCanEdit && isMasterSuperAdmin);
   // Merge server staffDirectory (authoritative designation/permissions/isBlocked/hasPasscode) with store admin users
   const adminStaff = useMemo(() => {
     const map = new Map<string, User>();
@@ -1872,6 +2140,19 @@ export const AdminStaffRolesModule: React.FC<AdminStaffRolesModuleProps> = ({
 
   return (
     <div className="space-y-4">
+      {!isMasterSuperAdmin && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-2.5 text-xs text-amber-900">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <div className="font-bold">Restricted Super Admin Module</div>
+            <p className="mt-0.5 text-amber-800">
+              Staff &amp; Roles management is strictly restricted to Platform Owner &amp; Super Admin{' '}
+              <strong>{SUPER_ADMIN_NAME}</strong> ({SUPER_ADMIN_PHONE} · {SUPER_ADMIN_EMAIL}).
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Staff Login Invite Ready Banner (shown after creating staff or resetting PIN) */}
       {lastInvite && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">

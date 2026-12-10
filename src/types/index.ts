@@ -42,6 +42,8 @@ export interface User {
   dlUrl?: string;
   panUrl?: string;
   aadhaarUrl?: string;
+  rcUrl?: string;
+  insuranceUrl?: string;
   kycStatus?: 'NOT_STARTED' | 'PENDING' | 'VERIFIED' | 'APPROVED' | 'REJECTED';
   kyc_status?: string;
   kycRejectionReason?: string;
@@ -85,6 +87,7 @@ export interface User {
     dl?: KycDocVerificationState;
     pan?: KycDocVerificationState;
     aadhaar?: KycDocVerificationState;
+    insurance?: KycDocVerificationState;
     selfie?: KycDocVerificationState;
   };
   kycDocNotes?: {
@@ -92,6 +95,7 @@ export interface User {
     dl?: string;
     pan?: string;
     aadhaar?: string;
+    insurance?: string;
     selfie?: string;
   };
   accountStatus?: 'verified' | 'pending' | 'rejected' | 'blocked' | 'commission_hold';
@@ -867,6 +871,7 @@ export interface SupportTicket {
   createdAt: string;
   updatedAt: string;
   resolvedAt?: string;
+  resolutionNote?: string;
   assignedAdminName?: string;
   assignedStaffId?: string;
   messages: TicketMessage[];

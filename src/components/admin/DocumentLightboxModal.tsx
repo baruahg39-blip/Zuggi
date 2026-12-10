@@ -11,6 +11,7 @@ import {
   ZoomIn,
   ZoomOut
 } from 'lucide-react';
+import { normalizeDocumentUrl } from '../../utils/adminNormalizer';
 
 export interface LightboxDocItem {
   key: string;
@@ -25,6 +26,8 @@ export interface LightboxKycNumbers {
   pan?: string;
   aadhaar?: string;
   rc?: string;
+  bankAccount?: string;
+  ifsc?: string;
 }
 
 interface DocumentLightboxModalProps {
@@ -77,9 +80,24 @@ export const DocumentLightboxModal: React.FC<DocumentLightboxModalProps> = ({
   onReject,
   busy = false
 }) => {
-  const availableDocs = useMemo(() => documents.filter((d) => Boolean(d.url)), [documents]);
+  const normalizedDocs = useMemo(
+    () =>
+      documents.map((doc) => ({
+        ...doc,
+        url: doc.url ? normalizeDocumentUrl(doc.url) : null
+      })),
+    [documents]
+  );
+  const normalizedSelfieUrl = useMemo(
+    () => (selfieUrl ? normalizeDocumentUrl(selfieUrl) : null),
+    [selfieUrl]
+  );
+  const availableDocs = useMemo(
+    () => normalizedDocs.filter((d) => Boolean(d.url)),
+    [normalizedDocs]
+  );
   const [selectedKey, setSelectedKey] = useState<string>(
-    initialDocKey || availableDocs[0]?.key || documents[0]?.key || ''
+    initialDocKey || availableDocs[0]?.key || normalizedDocs[0]?.key || ''
   );
   const [zoom, setZoom] = useState<number>(1);
   const [rotation, setRotation] = useState<number>(0);
@@ -91,15 +109,15 @@ export const DocumentLightboxModal: React.FC<DocumentLightboxModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const targetDoc =
-      (initialDocKey && documents.find((d) => d.key === initialDocKey)) ||
+      (initialDocKey && normalizedDocs.find((d) => d.key === initialDocKey)) ||
       availableDocs[0] ||
-      documents[0];
+      normalizedDocs[0];
     setSelectedKey(targetDoc?.key || '');
     setZoom(1);
     setRotation(0);
     setImageLoadError(false);
     setShowRejectBox(false);
-  }, [isOpen, initialDocKey, documents, availableDocs]);
+  }, [isOpen, initialDocKey, normalizedDocs, availableDocs]);
 
   // Escape key closes lightbox cleanly
   useEffect(() => {
@@ -114,7 +132,8 @@ export const DocumentLightboxModal: React.FC<DocumentLightboxModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  const activeDoc = documents.find((d) => d.key === selectedKey) || availableDocs[0] || documents[0];
+  const activeDoc =
+    normalizedDocs.find((d) => d.key === selectedKey) || availableDocs[0] || normalizedDocs[0];
   const activeUrl = activeDoc?.url || '';
   const lowerUrl = activeUrl.toLowerCase();
   const isPdf =
@@ -147,7 +166,12 @@ export const DocumentLightboxModal: React.FC<DocumentLightboxModalProps> = ({
 
   const hasAnyKycNumber = Boolean(
     kycNumbers &&
-      (kycNumbers.dl || kycNumbers.pan || kycNumbers.aadhaar || kycNumbers.rc)
+      (kycNumbers.dl ||
+        kycNumbers.pan ||
+        kycNumbers.aadhaar ||
+        kycNumbers.rc ||
+        kycNumbers.bankAccount ||
+        kycNumbers.ifsc)
   );
 
   const modalContent = (
@@ -215,10 +239,10 @@ export const DocumentLightboxModal: React.FC<DocumentLightboxModalProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 className="px-2.5 py-2 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-700 text-gray-200 text-xs font-semibold inline-flex items-center gap-1.5"
-                title="Open Document in New Tab"
+                title="Open Original Document"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Open in New Tab</span>
+                <span className="hidden sm:inline">Open Original</span>
               </a>
             )}
             <button
@@ -235,7 +259,7 @@ export const DocumentLightboxModal: React.FC<DocumentLightboxModalProps> = ({
 
         {/* Document Selector Strip */}
         <div className="px-4 sm:px-5 py-2.5 bg-[#120E14] border-b border-gray-800 flex items-center gap-2 overflow-x-auto">
-          {documents.map((doc) => {
+          {normalizedDocs.map((doc) => {
             const active = activeDoc?.key === doc.key;
             const hasUrl = Boolean(doc.url);
             return (
@@ -257,7 +281,11 @@ export const DocumentLightboxModal: React.FC<DocumentLightboxModalProps> = ({
               >
                 <FileText className="w-3.5 h-3.5" />
                 <span>{doc.label}</span>
-                {!hasUrl && <span className="text-[10px] opacity-75">(Missing)</span>}
+                {!hasUrl && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-800 text-gray-400">
+                    Not Uploaded
+                  </span>
+                )}
               </button>
             );
           })}
@@ -272,20 +300,20 @@ export const DocumentLightboxModal: React.FC<DocumentLightboxModalProps> = ({
                 Live Camera Selfie
               </span>
               <span className="text-[10px] font-mono text-gray-400">
-                {selfieUrl ? 'Verified Capture' : 'Not Uploaded'}
+                {normalizedSelfieUrl ? 'Verified Capture' : 'Not Uploaded'}
               </span>
             </div>
             <div className="min-h-[190px] rounded-xl bg-black border border-gray-800 flex items-center justify-center overflow-hidden">
-              {selfieUrl ? (
+              {normalizedSelfieUrl ? (
                 <img
-                  src={selfieUrl}
+                  src={normalizedSelfieUrl}
                   alt="Driver live selfie"
                   referrerPolicy="no-referrer"
                   className="max-h-[260px] w-full object-contain"
                 />
               ) : (
                 <div className="text-center p-4 text-xs text-gray-500">
-                  No live camera selfie uploaded for this record.
+                  Not Uploaded — No live camera selfie attached.
                 </div>
               )}
             </div>
@@ -326,6 +354,24 @@ export const DocumentLightboxModal: React.FC<DocumentLightboxModalProps> = ({
                       <span className="font-mono font-bold text-white">{kycNumbers.rc}</span>
                     </div>
                   )}
+                  {(kycNumbers?.bankAccount || kycNumbers?.ifsc) && (
+                    <div className="pt-1.5 mt-1.5 border-t border-gray-800 space-y-1">
+                      {kycNumbers?.bankAccount && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-gray-400">Bank A/C</span>
+                          <span className="font-mono font-bold text-white">
+                            {kycNumbers.bankAccount}
+                          </span>
+                        </div>
+                      )}
+                      {kycNumbers?.ifsc && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-gray-400">IFSC</span>
+                          <span className="font-mono font-bold text-white">{kycNumbers.ifsc}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -355,9 +401,14 @@ export const DocumentLightboxModal: React.FC<DocumentLightboxModalProps> = ({
 
             <div className="flex-1 min-h-[320px] max-h-[60vh] rounded-xl bg-black border border-gray-800 overflow-auto flex items-center justify-center p-4">
               {!activeUrl ? (
-                <div className="text-center space-y-2 text-gray-500">
+                <div className="text-center space-y-2.5 text-gray-400">
                   <FileText className="w-10 h-10 mx-auto opacity-50" />
-                  <p className="text-xs">No file uploaded for {activeDoc?.label}.</p>
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-amber-950/70 border border-amber-700/60 text-[11px] font-bold text-amber-300">
+                    Not Uploaded
+                  </span>
+                  <p className="text-xs text-gray-500">
+                    Partner has not uploaded {activeDoc?.label || 'this document'} yet.
+                  </p>
                 </div>
               ) : isPdf ? (
                 <div className="w-full h-[52vh] flex flex-col gap-2">
@@ -374,7 +425,7 @@ export const DocumentLightboxModal: React.FC<DocumentLightboxModalProps> = ({
                       className="text-xs text-[#FF85B7] hover:underline inline-flex items-center gap-1 font-semibold"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Open full PDF in a new tab</span>
+                      <span>Open Original PDF</span>
                     </a>
                   </div>
                 </div>
@@ -382,7 +433,7 @@ export const DocumentLightboxModal: React.FC<DocumentLightboxModalProps> = ({
                 <div className="text-center space-y-3 text-gray-400 max-w-sm">
                   <FileText className="w-10 h-10 mx-auto text-gray-500" />
                   <p className="text-xs">
-                    Preview could not render inline for this file format.
+                    Preview could not render inline for this file format or Drive permission.
                   </p>
                   <a
                     href={openInNewTabHref}
@@ -391,7 +442,7 @@ export const DocumentLightboxModal: React.FC<DocumentLightboxModalProps> = ({
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#E83E83] hover:bg-[#d62e73] text-white text-xs font-bold"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Open Document in New Tab</span>
+                    <span>Open Original</span>
                   </a>
                 </div>
               ) : (

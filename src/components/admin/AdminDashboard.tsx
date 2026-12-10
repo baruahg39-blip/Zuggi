@@ -54,7 +54,14 @@ import { formatIstDateTime } from '../../utils/dateTime';
 import { copyPinSafely, resolveLoadHandoverPins } from '../../utils/handoverPins';
 import { dedupeById } from '../../utils/idempotency';
 import { extractPartnerKycFields, resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
-import { extractAuthoritativePartnerFields } from '../../utils/partnerAssignment';
+import {
+  normalizeLoad,
+  normalizePartner,
+  type NormalizedLoadRecord,
+  type NormalizedPartnerRecord
+} from '../../utils/adminNormalizer';
+import { isLoadOrBookingCancelled } from '../../utils/loadCancellation';
+import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 import { AdminFleetRadarMap } from '../maps/AdminFleetRadarMap';
 import { AdminWhatsAppLoadModal } from './AdminWhatsAppLoadModal';
 import {
@@ -324,21 +331,9 @@ function LoadStatusBadge({ status }: { status: ControlTowerLoadStatus }) {
   }
 }
 
-function formatEtaCell(load: LoadItem, controlStatus: ControlTowerLoadStatus): string {
-  if (load.etaText && load.etaText.trim()) return load.etaText.trim();
-  if (controlStatus === 'delivered') return 'Delivered';
-  if (controlStatus === 'cancelled') return 'Cancelled';
-  const km = Number(load.estimatedDistanceKm || 0);
-  if (km <= 0) return '—';
-  const hours = km / 38;
-  if (hours < 1) return `${Math.max(20, Math.round(hours * 60))} mins`;
-  if (hours < 24) return `~${hours.toFixed(1)} hrs`;
-  return `~${(hours / 24).toFixed(1)} days`;
-}
-
-function isUnassignedOver30Mins(load: LoadItem, controlStatus: ControlTowerLoadStatus): boolean {
+function isUnassignedOver30Mins(createdAt: string, controlStatus: ControlTowerLoadStatus): boolean {
   if (controlStatus !== 'open') return false;
-  const ts = new Date(load.createdAt).getTime();
+  const ts = new Date(createdAt).getTime();
   if (Number.isNaN(ts)) return false;
   return Date.now() - ts > 30 * 60 * 1000;
 }
@@ -570,7 +565,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const effectiveCommissionPercent = Number(appSettings?.platform_commission?.percent ?? 5) || 5;
 
-  // Per-partner live commission due + trip count
+  const normalizedLoads = useMemo<NormalizedLoadRecord[]>(
+    () => loads.map((l) => normalizeLoad(l, bookingByLoadId.get(l.id) || null, users, vehicles)),
+    [loads, bookingByLoadId, users, vehicles]
+  );
+
+  const normalizedPartners = useMemo<NormalizedPartnerRecord[]>(
+    () => partners.map((p) => normalizePartner(p, vehicles)),
+    [partners, vehicles]
+  );
+
+  // Per-partner live commission due + trip count (excluding cancelled trips)
   const partnerMetricsMap = useMemo(() => {
     const map = new Map<string, { pendingCommission: number; tripCount: number }>();
     const ensure = (id: string) => {
@@ -578,8 +583,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       return map.get(id)!;
     };
 
+    const loadById = new Map<string, LoadItem>();
+    for (const l of loads) loadById.set(l.id, l);
+
     for (const b of bookings) {
-      if (b.status === 'cancelled') continue;
+      if (isLoadOrBookingCancelled(loadById.get(b.loadId), b)) continue;
       const partnerId = b.driverId || b.transporterId;
       if (!partnerId) continue;
       const entry = ensure(partnerId);
@@ -596,7 +604,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }
     }
 
-    for (const p of partners) {
+    for (const p of normalizedPartners) {
       const entry = ensure(p.id);
       if (Number(p.pendingCommissionAmount || 0) > entry.pendingCommission) {
         entry.pendingCommission = Number(p.pendingCommissionAmount || 0);
@@ -604,44 +612,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
 
     return map;
-  }, [bookings, partners, effectiveCommissionPercent]);
+  }, [bookings, loads, normalizedPartners, effectiveCommissionPercent]);
 
-  // Top 5 Live Operations KPI Metrics
+  // Top 5 Live Operations KPI Metrics (strictly using normalized loads & partners)
   const kpiMetrics = useMemo(() => {
     let unassignedCount = 0;
     let overdueUnassignedCount = 0;
     let activeInTransitCount = 0;
 
-    for (const l of loads) {
-      const b = bookingByLoadId.get(l.id);
-      const effectiveStatus = mapLoadStatusToControlStatus(b?.status || l.status);
-      if (effectiveStatus === 'open') {
+    for (const nl of normalizedLoads) {
+      if (nl.controlStatus === 'open') {
         unassignedCount += 1;
-        if (isUnassignedOver30Mins(l, effectiveStatus)) {
+        if (isUnassignedOver30Mins(nl.createdAt, nl.controlStatus)) {
           overdueUnassignedCount += 1;
         }
-      } else if (effectiveStatus === 'in_transit' || effectiveStatus === 'picked_up') {
+      } else if (nl.controlStatus === 'in_transit' || nl.controlStatus === 'picked_up') {
         activeInTransitCount += 1;
       }
     }
 
     let pendingPartnerKycCount = 0;
-    for (const p of partners) {
-      const veh = vehicleByOwnerId.get(p.id);
+    for (const np of normalizedPartners) {
       const anyDocPending =
-        resolveDocStatus(p, veh, 'rc') === 'pending' ||
-        resolveDocStatus(p, veh, 'dl') === 'pending' ||
-        resolveDocStatus(p, veh, 'pan') === 'pending' ||
-        resolveDocStatus(p, veh, 'aadhaar') === 'pending';
-      if (p.kycStatus === 'PENDING' || (!p.isVerified && p.kycStatus !== 'REJECTED') || anyDocPending) {
+        np.docStatuses.rc === 'pending' ||
+        np.docStatuses.dl === 'pending' ||
+        np.docStatuses.pan === 'pending' ||
+        np.docStatuses.aadhaar === 'pending';
+      if (np.kycStatus === 'PENDING' || (!np.isVerified && np.kycStatus !== 'REJECTED') || anyDocPending) {
         pendingPartnerKycCount += 1;
       }
     }
 
+    const loadById = new Map<string, LoadItem>();
+    for (const l of loads) loadById.set(l.id, l);
+
     let pendingCommissionTotal = 0;
     const seenBookingIds = new Set<string>();
     for (const b of bookings) {
-      if (b.status === 'cancelled') continue;
+      if (isLoadOrBookingCancelled(loadById.get(b.loadId), b)) continue;
       seenBookingIds.add(b.id);
       const settled =
         Boolean(b.partnerCommissionSettled) ||
@@ -672,60 +680,49 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       pendingCommissionTotal,
       openSupportCount
     };
-  }, [loads, bookingByLoadId, partners, vehicleByOwnerId, bookings, commissions, effectiveCommissionPercent, tickets]);
+  }, [normalizedLoads, normalizedPartners, loads, bookings, commissions, effectiveCommissionPercent, tickets]);
 
   // Newest open load for top "Share on WhatsApp" button
   const newestOpenLoad = useMemo(() => {
-    return loads.find((l) => mapLoadStatusToControlStatus(bookingByLoadId.get(l.id)?.status || l.status) === 'open') || loads[0] || null;
-  }, [loads, bookingByLoadId]);
+    return normalizedLoads.find((nl) => nl.controlStatus === 'open')?.raw || loads[0] || null;
+  }, [normalizedLoads, loads]);
 
   // Filtered Module 1 rows (Zuggi Dashboard)
   const filteredLoads = useMemo(() => {
     const q = loadSearch.trim().toLowerCase();
-    return loads.filter((l) => {
-      const booking = bookingByLoadId.get(l.id);
-      const status = mapLoadStatusToControlStatus(booking?.status || l.status);
-      if (loadStatusFilter !== 'all' && status !== loadStatusFilter) return false;
+    return normalizedLoads.filter((nl) => {
+      if (loadStatusFilter !== 'all' && nl.controlStatus !== loadStatusFilter) return false;
       if (!q) return true;
-      const partnerName =
-        (booking?.driverId ? userById.get(booking.driverId)?.name : '') ||
-        l.assignedPartnerName ||
-        '';
-      const vehicleReg =
-        (booking?.vehicleId ? vehicleById.get(booking.vehicleId)?.registrationNumber : '') ||
-        l.assignedVehicleReg ||
-        '';
-      const trackingCodeLower = resolveLoadTrackingCode(l).toLowerCase();
       return (
-        l.id.toLowerCase().includes(q) ||
-        trackingCodeLower.includes(q) ||
-        (l.customerName || '').toLowerCase().includes(q) ||
-        String(l.customerPhone || '').toLowerCase().includes(q) ||
-        (l.pickup?.city || '').toLowerCase().includes(q) ||
-        (l.delivery?.city || '').toLowerCase().includes(q) ||
-        (l.pickup?.address || '').toLowerCase().includes(q) ||
-        (l.delivery?.address || '').toLowerCase().includes(q) ||
-        (l.goodsDescription || '').toLowerCase().includes(q) ||
-        partnerName.toLowerCase().includes(q) ||
-        vehicleReg.toLowerCase().includes(q)
+        nl.id.toLowerCase().includes(q) ||
+        nl.trackingCode.toLowerCase().includes(q) ||
+        nl.shipperName.toLowerCase().includes(q) ||
+        nl.shipperMobile.toLowerCase().includes(q) ||
+        nl.pickupCity.toLowerCase().includes(q) ||
+        nl.dropCity.toLowerCase().includes(q) ||
+        nl.pickupAddress.toLowerCase().includes(q) ||
+        nl.dropAddress.toLowerCase().includes(q) ||
+        nl.goodsDescription.toLowerCase().includes(q) ||
+        nl.partnerName.toLowerCase().includes(q) ||
+        nl.partnerMobile.toLowerCase().includes(q) ||
+        nl.vehicleNumber.toLowerCase().includes(q)
       );
     });
-  }, [loads, bookingByLoadId, userById, vehicleById, loadSearch, loadStatusFilter]);
+  }, [normalizedLoads, loadSearch, loadStatusFilter]);
 
   // Filtered Module 2 rows (Zuggi Partners)
   const filteredPartners = useMemo(() => {
     const q = partnerSearch.trim().toLowerCase();
-    return partners.filter((p) => {
-      const veh = vehicleByOwnerId.get(p.id);
-      const metrics = partnerMetricsMap.get(p.id) || { pendingCommission: 0, tripCount: 0 };
-      const statusInfo = resolvePartnerStatusLabel(p, metrics.pendingCommission);
+    return normalizedPartners.filter((np) => {
+      const metrics = partnerMetricsMap.get(np.id) || { pendingCommission: 0, tripCount: 0 };
+      const statusInfo = resolvePartnerStatusLabel(np.raw, metrics.pendingCommission);
 
       if (partnerStatusFilter === 'pending') {
         const anyDocPending =
-          resolveDocStatus(p, veh, 'rc') === 'pending' ||
-          resolveDocStatus(p, veh, 'dl') === 'pending' ||
-          resolveDocStatus(p, veh, 'pan') === 'pending' ||
-          resolveDocStatus(p, veh, 'aadhaar') === 'pending';
+          np.docStatuses.rc === 'pending' ||
+          np.docStatuses.dl === 'pending' ||
+          np.docStatuses.pan === 'pending' ||
+          np.docStatuses.aadhaar === 'pending';
         if (statusInfo.key !== 'pending' && !anyDocPending) return false;
       } else if (partnerStatusFilter === 'verified' && statusInfo.key !== 'verified') {
         return false;
@@ -741,39 +738,54 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       if (!q) return true;
       return (
-        resolveDisplayPartnerId(p).toLowerCase().includes(q) ||
-        p.id.toLowerCase().includes(q) ||
-        (p.name || '').toLowerCase().includes(q) ||
-        (p.phone || '').toLowerCase().includes(q) ||
-        (veh?.registrationNumber || veh?.vehicleNumber || p.rcNumber || '').toLowerCase().includes(q) ||
-        (veh?.vehicleTypeLabel || veh?.category || '').toLowerCase().includes(q) ||
-        (p.dlNumber || '').toLowerCase().includes(q) ||
-        (p.pan || '').toLowerCase().includes(q) ||
-        (p.aadhaarNumber || '').toLowerCase().includes(q) ||
-        (p.bankDetails?.bankName || p.bankDetails?.accountNumber || p.bankDetails?.upiId || '').toLowerCase().includes(q)
+        np.partnerCode.toLowerCase().includes(q) ||
+        np.id.toLowerCase().includes(q) ||
+        np.name.toLowerCase().includes(q) ||
+        np.mobile.toLowerCase().includes(q) ||
+        np.vehicleNumber.toLowerCase().includes(q) ||
+        np.vehicleCategory.toLowerCase().includes(q) ||
+        np.dlNumber.toLowerCase().includes(q) ||
+        np.panNumber.toLowerCase().includes(q) ||
+        np.aadhaarNumber.toLowerCase().includes(q) ||
+        np.bankAccount.toLowerCase().includes(q) ||
+        np.ifsc.toLowerCase().includes(q) ||
+        np.bankName.toLowerCase().includes(q) ||
+        np.upiId.toLowerCase().includes(q)
       );
     });
-  }, [partners, vehicleByOwnerId, partnerMetricsMap, partnerSearch, partnerStatusFilter]);
+  }, [normalizedPartners, partnerMetricsMap, partnerSearch, partnerStatusFilter]);
 
-  // Filtered Module 3 rows (Zuggi Customers)
+  // Filtered Module 3 rows (Zuggi Customers) with Total Loads, Active Loads & Total Freight Value
   const customerRows = useMemo(() => {
     const q = customerSearch.trim().toLowerCase();
     return customers
       .map((c) => {
         const phone10 = String(c.phone || '').replace(/\D/g, '').slice(-10);
-        const cLoads = loads.filter((l) => {
-          if (l.customerId === c.id) return true;
-          const lPhone = String(l.customerPhone || '').replace(/\D/g, '').slice(-10);
+        const cLoads = normalizedLoads.filter((nl) => {
+          if (nl.shipperId === c.id) return true;
+          const lPhone = String(nl.shipperMobile || '').replace(/\D/g, '').slice(-10);
           return Boolean(phone10 && lPhone === phone10);
         });
-        let openCount = 0;
+        let activeCount = 0;
         let closedCount = 0;
-        for (const l of cLoads) {
-          const st = mapLoadStatusToControlStatus(bookingByLoadId.get(l.id)?.status || l.status);
-          if (st === 'delivered' || st === 'cancelled') closedCount += 1;
-          else openCount += 1;
+        let totalFreightInr = 0;
+        for (const nl of cLoads) {
+          if (!nl.isCancelled) {
+            totalFreightInr += Number(nl.freightAmountInr || 0);
+          }
+          if (nl.controlStatus === 'delivered' || nl.controlStatus === 'cancelled') {
+            closedCount += 1;
+          } else {
+            activeCount += 1;
+          }
         }
-        return { customer: c, openCount, closedCount };
+        return {
+          customer: c,
+          totalLoads: cLoads.length,
+          activeCount,
+          closedCount,
+          totalFreightInr
+        };
       })
       .filter(({ customer: c }) => {
         if (!q) return true;
@@ -786,7 +798,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           (c.businessName || '').toLowerCase().includes(q)
         );
       });
-  }, [customers, loads, bookingByLoadId, customerSearch]);
+  }, [customers, normalizedLoads, customerSearch]);
 
   // Active drawer objects (live-synced so updates reflect immediately)
   const editingLoad = useMemo(
@@ -1260,151 +1272,113 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
-                        <th className="py-2.5 px-3 whitespace-nowrap">Load ID</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">Posted Date &amp; Time</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">Load Status</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">Tracking ID &amp; Date</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">Shipper Name &amp; Mobile</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">Route &amp; Distance</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap text-right">Vehicle &amp; Freight (₹)</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">Assigned Partner &amp; Truck</th>
                         <th className="py-2.5 px-3 whitespace-nowrap">Handover PINs</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">Assigned Partner</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">ETA</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">Shipper Name</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap text-right">Planned Distance</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap text-right">Edit</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-xs">
                       {filteredLoads.length === 0 ? (
                         <tr>
-                          <td colSpan={9} className="py-10 text-center text-slate-500">
+                          <td colSpan={8} className="py-10 text-center text-slate-500">
                             No loads match the current search or status filter.
                           </td>
                         </tr>
                       ) : (
-                        filteredLoads.map((load) => {
-                          const booking = bookingByLoadId.get(load.id);
-                          const controlStatus = mapLoadStatusToControlStatus(
-                            booking?.status || load.status
-                          );
-                          const overdue = isUnassignedOver30Mins(load, controlStatus);
-                          const partnerInfo = extractAuthoritativePartnerFields(load, booking);
-                          const assignedPartnerName =
-                            partnerInfo.partnerName ||
-                            (partnerInfo.partnerId
-                              ? userById.get(partnerInfo.partnerId)?.name
-                              : '') ||
-                            '';
-                          const assignedVehicleReg =
-                            partnerInfo.vehicleNumber ||
-                            (partnerInfo.vehicleId
-                              ? vehicleById.get(partnerInfo.vehicleId)?.registrationNumber
-                              : '') ||
-                            '';
-                          const weightTonnesLabel = load.weightKg
-                            ? (load.weightKg / 1000).toFixed(1).replace(/\.0$/, '')
-                            : '0';
-                          const { pickupOtp, deliveryOtp } = resolveLoadHandoverPins(load, booking);
-                          const pickupPinKey = `p:${load.id}`;
-                          const deliveryPinKey = `d:${load.id}`;
+                        filteredLoads.map((nl) => {
+                          const load = nl.raw;
+                          const overdue = isUnassignedOver30Mins(nl.createdAt, nl.controlStatus);
+                          const pickupPinKey = `p:${nl.id}`;
+                          const deliveryPinKey = `d:${nl.id}`;
 
                           return (
                             <tr
-                              key={load.id}
+                              key={nl.id}
                               className={`hover:bg-slate-50/80 transition-colors ${
-                                overdue ? 'bg-rose-50/40' : ''
+                                overdue ? 'bg-rose-50/40' : nl.isCancelled ? 'bg-slate-50/60' : ''
                               }`}
                             >
-                              {/* Tracking ID & Load ID */}
-                              <td className="py-2.5 px-3 align-top">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="font-mono font-bold text-[#0B1120] bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded whitespace-nowrap">
-                                    {resolveLoadTrackingCode(load)}
+                              {/* Tracking ID & Date */}
+                              <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-mono font-bold text-[#0B1120] bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded">
+                                    {nl.trackingCode}
                                   </span>
                                   {load.postedByAdmin && (
-                                    <span className="text-[10px] font-semibold px-1 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                                    <span className="text-[10px] font-semibold px-1 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
                                       WA
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-[11px] font-medium text-slate-700 truncate max-w-[220px] mt-0.5">
-                                  {load.pickup?.city || 'Pickup'} → {load.delivery?.city || 'Drop'}
-                                </div>
-                                <div className="text-[10px] font-mono text-slate-400 truncate max-w-[180px]">
-                                  {load.id}
-                                </div>
-                              </td>
-
-                              {/* Posted Date & Time */}
-                              <td className="py-2.5 px-3 align-top whitespace-nowrap">
-                                <div className="font-mono text-slate-700 tabular-nums">
-                                  {formatIstDateTime(load.createdAt)}
+                                <div className="font-mono text-[11px] text-slate-600 tabular-nums mt-1">
+                                  {formatIstDateTime(nl.createdAt)}
                                 </div>
                                 {overdue && (
-                                  <div className="text-[10px] font-semibold text-rose-700 mt-0.5">
-                                    Open &gt; 30 mins
+                                  <div className="text-[10px] font-bold text-rose-700 mt-0.5">
+                                    Alert: Open &gt; 30m
                                   </div>
                                 )}
                               </td>
 
-                              {/* Load Status */}
-                              <td className="py-2.5 px-3 align-top whitespace-nowrap">
-                                <LoadStatusBadge status={controlStatus} />
-                              </td>
-
-                              {/* Handover PINs (Pickup & Delivery) */}
-                              <td className="py-2.5 px-3 align-top whitespace-nowrap">
-                                <div className="flex flex-col gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void handleCopyAdminPin(pickupPinKey, pickupOtp, 'Pickup PIN')
-                                    }
-                                    title={`Click to copy 4-digit Pickup PIN (${pickupOtp})`}
-                                    className="inline-flex items-center justify-between gap-1.5 px-2 py-0.5 rounded border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 font-mono text-[11px] font-bold transition-colors cursor-pointer"
-                                  >
-                                    <span className="inline-flex items-center gap-1">
-                                      <KeyRound className="w-2.5 h-2.5 text-sky-600" />
-                                      <span>P: {pickupOtp}</span>
-                                    </span>
-                                    {copiedAdminPinKey === pickupPinKey ? (
-                                      <Check className="w-3 h-3 text-emerald-600" />
-                                    ) : (
-                                      <Copy className="w-2.5 h-2.5 text-sky-500" />
-                                    )}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void handleCopyAdminPin(
-                                        deliveryPinKey,
-                                        deliveryOtp,
-                                        'Delivery PIN'
-                                      )
-                                    }
-                                    title={`Click to copy 4-digit Delivery PIN (${deliveryOtp})`}
-                                    className="inline-flex items-center justify-between gap-1.5 px-2 py-0.5 rounded border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-900 font-mono text-[11px] font-bold transition-colors cursor-pointer"
-                                  >
-                                    <span className="inline-flex items-center gap-1">
-                                      <KeyRound className="w-2.5 h-2.5 text-orange-600" />
-                                      <span>D: {deliveryOtp}</span>
-                                    </span>
-                                    {copiedAdminPinKey === deliveryPinKey ? (
-                                      <Check className="w-3 h-3 text-emerald-600" />
-                                    ) : (
-                                      <Copy className="w-2.5 h-2.5 text-orange-500" />
-                                    )}
-                                  </button>
+                              {/* Shipper Name & Mobile */}
+                              <td className="py-2.5 px-3 align-top">
+                                <div className="font-semibold text-slate-900 whitespace-nowrap">
+                                  {nl.shipperName}
+                                </div>
+                                <div className="text-[11px] font-mono text-slate-600 whitespace-nowrap mt-0.5">
+                                  {nl.shipperMobile || '—'}
                                 </div>
                               </td>
 
-                              {/* Assigned Partner */}
+                              {/* Pickup -> Drop Route & Distance */}
                               <td className="py-2.5 px-3 align-top">
-                                {assignedPartnerName ? (
+                                <div className="font-semibold text-slate-900 whitespace-nowrap">
+                                  {nl.pickupCity} → {nl.dropCity}
+                                </div>
+                                <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5 whitespace-nowrap">
+                                  {nl.distanceKm > 0
+                                    ? `${Math.round(nl.distanceKm).toLocaleString('en-IN')} km`
+                                    : '—'}{' '}
+                                  · ETA {nl.etaText}
+                                </div>
+                                <div className="text-[10px] text-slate-500 truncate max-w-[200px] mt-0.5">
+                                  {nl.goodsDescription}
+                                </div>
+                              </td>
+
+                              {/* Vehicle & Freight (₹) */}
+                              <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
+                                <div className="font-mono font-bold text-slate-900 tabular-nums">
+                                  {nl.freightAmountInr > 0
+                                    ? `₹${Math.round(nl.freightAmountInr).toLocaleString('en-IN')}`
+                                    : '—'}
+                                </div>
+                                <div className="text-[11px] text-slate-600 mt-0.5">
+                                  {nl.vehicleType || nl.requiredVehicleCategory}
+                                  {nl.weightTons > 0 ? ` · ${nl.weightTons}T` : ''}
+                                </div>
+                              </td>
+
+                              {/* Assigned Partner & Truck */}
+                              <td className="py-2.5 px-3 align-top">
+                                {nl.isAssigned ? (
                                   <div>
-                                    <div className="font-medium text-slate-900 whitespace-nowrap">
-                                      {assignedPartnerName}
+                                    <div className="font-semibold text-slate-900 whitespace-nowrap">
+                                      {nl.partnerName || 'Assigned Partner'}
                                     </div>
-                                    {assignedVehicleReg && (
-                                      <div className="text-[11px] font-mono text-slate-500 whitespace-nowrap">
-                                        {assignedVehicleReg}
+                                    {nl.partnerMobile && (
+                                      <div className="text-[11px] font-mono text-slate-600 whitespace-nowrap">
+                                        {nl.partnerMobile}
+                                      </div>
+                                    )}
+                                    {nl.vehicleNumber && (
+                                      <div className="text-[11px] font-mono font-semibold text-slate-700 whitespace-nowrap">
+                                        {nl.vehicleNumber}
                                       </div>
                                     )}
                                   </div>
@@ -1413,65 +1387,88 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 )}
                               </td>
 
-                              {/* ETA */}
-                              <td className="py-2.5 px-3 align-top whitespace-nowrap font-mono text-slate-700 tabular-nums">
-                                {formatEtaCell(load, controlStatus)}
-                              </td>
-
-                              {/* Shipper Name */}
-                              <td className="py-2.5 px-3 align-top">
-                                <div className="font-medium text-slate-900 whitespace-nowrap">
-                                  {load.customerName || 'Shipper'}
-                                </div>
-                                {load.customerPhone && (
-                                  <div className="text-[11px] font-mono text-slate-500 whitespace-nowrap">
-                                    {load.customerPhone}
+                              {/* Handover PINs (Pickup / Delivery) */}
+                              <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                                {nl.isCancelled ? (
+                                  <span className="text-[11px] font-medium text-rose-700">
+                                    PINs Disabled
+                                  </span>
+                                ) : (
+                                  <div className="flex flex-col gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleCopyAdminPin(pickupPinKey, nl.pickupOtp, 'Pickup PIN')
+                                      }
+                                      title={`Click to copy 4-digit Pickup PIN (${nl.pickupOtp})`}
+                                      className="inline-flex items-center justify-between gap-1.5 px-2 py-0.5 rounded border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 font-mono text-[11px] font-bold transition-colors cursor-pointer"
+                                    >
+                                      <span className="inline-flex items-center gap-1">
+                                        <KeyRound className="w-2.5 h-2.5 text-sky-600" />
+                                        <span>P: {nl.pickupOtp}</span>
+                                      </span>
+                                      {copiedAdminPinKey === pickupPinKey ? (
+                                        <Check className="w-3 h-3 text-emerald-600" />
+                                      ) : (
+                                        <Copy className="w-2.5 h-2.5 text-sky-500" />
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleCopyAdminPin(
+                                          deliveryPinKey,
+                                          nl.deliveryOtp,
+                                          'Delivery PIN'
+                                        )
+                                      }
+                                      title={`Click to copy 4-digit Delivery PIN (${nl.deliveryOtp})`}
+                                      className="inline-flex items-center justify-between gap-1.5 px-2 py-0.5 rounded border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-900 font-mono text-[11px] font-bold transition-colors cursor-pointer"
+                                    >
+                                      <span className="inline-flex items-center gap-1">
+                                        <KeyRound className="w-2.5 h-2.5 text-orange-600" />
+                                        <span>D: {nl.deliveryOtp}</span>
+                                      </span>
+                                      {copiedAdminPinKey === deliveryPinKey ? (
+                                        <Check className="w-3 h-3 text-emerald-600" />
+                                      ) : (
+                                        <Copy className="w-2.5 h-2.5 text-orange-500" />
+                                      )}
+                                    </button>
                                   </div>
                                 )}
                               </td>
 
-                              {/* Planned Distance */}
-                              <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
-                                <div className="font-mono font-semibold text-slate-900 tabular-nums">
-                                  {load.estimatedDistanceKm
-                                    ? `${Math.round(load.estimatedDistanceKm).toLocaleString('en-IN')} km`
-                                    : '—'}
-                                </div>
-                                <div className="text-[11px] text-slate-500">
-                                  {weightTonnesLabel}T · ₹
-                                  {Number(load.targetBudgetInr || 0).toLocaleString('en-IN')}
-                                </div>
+                              {/* Live Status Badge */}
+                              <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                                <LoadStatusBadge status={nl.controlStatus} />
+                                {nl.podUrl && (
+                                  <div className="text-[10px] font-semibold text-emerald-700 mt-1">
+                                    e-POD Attached
+                                  </div>
+                                )}
                               </td>
 
-                              {/* Actions: Shipper Track Link + Transporter Share + Edit */}
+                              {/* 1-Click Row Actions */}
                               <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
                                 <div className="inline-flex items-center gap-1.5">
                                   <a
                                     href={buildShipperTrackingWhatsAppUrl(load)}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    title={`Send ${resolveLoadTrackingCode(load)} live tracking link to shipper on WhatsApp`}
-                                    className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md border border-emerald-300 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors"
+                                    title={`Send ${nl.trackingCode} live tracking link to shipper on WhatsApp`}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-emerald-300 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors"
                                   >
                                     <WhatsAppIcon className="w-3 h-3 shrink-0" />
                                     <span>WhatsApp Track Link</span>
                                   </a>
-                                  <a
-                                    href={buildTransporterWhatsAppShareUrl(load)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    title="Broadcast load to Transporter WhatsApp group"
-                                    className="inline-flex items-center justify-center p-1.5 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors"
-                                  >
-                                    <WhatsAppIcon className="w-3.5 h-3.5" />
-                                  </a>
                                   <button
                                     type="button"
-                                    onClick={() => setEditingLoadId(load.id)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:border-[#E83E83] hover:text-[#E83E83] text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+                                    onClick={() => setEditingLoadId(nl.id)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:border-[#E83E83] hover:text-[#E83E83] text-slate-800 text-xs font-semibold transition-colors cursor-pointer"
                                   >
                                     <Edit3 className="w-3 h-3" />
-                                    {canEdit('dashboard') ? 'Edit' : 'View'}
+                                    <span>{canEdit('dashboard') ? 'Manage' : 'Inspect'}</span>
                                   </button>
                                 </div>
                               </td>
@@ -1564,55 +1561,54 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </td>
                         </tr>
                       ) : (
-                        filteredPartners.map((partner) => {
-                          const veh = vehicleByOwnerId.get(partner.id);
-                          const metrics = partnerMetricsMap.get(partner.id) || {
+                        filteredPartners.map((np) => {
+                          const partner = np.raw;
+                          const metrics = partnerMetricsMap.get(np.id) || {
                             pendingCommission: 0,
                             tripCount: 0
                           };
-                          const rcStatus = resolveDocStatus(partner, veh, 'rc');
-                          const dlStatus = resolveDocStatus(partner, veh, 'dl');
-                          const panStatus = resolveDocStatus(partner, veh, 'pan');
-                          const aadhaarStatus = resolveDocStatus(partner, veh, 'aadhaar');
                           const statusInfo = resolvePartnerStatusLabel(
                             partner,
                             metrics.pendingCommission
                           );
 
                           return (
-                            <tr key={partner.id} className="hover:bg-slate-50/80 transition-colors">
+                            <tr key={np.id} className="hover:bg-slate-50/80 transition-colors">
                               <td className="py-2.5 px-3 align-top font-mono font-semibold text-slate-900 whitespace-nowrap tabular-nums">
-                                {resolveDisplayPartnerId(partner)}
+                                {np.partnerCode}
+                                <div className="text-[10px] font-normal text-slate-500 mt-0.5">
+                                  {np.uploadedDocCount}/6 docs
+                                </div>
                               </td>
                               <td className="py-2.5 px-3 align-top">
                                 <div className="font-semibold text-slate-900 whitespace-nowrap">
-                                  {partner.name || 'Unnamed Partner'}
+                                  {np.name}
                                 </div>
                                 <div className="text-[11px] text-slate-500 capitalize">
-                                  {partner.role.replace('_', ' ')} · {partner.city || 'Assam'}
+                                  {np.role.replace('_', ' ')} · {np.city}
                                 </div>
                               </td>
                               <td className="py-2.5 px-3 align-top font-mono text-slate-700 whitespace-nowrap">
-                                {partner.phone || '—'}
+                                {np.mobile || '—'}
                               </td>
                               <td className="py-2.5 px-3 align-top whitespace-nowrap">
                                 <div className="font-mono font-semibold text-slate-900">
-                                  {veh?.registrationNumber || veh?.vehicleNumber || partner.rcNumber || '—'}
+                                  {np.vehicleNumber || '—'}
                                 </div>
                                 <div className="mt-1 flex items-center gap-1">
                                   <span className="text-[10px] text-slate-500">RC:</span>
-                                  <KycMiniBadge status={rcStatus} />
+                                  <KycMiniBadge status={np.docStatuses.rc} />
                                 </div>
                               </td>
                               <td className="py-2.5 px-3 align-top whitespace-nowrap">
-                                {veh ? (
+                                {np.vehicle || np.vehicleCategory ? (
                                   <div>
                                     <div className="text-slate-800 font-medium">
-                                      {veh.vehicleTypeLabel || veh.category}
+                                      {np.vehicleCategory || 'Commercial Truck'}
                                     </div>
                                     <div className="text-[11px] text-slate-500">
-                                      {veh.capacityTons ?? Number((veh.capacityKg / 1000).toFixed(1))}T ·{' '}
-                                      {veh.bodyType || 'Open'}
+                                      {np.vehicleCapacityTons > 0 ? `${np.vehicleCapacityTons}T · ` : ''}
+                                      {np.vehicleBodyType}
                                     </div>
                                   </div>
                                 ) : (
@@ -1621,44 +1617,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               </td>
                               <td className="py-2.5 px-3 align-top whitespace-nowrap">
                                 <div className="font-mono text-[11px] text-slate-700">
-                                  {partner.dlNumber || (partner.dlUrl ? 'Uploaded' : '—')}
+                                  {np.dlNumber || (np.dlDoc ? 'Uploaded' : '—')}
                                 </div>
-                                {partner.dlExpiry && (
+                                {np.dlExpiry && (
                                   <div className="text-[10px] font-mono text-slate-500">
-                                    Exp: {partner.dlExpiry}
+                                    Exp: {np.dlExpiry}
                                   </div>
                                 )}
                                 <div className="mt-1">
-                                  <KycMiniBadge status={dlStatus} />
+                                  <KycMiniBadge status={np.docStatuses.dl} />
                                 </div>
                               </td>
                               <td className="py-2.5 px-3 align-top whitespace-nowrap">
                                 <div className="font-mono text-[11px] text-slate-700">
-                                  {partner.pan || (partner.panUrl ? 'Uploaded' : '—')}
+                                  {np.panNumber || (np.panDoc ? 'Uploaded' : '—')}
                                 </div>
                                 <div className="mt-1">
-                                  <KycMiniBadge status={panStatus} />
+                                  <KycMiniBadge status={np.docStatuses.pan} />
                                 </div>
                               </td>
                               <td className="py-2.5 px-3 align-top whitespace-nowrap">
-                                {partner.bankDetails?.accountNumber || partner.bankDetails?.upiId ? (
+                                {np.bankAccount || np.upiId ? (
                                   <div className="space-y-0.5">
-                                    {partner.bankDetails?.bankName && (
+                                    {np.bankName && (
                                       <div className="text-[11px] font-semibold text-slate-900">
-                                        {partner.bankDetails.bankName}
+                                        {np.bankName}
                                       </div>
                                     )}
                                     <div className="font-mono text-[11px] text-slate-800 tabular-nums">
-                                      {partner.bankDetails?.accountNumber || partner.bankDetails?.upiId}
+                                      {np.bankAccount || np.upiId}
                                     </div>
-                                    {partner.bankDetails?.ifscCode && (
+                                    {np.ifsc && (
                                       <div className="text-[10px] font-mono text-slate-500">
-                                        IFSC: {partner.bankDetails.ifscCode}
+                                        IFSC: {np.ifsc}
                                       </div>
                                     )}
-                                    {partner.bankDetails?.accountNumber && partner.bankDetails?.upiId && (
+                                    {np.bankAccount && np.upiId && (
                                       <div className="text-[10px] font-mono text-slate-500">
-                                        UPI: {partner.bankDetails.upiId}
+                                        UPI: {np.upiId}
                                       </div>
                                     )}
                                   </div>
@@ -1668,10 +1664,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               </td>
                               <td className="py-2.5 px-3 align-top whitespace-nowrap">
                                 <div className="font-mono text-[11px] text-slate-700">
-                                  {partner.aadhaarNumber || (partner.aadhaarUrl ? 'Uploaded' : '—')}
+                                  {np.aadhaarNumber || (np.aadhaarDoc ? 'Uploaded' : '—')}
                                 </div>
                                 <div className="mt-1">
-                                  <KycMiniBadge status={aadhaarStatus} />
+                                  <KycMiniBadge status={np.docStatuses.aadhaar} />
                                 </div>
                               </td>
                               <td className="py-2.5 px-3 align-top text-right whitespace-nowrap font-mono tabular-nums">
@@ -1698,11 +1694,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
                                 <button
                                   type="button"
-                                  onClick={() => setEditingPartnerId(partner.id)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:border-[#E83E83] hover:text-[#E83E83] text-slate-700 text-xs font-semibold transition-colors"
+                                  onClick={() => setEditingPartnerId(np.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:border-[#E83E83] hover:text-[#E83E83] text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
                                 >
                                   <Edit3 className="w-3 h-3" />
-                                  {canEdit('partners') ? 'Edit' : 'View'}
+                                  {canEdit('partners') ? 'Inspect KYC' : 'View'}
                                 </button>
                               </td>
                             </tr>
@@ -1742,69 +1738,83 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
-                        <th className="py-2.5 px-3 whitespace-nowrap">Customer Name</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">Customer Phone</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">Customer Email</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">GSTIN</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">PAN</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap text-right">Open Load Count</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap text-right">Closed Load Count</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap text-right">Edit</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">Shipper / Company</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">Mobile</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">Tax IDs (GSTIN / PAN)</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap text-right">Total Loads</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap text-right">Active Loads</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap text-right">Total Freight Value (₹)</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-xs">
                       {customerRows.length === 0 ? (
                         <tr>
-                          <td colSpan={8} className="py-10 text-center text-slate-500">
+                          <td colSpan={7} className="py-10 text-center text-slate-500">
                             No shippers match your search.
                           </td>
                         </tr>
                       ) : (
-                        customerRows.map(({ customer, openCount, closedCount }) => (
+                        customerRows.map(({ customer, totalLoads, activeCount, totalFreightInr }) => (
                           <tr key={customer.id} className="hover:bg-slate-50/80 transition-colors">
                             <td className="py-2.5 px-3 align-top">
                               <div className="font-semibold text-slate-900 whitespace-nowrap">
                                 {customer.name || 'Unnamed Shipper'}
                               </div>
-                              {customer.businessName && (
-                                <div className="text-[11px] text-slate-500 truncate max-w-[220px]">
-                                  {customer.businessName}
-                                </div>
-                              )}
+                              <div className="text-[11px] text-slate-500 truncate max-w-[240px]">
+                                {[customer.businessName, customer.email].filter(Boolean).join(' · ') || '—'}
+                              </div>
                             </td>
-                            <td className="py-2.5 px-3 align-top font-mono text-slate-700 whitespace-nowrap">
+                            <td className="py-2.5 px-3 align-top font-mono text-slate-800 whitespace-nowrap">
                               {customer.phone || '—'}
                             </td>
-                            <td className="py-2.5 px-3 align-top text-slate-700 whitespace-nowrap">
-                              {customer.email || '—'}
+                            <td className="py-2.5 px-3 align-top font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                              <div>GST: {customer.gstin || '—'}</div>
+                              {customer.pan && <div className="text-[10px] text-slate-500">PAN: {customer.pan}</div>}
                             </td>
-                            <td className="py-2.5 px-3 align-top font-mono text-slate-700 whitespace-nowrap">
-                              {customer.gstin || '—'}
-                            </td>
-                            <td className="py-2.5 px-3 align-top font-mono text-slate-700 whitespace-nowrap">
-                              {customer.pan || '—'}
+                            <td className="py-2.5 px-3 align-top text-right font-mono font-semibold text-slate-900 tabular-nums">
+                              {totalLoads}
                             </td>
                             <td className="py-2.5 px-3 align-top text-right font-mono tabular-nums">
                               <span
                                 className={
-                                  openCount > 0 ? 'font-bold text-[#E83E83]' : 'text-slate-500'
+                                  activeCount > 0 ? 'font-bold text-[#E83E83]' : 'text-slate-500'
                                 }
                               >
-                                {openCount}
+                                {activeCount}
                               </span>
                             </td>
-                            <td className="py-2.5 px-3 align-top text-right font-mono font-semibold text-slate-800 tabular-nums">
-                              {closedCount}
+                            <td className="py-2.5 px-3 align-top text-right font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                              ₹{Math.round(totalFreightInr).toLocaleString('en-IN')}
                             </td>
                             <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={() => setEditingCustomerId(customer.id)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:border-[#E83E83] hover:text-[#E83E83] text-slate-700 text-xs font-semibold transition-colors"
-                              >
-                                <Edit3 className="w-3 h-3" />
-                                {canEdit('customers') ? 'Edit' : 'View'}
-                              </button>
+                              <div className="inline-flex items-center gap-1.5">
+                                {canEdit('dashboard') && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setWhatsAppModalCustomer({
+                                        name: customer.name || '',
+                                        phone: customer.phone || ''
+                                      });
+                                      setShowWhatsAppLoadModal(true);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#E83E83] hover:bg-[#d12f72] text-white text-[11px] font-bold transition-colors cursor-pointer"
+                                    title={`Post a new load pre-filled for ${customer.name || customer.phone}`}
+                                  >
+                                    <Plus className="w-3 h-3" />
+                                    <span>Post Load</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingCustomerId(customer.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:border-[#E83E83] hover:text-[#E83E83] text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                  {canEdit('customers') ? 'Manage' : 'View'}
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         ))
@@ -1823,12 +1833,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <AdminFinanceModule
               key={`finance-${financeFilterNonce}`}
               bookings={bookings}
+              loads={loads}
               users={users}
               commissions={commissions}
               appSettings={appSettings}
               canEdit={canEdit('finance')}
               initialFilter={financeInitialFilter}
               onRefresh={handleRefreshAll}
+              onViewInvoice={onViewInvoice}
             />
           )}
 
@@ -1888,6 +1900,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               onRefresh={handleRefreshAll}
             />
           )}
+          {/* Official Registered Commercial Entity Footer */}
+          <footer className="pt-4 border-t border-slate-200 text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
+            <span>{ZUGGI_BUSINESS_INFO.registeredEntityLine}</span>
+            <span className="font-mono">Control Tower Operations Console</span>
+          </footer>
         </div>
       </div>
 

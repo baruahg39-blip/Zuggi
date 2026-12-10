@@ -2,13 +2,17 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
+  Camera,
   Check,
   Copy,
   ExternalLink,
+  Eye,
+  FileCheck2,
   KeyRound,
   Loader2,
   MapPin,
   Navigation,
+  Radio,
   Save,
   ShieldCheck,
   Truck,
@@ -27,16 +31,21 @@ import { LiveTelemetryFallbackMap } from '../maps/LiveTelemetryFallbackMap';
 import { reverseGeocodeNominatim } from '../../services/osmMapService';
 import { buildDriverTripDispatchWhatsAppUrl } from '../../utils/adminRbac';
 import {
-  buildTransporterWhatsAppShareUrl,
-  resolveLoadTrackingCode
+  buildShipperTrackingWhatsAppUrl,
+  buildTransporterWhatsAppShareUrl
 } from '../../utils/whatsappLoadHelper';
 import {
   buildHandoverPinWhatsAppUrl,
-  copyPinSafely,
-  resolveLoadHandoverPins
+  copyPinSafely
 } from '../../utils/handoverPins';
 import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
-import { extractAuthoritativePartnerFields } from '../../utils/partnerAssignment';
+import {
+  normalizeLoad,
+  normalizePartner,
+  type NormalizedPartnerRecord
+} from '../../utils/adminNormalizer';
+import { formatIstDateTime } from '../../utils/dateTime';
+import { DocumentLightboxModal } from './DocumentLightboxModal';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 import { showToast } from '../shared/Toast';
 
@@ -125,9 +134,23 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
   const [saving, setSaving] = useState<boolean>(false);
   const [cancelling, setCancelling] = useState<boolean>(false);
   const [copiedPinKey, setCopiedPinKey] = useState<'pickup' | 'delivery' | null>(null);
+  const [podLightboxOpen, setPodLightboxOpen] = useState<boolean>(false);
+  const [podLightboxInitialKey, setPodLightboxInitialKey] = useState<string | null>(null);
+  const [podPreviewError, setPodPreviewError] = useState<boolean>(false);
 
-  const handoverPins = useMemo(() => resolveLoadHandoverPins(load, booking), [load, booking]);
-  const trackingCode = useMemo(() => (load ? resolveLoadTrackingCode(load) : ''), [load]);
+  const normalizedLoad = useMemo(
+    () => (load ? normalizeLoad(load, booking, partners, vehicles) : null),
+    [load, booking, partners, vehicles]
+  );
+
+  const handoverPins = useMemo(
+    () => ({
+      pickupOtp: normalizedLoad?.pickupOtp || '',
+      deliveryOtp: normalizedLoad?.deliveryOtp || ''
+    }),
+    [normalizedLoad]
+  );
+  const trackingCode = normalizedLoad?.trackingCode || '';
 
   const handleCopyHandoverPin = async (kind: 'pickup' | 'delivery', pin: string) => {
     const ok = await copyPinSafely(pin);
@@ -143,42 +166,51 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
   };
 
   useEffect(() => {
-    if (!load) return;
-    const effectiveStatus = load.reassignedAt
-      ? load.status || booking?.status
-      : booking?.status || load.status;
-    const currentPartner = extractAuthoritativePartnerFields(load, booking);
-    setControlStatus(mapLoadStatusToControlStatus(effectiveStatus));
-    setSelectedPartnerId(currentPartner.partnerId || '');
-    setSelectedVehicleId(currentPartner.vehicleId || '');
-    setPickupCity(load.pickup?.city || '');
-    setPickupAddress(load.pickup?.address || '');
-    setPickupLat(Number(load.pickupLat ?? load.pickup?.lat ?? 26.1445));
-    setPickupLng(Number(load.pickupLng ?? load.pickup?.lng ?? 91.7362));
-    setDropCity(load.delivery?.city || '');
-    setDropAddress(load.delivery?.address || '');
-    setDropLat(Number(load.dropLat ?? load.delivery?.lat ?? 24.8333));
-    setDropLng(Number(load.dropLng ?? load.delivery?.lng ?? 92.7789));
-    setPlannedDistanceKm(String(load.estimatedDistanceKm || ''));
+    if (!load || !normalizedLoad) return;
+    setControlStatus(normalizedLoad.controlStatus);
+    setSelectedPartnerId(normalizedLoad.partnerId || '');
+    setSelectedVehicleId(normalizedLoad.vehicleId || '');
+    setPickupCity(normalizedLoad.pickupCity || '');
+    setPickupAddress(normalizedLoad.pickupAddress || '');
+    setPickupLat(normalizedLoad.pickupLat);
+    setPickupLng(normalizedLoad.pickupLng);
+    setDropCity(normalizedLoad.dropCity || '');
+    setDropAddress(normalizedLoad.dropAddress || '');
+    setDropLat(normalizedLoad.dropLat);
+    setDropLng(normalizedLoad.dropLng);
+    setPlannedDistanceKm(String(normalizedLoad.distanceKm || ''));
     setEtaText(
       load.etaText ||
         booking?.liveEta?.formattedDuration ||
         (load.estimatedDurationHours ? `~${load.estimatedDurationHours} hrs` : '')
     );
-    setFreightRateInr(String(booking?.totalAgreedAmountInr || load.targetBudgetInr || ''));
-    setGoodsDescription(load.goodsDescription || '');
-    setCancellationReason(load.cancellationReason || '');
+    setFreightRateInr(String(normalizedLoad.freightAmountInr || ''));
+    setGoodsDescription(normalizedLoad.goodsDescription || '');
+    setCancellationReason(normalizedLoad.cancellationReason || '');
     setShowCancelConfirm(false);
-  }, [load, booking]);
+    setPodPreviewError(false);
+  }, [load, booking, normalizedLoad]);
 
-  const sortedPartners = useMemo(() => {
-    return [...partners].sort((a, b) => {
-      const aVer = a.kycStatus === 'APPROVED' || a.isVerified ? 0 : 1;
-      const bVer = b.kycStatus === 'APPROVED' || b.isVerified ? 0 : 1;
-      if (aVer !== bVer) return aVer - bVer;
-      return (a.name || '').localeCompare(b.name || '');
-    });
-  }, [partners]);
+  const normalizedPartners = useMemo<NormalizedPartnerRecord[]>(
+    () =>
+      partners
+        .map((p) => normalizePartner(p, vehicles))
+        .sort((a, b) => {
+          if (a.isVerified !== b.isVerified) return a.isVerified ? -1 : 1;
+          return a.name.localeCompare(b.name);
+        }),
+    [partners, vehicles]
+  );
+
+  const verifiedPartners = useMemo(
+    () => normalizedPartners.filter((p) => p.isVerified && !p.isBlocked),
+    [normalizedPartners]
+  );
+
+  const otherPartners = useMemo(
+    () => normalizedPartners.filter((p) => !p.isVerified || p.isBlocked),
+    [normalizedPartners]
+  );
 
   const partnerVehicles = useMemo(() => {
     if (!selectedPartnerId) return vehicles;
@@ -257,11 +289,12 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
     setSaving(true);
     try {
       const nowIso = new Date().toISOString();
-      const prevPartner = extractAuthoritativePartnerFields(load, booking);
+      const prevPartnerId = normalizedLoad?.partnerId || '';
+      const prevVehicleId = normalizedLoad?.vehicleId || '';
       const partnerChanged = Boolean(
-        selectedPartnerId && selectedPartnerId !== prevPartner.partnerId
+        selectedPartnerId && selectedPartnerId !== prevPartnerId
       );
-      const partnerUnassigned = !selectedPartnerId && Boolean(prevPartner.partnerId);
+      const partnerUnassigned = !selectedPartnerId && Boolean(prevPartnerId);
 
       // Cleanly reset status to 'assigned' when reassigning an open/assigned/reached-pickup load
       const effectiveControlStatus: ControlTowerLoadStatus =
@@ -333,7 +366,7 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
         if (instant.success && instant.bookingId) {
           activeBookingId = instant.bookingId;
         }
-      } else if (activeBookingId && (partnerChanged || selectedVehicleId !== prevPartner.vehicleId) && selectedPartnerId && selectedPartner) {
+      } else if (activeBookingId && (partnerChanged || selectedVehicleId !== prevVehicleId) && selectedPartnerId && selectedPartner) {
         logisticsStore.assignDriverAndVehicleToBooking(
           activeBookingId,
           newVehicleId,
@@ -397,7 +430,11 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
       const cancelReason = cancellationReason.trim() || 'Cancelled by Admin / Shipper';
 
       const loadUpdates: Record<string, any> = {
-        status: isCancelling ? 'CANCELLED' : canonicalStatus,
+        status: isCancelling
+          ? 'CANCELLED'
+          : canonicalStatus === 'assigned'
+          ? 'ASSIGNED'
+          : canonicalStatus,
         pickup: updatedPickup,
         delivery: updatedDelivery,
         pickupLat: updatedPickup.lat,
@@ -421,7 +458,11 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
         data: {
           ...prevNestedData,
           ...atomicPartnerFields,
-          status: isCancelling ? 'CANCELLED' : canonicalStatus === 'assigned' ? 'ASSIGNED' : canonicalStatus,
+          status: isCancelling
+            ? 'CANCELLED'
+            : canonicalStatus === 'assigned'
+            ? 'ASSIGNED'
+            : canonicalStatus,
           ...(isCancelling
             ? {
                 cancellationReason: cancelReason,
@@ -519,7 +560,7 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
       await logisticsStore.forceLiveRefresh();
       if (partnerChanged && selectedPartner) {
         showToast(`Load reassigned to ${selectedPartner.name} — Synced`, 'success');
-      } else if (selectedPartner && !prevPartner.partnerId) {
+      } else if (selectedPartner && !prevPartnerId) {
         showToast(`Load assigned to ${selectedPartner.name} — Synced`, 'success');
       } else {
         showToast(`Load ${trackingCode || load.id} updated and synced to Supabase.`, 'success');
@@ -594,16 +635,19 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
     }
   };
 
+  const isCancelledNow = controlStatus === 'cancelled' || Boolean(normalizedLoad?.isCancelled);
+
   return (
+    <>
     <div className="fixed inset-0 z-[110] bg-slate-950/60 backdrop-blur-[2px] flex justify-end">
       <div className="bg-white w-full max-w-2xl h-full flex flex-col border-l border-slate-200 shadow-2xl">
         {/* Drawer Header */}
         <div className="px-6 py-4 bg-[#111318] text-white flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-[11px] text-slate-400">
-              <span>Load Control Drawer</span>
+              <span>Shipment Control Drawer</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono text-slate-200">{load.id}</span>
+              <span className="font-mono font-bold text-amber-300 tabular-nums">{trackingCode}</span>
               {booking?.id && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -612,18 +656,29 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
               )}
             </div>
             <h3 className="text-base font-bold text-white truncate mt-0.5">
-              {load.pickup?.city || 'Origin'} → {load.delivery?.city || 'Destination'} · {load.customerName}
+              {normalizedLoad?.pickupCity || 'Origin'} → {normalizedLoad?.dropCity || 'Destination'} · {normalizedLoad?.shipperName || load.customerName}
             </h3>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <a
+              href={buildShipperTrackingWhatsAppUrl(load)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+              title="Send live tracking link to shipper on WhatsApp"
+            >
+              <WhatsAppIcon className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Shipper Track</span>
+            </a>
+            <a
               href={buildTransporterWhatsAppShareUrl(load)}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3 py-1.5 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+              title="Broadcast load to Transporter WhatsApp group"
             >
-              <WhatsAppIcon className="w-3.5 h-3.5" />
-              <span>Share Load</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Broadcast</span>
             </a>
             <button
               type="button"
@@ -644,7 +699,22 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
 
         {/* Drawer Form Body */}
         <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
-          {/* Security Handover PINs (Operations Support) */}
+          {/* Security Handover PINs (Hidden / Disabled on Cancelled Shipments) */}
+          {isCancelledNow ? (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-rose-800 font-bold text-xs">
+                  <Ban className="w-4 h-4 shrink-0" />
+                  <span>Shipment Cancelled — Handover PINs &amp; Driver Contact Disabled</span>
+                </div>
+                <span className="font-mono text-[11px] font-bold text-rose-700">{trackingCode}</span>
+              </div>
+              <p className="text-[11px] text-rose-700">
+                Pickup &amp; Delivery PINs are hidden and the assigned driver&apos;s phone number is masked across Customer /track and Shipper Dashboard.
+                {normalizedLoad?.cancellationReason ? ` Reason: ${normalizedLoad.cancellationReason}` : ''}
+              </p>
+            </div>
+          ) : (
           <div className="rounded-xl bg-[#0B1120] text-white p-4 border border-slate-800 space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
@@ -785,10 +855,39 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
               </div>
             </div>
           </div>
+          )}
 
-          {/* Section 1: Live Trip Status & Metrics */}
+          {/* Section 1: Live Trip Status & Emergency Manual Override */}
           <div className="space-y-3">
-            <h4 className="text-xs font-bold text-slate-900">Trip Status &amp; Dispatch Details</h4>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-xs font-bold text-slate-900">Trip Status &amp; Dispatch Details</h4>
+              {canEdit && (
+                <div className="flex flex-wrap items-center gap-1">
+                  {(
+                    [
+                      { key: 'open', label: 'OPEN' },
+                      { key: 'assigned', label: 'ASSIGNED' },
+                      { key: 'in_transit', label: 'IN_TRANSIT' },
+                      { key: 'delivered', label: 'DELIVERED' }
+                    ] as Array<{ key: ControlTowerLoadStatus; label: string }>
+                  ).map((btn) => (
+                    <button
+                      key={btn.key}
+                      type="button"
+                      onClick={() => setControlStatus(btn.key)}
+                      className={`px-2 py-1 rounded text-[10px] font-mono font-bold border transition cursor-pointer ${
+                        controlStatus === btn.key
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                      title={`Emergency manual override to ${btn.label}`}
+                    >
+                      {btn.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">Live Trip Status</label>
@@ -898,17 +997,31 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:border-[#E83E83] disabled:bg-slate-100"
                 >
                   <option value="">-- Unassigned --</option>
-                  {sortedPartners.map((p) => {
-                    const verifiedLabel =
-                      p.kycStatus === 'APPROVED' || p.isVerified ? 'Verified' : p.kycStatus || 'Pending';
-                    const holdWarn = p.hasUnpaidCommission ? ' [Comm. Hold]' : '';
-                    return (
-                      <option key={p.id} value={p.id}>
-                        {p.name || p.id} ({p.phone}) · {verifiedLabel}
-                        {holdWarn}
-                      </option>
-                    );
-                  })}
+                  {verifiedPartners.length > 0 && (
+                    <optgroup label={`Verified Partners (${verifiedPartners.length})`}>
+                      {verifiedPartners.map((p) => {
+                        const vehSummary = [p.vehicleNumber, p.vehicleCategory].filter(Boolean).join(' · ');
+                        const holdWarn = p.hasUnpaidCommission ? ' [Comm. Hold]' : '';
+                        return (
+                          <option key={p.id} value={p.id}>
+                            {p.name} · {p.mobile}{vehSummary ? ` · ${vehSummary}` : ''}{holdWarn}
+                          </option>
+                        );
+                      })}
+                    </optgroup>
+                  )}
+                  {otherPartners.length > 0 && (
+                    <optgroup label={`Pending / Other Partners (${otherPartners.length})`}>
+                      {otherPartners.map((p) => {
+                        const vehSummary = [p.vehicleNumber, p.vehicleCategory].filter(Boolean).join(' · ');
+                        return (
+                          <option key={p.id} value={p.id}>
+                            {p.name} · {p.mobile}{vehSummary ? ` · ${vehSummary}` : ''} [{p.kycStatus}]
+                          </option>
+                        );
+                      })}
+                    </optgroup>
+                  )}
                 </select>
               </div>
               <div>
@@ -926,6 +1039,165 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
                     </option>
                   ))}
                 </select>
+              </div>
+            </div>
+          </div>
+
+          <hr className="border-slate-200" />
+
+          {/* Section 2B: e-POD Photo Verification & Live GPS Inspection */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                <Camera className="w-3.5 h-3.5 text-slate-500" />
+                <span>e-POD Photo &amp; Live GPS Telemetry Inspection</span>
+              </h4>
+              {normalizedLoad && normalizedLoad.podDocs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPodLightboxInitialKey(normalizedLoad.podDocs[0].key);
+                    setPodLightboxOpen(true);
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5 text-[#E83E83]" />
+                  <span>Inspect Full-Res e-POD ({normalizedLoad.podDocs.length})</span>
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* e-POD Preview Card */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5">
+                    <FileCheck2 className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Delivery e-POD</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-500">
+                    {normalizedLoad?.podUrl ? 'Uploaded' : 'Awaiting Upload'}
+                  </span>
+                </div>
+
+                {normalizedLoad?.podUrl && !podPreviewError ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPodLightboxInitialKey(normalizedLoad.podDocs[0]?.key || 'pod_photo');
+                      setPodLightboxOpen(true);
+                    }}
+                    className="group relative block w-full h-36 rounded-lg overflow-hidden border border-slate-200 bg-slate-900 cursor-pointer"
+                    title="Click to zoom full-resolution e-POD"
+                  >
+                    <img
+                      src={normalizedLoad.podUrl}
+                      alt={`e-POD for ${trackingCode}`}
+                      referrerPolicy="no-referrer"
+                      onError={() => setPodPreviewError(true)}
+                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-150"
+                    />
+                    <span className="absolute bottom-2 right-2 px-2 py-1 rounded-md bg-slate-950/80 text-white text-[10px] font-semibold inline-flex items-center gap-1">
+                      <Eye className="w-3 h-3" />
+                      <span>Zoom Full-Res</span>
+                    </span>
+                  </button>
+                ) : (
+                  <div className="h-36 rounded-lg border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center text-center p-3 text-slate-500">
+                    <Camera className="w-6 h-6 text-slate-300 mb-1.5" />
+                    <span className="text-[11px] font-medium text-slate-600">
+                      {podPreviewError ? 'Preview unavailable inline' : 'No e-POD photo uploaded yet'}
+                    </span>
+                    {normalizedLoad?.podUrl && (
+                      <a
+                        href={normalizedLoad.podUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1.5 text-[11px] font-semibold text-[#E83E83] hover:underline inline-flex items-center gap-1"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>Open Original Link</span>
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                {normalizedLoad && normalizedLoad.podDocs.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    {normalizedLoad.podDocs.map((doc) => (
+                      <button
+                        key={doc.key}
+                        type="button"
+                        onClick={() => {
+                          setPodLightboxInitialKey(doc.key);
+                          setPodLightboxOpen(true);
+                        }}
+                        className="px-2 py-1 rounded border border-slate-200 bg-white hover:border-[#E83E83] text-[10px] font-semibold text-slate-700 cursor-pointer"
+                      >
+                        {doc.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Live GPS Telemetry Card */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex flex-col justify-between gap-2.5">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5">
+                      <Radio className="w-3.5 h-3.5 text-sky-600" />
+                      <span>Live Truck GPS</span>
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-500">
+                      {normalizedLoad?.driverLocation ? 'Signal Active' : 'No Ping Yet'}
+                    </span>
+                  </div>
+
+                  {normalizedLoad?.driverLocation ? (
+                    <div className="space-y-1.5 text-[11px]">
+                      <div className="font-mono font-semibold text-slate-900 tabular-nums">
+                        {normalizedLoad.driverLocation.lat.toFixed(5)}, {normalizedLoad.driverLocation.lng.toFixed(5)}
+                      </div>
+                      {normalizedLoad.driverLocation.updatedAt && (
+                        <div className="text-slate-500 font-mono text-[10px] tabular-nums">
+                          Last ping: {formatIstDateTime(normalizedLoad.driverLocation.updatedAt)}
+                        </div>
+                      )}
+                      {typeof normalizedLoad.driverLocation.speedKmph === 'number' && (
+                        <div className="text-slate-600 font-mono text-[10px] tabular-nums">
+                          Speed: {Math.round(normalizedLoad.driverLocation.speedKmph)} km/h
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      Driver GPS coordinates appear automatically once the assigned partner starts transit in the Partner App.
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {normalizedLoad?.driverLocation && (
+                    <a
+                      href={`https://www.google.com/maps?q=${normalizedLoad.driverLocation.lat},${normalizedLoad.driverLocation.lng}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-white text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <MapPin className="w-3 h-3" />
+                      <span>Open GPS in Maps</span>
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowMapPicker((v) => !v)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Navigation className="w-3 h-3 text-[#E83E83]" />
+                    <span>{showMapPicker ? 'Hide Route Map' : 'Inspect Route Map'}</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -1070,7 +1342,14 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
                   <LiveTelemetryFallbackMap
                     pickup={{ lat: pickupLat, lng: pickupLng, city: pickupCity, address: pickupAddress }}
                     drop={{ lat: dropLat, lng: dropLng, city: dropCity, address: dropAddress }}
-                    currentLocation={null}
+                    currentLocation={
+                      normalizedLoad?.driverLocation
+                        ? {
+                            lat: normalizedLoad.driverLocation.lat,
+                            lng: normalizedLoad.driverLocation.lng
+                          }
+                        : null
+                    }
                     pickerMode={activePinMode}
                     draggablePins={canEdit}
                     onMapClick={(lat, lng) => {
@@ -1170,5 +1449,15 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
         </div>
       </div>
     </div>
+
+    <DocumentLightboxModal
+      isOpen={podLightboxOpen}
+      title={`${trackingCode} — Trip e-POD & Delivery Proofs`}
+      subtitle={`${normalizedLoad?.pickupCity || ''} → ${normalizedLoad?.dropCity || ''} · ${normalizedLoad?.shipperName || ''}`}
+      documents={normalizedLoad?.podDocs || []}
+      initialDocKey={podLightboxInitialKey}
+      onClose={() => setPodLightboxOpen(false)}
+    />
+    </>
   );
 };

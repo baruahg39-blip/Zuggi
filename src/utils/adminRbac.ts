@@ -101,19 +101,19 @@ export const ADMIN_ROLE_PRESETS: Record<
   }
 };
 
-export function isSuperAdminUser(user?: User | null): boolean {
+export function isPrimarySuperAdminOwner(user?: User | null): boolean {
   if (!user || user.role !== 'admin') return false;
   const email = String(user.email || '').trim().toLowerCase();
   const phone10 = String(user.phone || '').replace(/\D/g, '').slice(-10);
-  if (
+  return (
     email === SUPER_ADMIN_EMAIL.toLowerCase() ||
     user.id === 'owner_baruahg39' ||
-    user.id.includes('owner') ||
     phone10 === SUPER_ADMIN_PHONE_10
-  ) {
-    return true;
-  }
-  return String(user.designation || '').trim().toLowerCase() === 'super admin';
+  );
+}
+
+export function isSuperAdminUser(user?: User | null): boolean {
+  return isPrimarySuperAdminOwner(user);
 }
 
 export function normalizeSuperAdminIdentity<T extends User | null | undefined>(user: T): T {
@@ -151,7 +151,7 @@ export function resolveEffectivePermissions(user?: User | null): AdminPermission
     };
   }
 
-  if (isSuperAdminUser(user)) {
+  if (isPrimarySuperAdminOwner(user)) {
     return { ...ADMIN_ROLE_PRESETS['Super Admin'].permissions };
   }
 
@@ -162,6 +162,11 @@ export function resolveEffectivePermissions(user?: User | null): AdminPermission
   const raw = user.permissions || {};
   const result = {} as AdminPermissionsMap;
   for (const item of ADMIN_NAV_ITEMS) {
+    if (item.key === 'staff_roles') {
+      // Strictly restricted to Primary Super Admin (Gunjan Pandit: 9678944132 / baruahg39@gmail.com)
+      result.staff_roles = { view: false, edit: false };
+      continue;
+    }
     const entry = raw[item.key];
     if (entry && typeof entry === 'object') {
       const edit = Boolean(entry.edit);

@@ -5,6 +5,8 @@ import {
   Eye,
   FileText,
   Loader2,
+  PauseCircle,
+  PlayCircle,
   Save,
   ShieldAlert,
   Truck,
@@ -27,10 +29,11 @@ import {
 } from '../../services/driveUpload';
 import { DocumentLightboxModal, type LightboxDocItem } from './DocumentLightboxModal';
 import { showToast } from '../shared/Toast';
-import { extractPartnerKycFields, resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
+import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
+import { normalizeDocumentUrl, normalizePartner } from '../../utils/adminNormalizer';
 import { formatIstDateTime } from '../../utils/dateTime';
 
-type DocKey = 'rc' | 'dl' | 'pan' | 'aadhaar' | 'selfie';
+type DocKey = 'dl' | 'pan' | 'aadhaar' | 'rc' | 'insurance' | 'selfie';
 
 interface AdminPartnerKycDrawerProps {
   partner: User | null;
@@ -41,29 +44,13 @@ interface AdminPartnerKycDrawerProps {
 }
 
 const DOC_META: Array<{ key: DocKey; label: string; numberLabel?: string }> = [
-  { key: 'rc', label: 'Vehicle RC', numberLabel: 'RC Registration No.' },
   { key: 'dl', label: 'Driving License (DL)', numberLabel: 'DL Number' },
   { key: 'pan', label: 'PAN Card', numberLabel: 'PAN Number' },
   { key: 'aadhaar', label: 'Aadhaar Card', numberLabel: 'Aadhaar Number' },
-  { key: 'selfie', label: 'Profile Photo / Selfie' }
+  { key: 'rc', label: 'Vehicle RC', numberLabel: 'RC Registration No.' },
+  { key: 'insurance', label: 'Vehicle Insurance' },
+  { key: 'selfie', label: 'Live Selfie / Profile Photo' }
 ];
-
-function inferDefaultDocStatus(
-  user: User,
-  vehicle: CommercialVehicle | null | undefined,
-  key: DocKey
-): KycDocVerificationState {
-  const saved = user.kycDocStatuses?.[key];
-  if (saved) return saved;
-  if (key === 'rc' && vehicle) {
-    if (vehicle.verificationStatus === 'verified') return 'verified';
-    if (vehicle.verificationStatus === 'rejected') return 'rejected';
-    return 'pending';
-  }
-  if (user.kycStatus === 'VERIFIED' || user.kycStatus === 'APPROVED' || user.isVerified) return 'verified';
-  if (user.kycStatus === 'REJECTED') return 'rejected';
-  return 'pending';
-}
 
 export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
   partner,
@@ -82,34 +69,38 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
   const [pendingCommissionAmount, setPendingCommissionAmount] = useState<string>('0');
   const [statusReason, setStatusReason] = useState<string>('');
 
-  // Document URLs, Numbers, Statuses, Notes
+  // Document URLs, Numbers, Statuses, Notes (all 6 required KYC documents)
   const [docUrls, setDocUrls] = useState<Record<DocKey, string>>({
-    rc: '',
     dl: '',
     pan: '',
     aadhaar: '',
+    rc: '',
+    insurance: '',
     selfie: ''
   });
-  const [docNumbers, setDocNumbers] = useState<Record<Exclude<DocKey, 'selfie'>, string>>({
+  const [docNumbers, setDocNumbers] = useState<Record<'rc' | 'dl' | 'pan' | 'aadhaar', string>>({
     rc: '',
     dl: '',
     pan: '',
     aadhaar: ''
   });
   const [docStatuses, setDocStatuses] = useState<Record<DocKey, KycDocVerificationState>>({
-    rc: 'pending',
     dl: 'pending',
     pan: 'pending',
     aadhaar: 'pending',
+    rc: 'pending',
+    insurance: 'pending',
     selfie: 'pending'
   });
   const [docNotes, setDocNotes] = useState<Record<DocKey, string>>({
-    rc: '',
     dl: '',
     pan: '',
     aadhaar: '',
+    rc: '',
+    insurance: '',
     selfie: ''
   });
+  const [brokenThumbs, setBrokenThumbs] = useState<Partial<Record<DocKey, boolean>>>({});
 
   // Bank Details
   const [accountHolderName, setAccountHolderName] = useState('');
@@ -133,77 +124,79 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
   const [rejectDraftReason, setRejectDraftReason] = useState('');
   const rejectInputRef = useRef<HTMLInputElement | null>(null);
   const [saving, setSaving] = useState(false);
-  const [savingMode, setSavingMode] = useState<'save' | 'approve' | 'reject' | null>(null);
+  const [savingMode, setSavingMode] = useState<'save' | 'approve' | 'reject' | 'hold_toggle' | null>(
+    null
+  );
   const [uploadingDocKey, setUploadingDocKey] = useState<DocKey | null>(null);
 
   useEffect(() => {
     if (!partner) return;
-    const normalizedKyc = extractPartnerKycFields(partner, vehicle);
+    const norm = normalizePartner(partner, vehicle ? [vehicle] : []);
 
-    setName(partner.name || '');
-    setPhone(partner.phone || '');
-    setEmail(partner.email || '');
-    setCity(partner.city || '');
-    const derivedStatus: 'verified' | 'pending' | 'rejected' | 'blocked' | 'commission_hold' =
-      partner.accountStatus ||
-      (partner.isBlocked
-        ? 'blocked'
-        : partner.hasUnpaidCommission
-        ? 'commission_hold'
-        : partner.kycStatus === 'VERIFIED' || partner.kycStatus === 'APPROVED' || partner.isVerified
-        ? 'verified'
-        : partner.kycStatus === 'REJECTED'
-        ? 'rejected'
-        : 'pending');
-    setAccountStatus(derivedStatus);
-    setPendingCommissionAmount(String(partner.pendingCommissionAmount || 0));
-    const existingReason = partner.blockedReason || partner.kycRejectionReason || '';
+    setName(norm.name || '');
+    setPhone(norm.mobile || '');
+    setEmail(norm.email || '');
+    setCity(norm.city || '');
+    setAccountStatus(norm.accountStatus);
+    setPendingCommissionAmount(String(norm.pendingCommissionAmount || 0));
+    const existingReason = norm.blockedReason || norm.kycRejectionReason || '';
     setStatusReason(existingReason);
-    setRejectDraftReason(partner.kycRejectionReason || '');
+    setRejectDraftReason(norm.kycRejectionReason || '');
     setShowRejectPrompt(false);
+    setBrokenThumbs({});
 
     setDocUrls({
-      rc: normalizedKyc.rcUrl,
-      dl: normalizedKyc.dlUrl,
-      pan: normalizedKyc.panUrl,
-      aadhaar: normalizedKyc.aadhaarUrl,
-      selfie: normalizedKyc.selfieUrl
+      dl: norm.dlDoc,
+      pan: norm.panDoc,
+      aadhaar: norm.aadhaarDoc,
+      rc: norm.rcDoc,
+      insurance: norm.insuranceDoc,
+      selfie: norm.selfieDoc
     });
     setDocNumbers({
-      rc: normalizedKyc.rcNumber,
-      dl: normalizedKyc.dlNumber,
-      pan: normalizedKyc.pan,
-      aadhaar: normalizedKyc.aadhaarNumber
+      rc: norm.rcNumber || norm.vehicleNumber,
+      dl: norm.dlNumber,
+      pan: norm.panNumber,
+      aadhaar: norm.aadhaarNumber
     });
-    setDlExpiry(normalizedKyc.dlExpiry);
+    setDlExpiry(norm.dlExpiry);
     setDocStatuses({
-      rc: inferDefaultDocStatus(partner, vehicle, 'rc'),
-      dl: inferDefaultDocStatus(partner, vehicle, 'dl'),
-      pan: inferDefaultDocStatus(partner, vehicle, 'pan'),
-      aadhaar: inferDefaultDocStatus(partner, vehicle, 'aadhaar'),
-      selfie: inferDefaultDocStatus(partner, vehicle, 'selfie')
+      dl: norm.docStatuses.dl,
+      pan: norm.docStatuses.pan,
+      aadhaar: norm.docStatuses.aadhaar,
+      rc: norm.docStatuses.rc,
+      insurance: norm.docStatuses.insurance,
+      selfie: norm.docStatuses.selfie
     });
     setDocNotes({
-      rc: partner.kycDocNotes?.rc || vehicle?.rejectionReason || '',
-      dl: partner.kycDocNotes?.dl || '',
-      pan: partner.kycDocNotes?.pan || '',
-      aadhaar: partner.kycDocNotes?.aadhaar || '',
-      selfie: partner.kycDocNotes?.selfie || ''
+      dl: norm.docNotes.dl,
+      pan: norm.docNotes.pan,
+      aadhaar: norm.docNotes.aadhaar,
+      rc: norm.docNotes.rc,
+      insurance: norm.docNotes.insurance,
+      selfie: norm.docNotes.selfie
     });
 
-    setAccountHolderName(partner.bankDetails?.accountHolderName || partner.name || '');
-    setBankName(partner.bankDetails?.bankName || '');
-    setAccountNumber(partner.bankDetails?.accountNumber || '');
-    setIfscCode(partner.bankDetails?.ifscCode || '');
-    setUpiId(partner.bankDetails?.upiId || '');
+    setAccountHolderName(norm.accountHolderName || norm.name || '');
+    setBankName(norm.bankName || '');
+    setAccountNumber(norm.bankAccount || '');
+    setIfscCode(norm.ifsc || '');
+    setUpiId(norm.upiId || '');
 
-    setVehicleReg(vehicle?.registrationNumber || normalizedKyc.rcNumber || '');
-    setVehicleCategory(vehicle?.category || 'eicher_17ft');
-    setVehicleModel(vehicle?.modelName || '');
+    setVehicleReg(norm.vehicleNumber || norm.rcNumber || '');
+    const matchedCategory = VEHICLE_CATEGORIES.find((c) => c.id === norm.vehicleCategory)?.id;
+    setVehicleCategory((matchedCategory as VehicleCategoryType) || vehicle?.category || 'eicher_17ft');
+    setVehicleModel(norm.vehicleModel || vehicle?.modelName || '');
     setVehicleCapacityTons(
-      vehicle ? String(vehicle.capacityTons || Number((vehicle.capacityKg / 1000).toFixed(1))) : ''
+      norm.vehicleCapacityTons
+        ? String(norm.vehicleCapacityTons)
+        : vehicle
+        ? String(vehicle.capacityTons || Number((vehicle.capacityKg / 1000).toFixed(1)))
+        : ''
     );
-    setVehicleBodyType(vehicle?.bodyType || 'open');
+    setVehicleBodyType(
+      (vehicle?.bodyType || norm.vehicleBodyType || 'open') as CommercialVehicle['bodyType']
+    );
     setVehiclePermit(vehicle?.permitType || 'all_northeast');
   }, [partner, vehicle]);
 
@@ -228,13 +221,15 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
         dl: 'DL',
         pan: 'PAN',
         aadhaar: 'Aadhaar',
+        insurance: 'Insurance',
         selfie: 'Selfie'
       };
       const result = await uploadToGoogleDrive(file, {
         folder: 'Partner_KYC',
         fileName: `${partnerCode}_${labelMap[key]}.jpg`
       });
-      setDocUrls((prev) => ({ ...prev, [key]: result.url }));
+      setDocUrls((prev) => ({ ...prev, [key]: normalizeDocumentUrl(result.url) }));
+      setBrokenThumbs((prev) => ({ ...prev, [key]: false }));
       showToast(
         result.uploadedToDrive
           ? `${DOC_META.find((m) => m.key === key)?.label} uploaded to Google Drive. Click Save to sync.`
@@ -248,8 +243,11 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
     }
   };
 
+  const isCurrentlyHeldOrSuspended =
+    accountStatus === 'blocked' || accountStatus === 'commission_hold';
+
   const persistPartnerKyc = async (
-    mode: 'save' | 'approve' | 'reject',
+    mode: 'save' | 'approve' | 'reject' | 'hold_toggle',
     explicitRejectionReason?: string
   ) => {
     if (!canEdit || saving) return;
@@ -268,18 +266,32 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
     }
 
     const nextAccountStatus: 'verified' | 'pending' | 'rejected' | 'blocked' | 'commission_hold' =
-      mode === 'approve' ? 'verified' : mode === 'reject' ? 'rejected' : accountStatus;
+      mode === 'approve'
+        ? 'verified'
+        : mode === 'reject'
+        ? 'rejected'
+        : mode === 'hold_toggle'
+        ? isCurrentlyHeldOrSuspended
+          ? 'verified'
+          : 'blocked'
+        : accountStatus;
 
     const nextDocStatuses: Record<DocKey, KycDocVerificationState> =
       mode === 'approve'
         ? {
-            rc: 'verified',
             dl: 'verified',
             pan: 'verified',
             aadhaar: 'verified',
+            rc: 'verified',
+            insurance: 'verified',
             selfie: 'verified'
           }
         : docStatuses;
+
+    const holdReason =
+      mode === 'hold_toggle' && nextAccountStatus === 'blocked'
+        ? statusReason.trim() || 'Placed on Hold / Suspended by Admin Control Tower'
+        : statusReason.trim();
 
     if (mode === 'approve') {
       setDocStatuses(nextDocStatuses);
@@ -288,6 +300,9 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
     } else if (mode === 'reject') {
       setAccountStatus('rejected');
       setStatusReason(finalRejectReason);
+    } else if (mode === 'hold_toggle') {
+      setAccountStatus(nextAccountStatus);
+      setStatusReason(nextAccountStatus === 'blocked' ? holdReason : '');
     }
 
     setSaving(true);
@@ -298,10 +313,13 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
           ? 'VERIFIED'
           : nextAccountStatus === 'rejected'
           ? 'REJECTED'
+          : mode === 'hold_toggle' && partner.isVerified
+          ? 'VERIFIED'
           : 'PENDING';
       const isBlocked = nextAccountStatus === 'blocked';
       const hasUnpaidCommission =
-        nextAccountStatus === 'commission_hold' || Number(pendingCommissionAmount) > 0;
+        nextAccountStatus === 'commission_hold' ||
+        (nextAccountStatus !== 'verified' && Number(pendingCommissionAmount) > 0);
       const cleanPendingComm = Math.max(0, Math.round(Number(pendingCommissionAmount) || 0));
       const cleanDl = docNumbers.dl.trim().toUpperCase();
       const cleanPan = docNumbers.pan.trim().toUpperCase();
@@ -315,6 +333,7 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
         email: email.trim() || partner.email,
         city: city.trim() || partner.city,
         pan: cleanPan || undefined,
+        panNumber: cleanPan || undefined,
         dlNumber: cleanDl || undefined,
         dlExpiry: dlExpiry.trim() || undefined,
         aadhaarNumber: cleanAadhaar || undefined,
@@ -322,6 +341,8 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
         dlUrl: docUrls.dl.trim() || undefined,
         panUrl: docUrls.pan.trim() || undefined,
         aadhaarUrl: docUrls.aadhaar.trim() || undefined,
+        rcUrl: docUrls.rc.trim() || undefined,
+        insuranceUrl: docUrls.insurance.trim() || undefined,
         selfieUrl: docUrls.selfie.trim() || undefined,
         avatarUrl: docUrls.selfie.trim() || partner.avatarUrl,
         kycDocStatuses: nextDocStatuses,
@@ -334,7 +355,7 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
         kycRejectionReason: nextAccountStatus === 'rejected' ? finalRejectReason : '',
         isBlocked,
         blockedReason:
-          isBlocked || nextAccountStatus === 'commission_hold' ? statusReason.trim() : '',
+          isBlocked || nextAccountStatus === 'commission_hold' ? holdReason : '',
         hasUnpaidCommission,
         pendingCommissionAmount: cleanPendingComm,
         bankDetails: {
@@ -375,6 +396,7 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
             bodyType: vehicleBodyType,
             permitType: vehiclePermit,
             rcUrl: docUrls.rc.trim() || vehicle.rcUrl,
+            insuranceUrl: docUrls.insurance.trim() || vehicle.insuranceUrl,
             verificationStatus: vehVerStatus,
             rejectionReason:
               vehVerStatus === 'rejected' ? docNotes.rc || finalRejectReason : '',
@@ -410,6 +432,7 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
             isAvailable: nextAccountStatus === 'verified',
             verificationStatus: vehVerStatus,
             rcUrl: docUrls.rc.trim() || undefined,
+            insuranceUrl: docUrls.insurance.trim() || undefined,
             documents: [],
             assignedDriverId: partner.id,
             driverName: name.trim() || partner.name,
@@ -434,6 +457,13 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
           `${name || partner.id} KYC rejected with reason. Partner notified to re-upload.`,
           'info'
         );
+      } else if (mode === 'hold_toggle') {
+        showToast(
+          nextAccountStatus === 'blocked'
+            ? `${name || partner.id} placed on Hold / Suspended.`
+            : `${name || partner.id} hold lifted — partner reactivated.`,
+          'info'
+        );
       } else {
         showToast(`Partner ${name || partner.id} KYC & fleet details synced.`, 'success');
       }
@@ -454,18 +484,19 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
   };
 
   const displayPartnerId = resolveDisplayPartnerId(partner);
+  const selectedCategoryMeta = VEHICLE_CATEGORIES.find((c) => c.id === vehicleCategory);
   const lightboxDocs: LightboxDocItem[] = [
     ...DOC_META.map((m) => ({
       key: m.key,
       label: m.label,
-      url: docUrls[m.key] || null,
-      numberValue: m.key === 'selfie' ? null : docNumbers[m.key] || null
+      url: docUrls[m.key] ? normalizeDocumentUrl(docUrls[m.key]) : null,
+      numberValue:
+        m.key === 'selfie' || m.key === 'insurance'
+          ? null
+          : docNumbers[m.key] || null
     })),
-    ...(vehicle?.insuranceUrl
-      ? [{ key: 'insurance', label: 'Vehicle Insurance', url: vehicle.insuranceUrl }]
-      : []),
     ...(vehicle?.fitnessUrl
-      ? [{ key: 'fitness', label: 'Vehicle Fitness Certificate', url: vehicle.fitnessUrl }]
+      ? [{ key: 'fitness', label: 'Vehicle Fitness Certificate', url: normalizeDocumentUrl(vehicle.fitnessUrl) }]
       : [])
   ];
 
@@ -649,15 +680,20 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
 
             <hr className="border-slate-200" />
 
-            {/* All 5 KYC Documents */}
+            {/* All 6 KYC Documents */}
             <div className="space-y-3">
-              <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                <FileText className="w-3.5 h-3.5 text-slate-500" />
-                <span>KYC Document Verification (RC, DL, PAN, Aadhaar, Profile Photo)</span>
-              </h4>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-slate-500" />
+                  <span>KYC Verification (DL, PAN, Aadhaar, RC, Insurance, Live Selfie)</span>
+                </h4>
+                <span className="text-[11px] font-mono text-slate-500">
+                  {DOC_META.filter((m) => Boolean(docUrls[m.key])).length}/6 uploaded
+                </span>
+              </div>
 
-              {/* Partner-Entered KYC Identifiers Summary Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              {/* Partner-Entered KYC, Bank & Fleet Identifiers Summary Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                     DL Number
@@ -687,7 +723,22 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
                 </div>
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    Vehicle RC
+                    Bank A/C &amp; IFSC
+                  </div>
+                  <div className="font-mono text-xs font-bold text-slate-900 mt-0.5 break-all">
+                    {accountNumber ? (
+                      <>
+                        {accountNumber}
+                        {ifscCode ? <span className="text-slate-500 font-semibold"> · {ifscCode}</span> : null}
+                      </>
+                    ) : (
+                      <span className="text-slate-400 font-normal">Not entered</span>
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Vehicle No. (RC)
                   </div>
                   <div className="font-mono text-xs font-bold text-slate-900 mt-0.5 break-all">
                     {vehicleReg || docNumbers.rc || (
@@ -695,16 +746,29 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
                     )}
                   </div>
                 </div>
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Category &amp; Capacity
+                  </div>
+                  <div className="text-xs font-bold text-slate-900 mt-0.5 truncate">
+                    {selectedCategoryMeta?.name || vehicleCategory}
+                    {vehicleCapacityTons ? ` · ${vehicleCapacityTons}T` : ''}
+                  </div>
+                </div>
               </div>
 
               <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden">
                 {DOC_META.map((doc) => {
                   const status = docStatuses[doc.key];
-                  const url = docUrls[doc.key];
+                  const rawUrl = docUrls[doc.key];
+                  const url = rawUrl ? normalizeDocumentUrl(rawUrl) : '';
                   const isImage =
                     Boolean(url) &&
+                    !brokenThumbs[doc.key] &&
                     !url.startsWith('data:application/pdf') &&
                     !url.toLowerCase().endsWith('.pdf');
+                  const hasNumberField =
+                    doc.key === 'rc' || doc.key === 'dl' || doc.key === 'pan' || doc.key === 'aadhaar';
 
                   return (
                     <div key={doc.key} className="p-3.5 bg-white space-y-2.5">
@@ -717,13 +781,16 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
                             className={`w-11 h-11 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center shrink-0 ${
                               url ? 'cursor-pointer hover:ring-2 hover:ring-[#E83E83]' : 'cursor-default'
                             }`}
-                            title={url ? `Zoom ${doc.label}` : 'No file uploaded'}
+                            title={url ? `Zoom ${doc.label}` : 'Not Uploaded'}
                           >
                             {isImage ? (
                               <img
                                 src={url}
                                 alt={doc.label}
                                 referrerPolicy="no-referrer"
+                                onError={() =>
+                                  setBrokenThumbs((prev) => ({ ...prev, [doc.key]: true }))
+                                }
                                 className="w-full h-full object-cover"
                               />
                             ) : (
@@ -731,9 +798,18 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
                             )}
                           </button>
                           <div>
-                            <div className="font-bold text-slate-900">{doc.label}</div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-slate-900">{doc.label}</span>
+                              {!url && (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-500">
+                                  Not Uploaded
+                                </span>
+                              )}
+                            </div>
                             <div className="text-[11px] text-slate-500">
-                              {url ? 'Document uploaded · Click Preview to zoom' : 'No file uploaded yet'}
+                              {url
+                                ? 'Document uploaded · Click Preview to inspect & zoom'
+                                : 'No file uploaded by partner yet'}
                             </div>
                           </div>
                         </div>
@@ -800,13 +876,16 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {doc.key !== 'selfie' && doc.numberLabel && (
+                        {hasNumberField && doc.numberLabel && (
                           <input
                             type="text"
                             disabled={!canEdit}
-                            value={docNumbers[doc.key]}
+                            value={docNumbers[doc.key as 'rc' | 'dl' | 'pan' | 'aadhaar']}
                             onChange={(e) =>
-                              setDocNumbers((prev) => ({ ...prev, [doc.key]: e.target.value }))
+                              setDocNumbers((prev) => ({
+                                ...prev,
+                                [doc.key]: e.target.value
+                              }))
                             }
                             placeholder={doc.numberLabel}
                             className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-mono text-[11px] text-slate-900 disabled:opacity-70"
@@ -825,7 +904,7 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
                               : 'Verification note (optional)'
                           }
                           className={`px-2.5 py-1.5 rounded-lg border text-[11px] text-slate-900 disabled:opacity-70 ${
-                            doc.key === 'selfie' ? 'sm:col-span-2' : ''
+                            !hasNumberField ? 'sm:col-span-2' : ''
                           } ${
                             status === 'rejected'
                               ? 'border-rose-300 bg-rose-50/50'
@@ -1089,23 +1168,44 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer"
+                  className="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer"
                 >
                   Close
                 </button>
                 {canEdit && (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => {
-                      setShowRejectPrompt(true);
-                      setTimeout(() => rejectInputRef.current?.focus(), 40);
-                    }}
-                    className="px-3.5 py-2 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 disabled:opacity-50 text-rose-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <XCircle className="w-3.5 h-3.5" />
-                    <span>Reject KYC</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void persistPartnerKyc('hold_toggle')}
+                      className={`px-3 py-2 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                        isCurrentlyHeldOrSuspended
+                          ? 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
+                          : 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {savingMode === 'hold_toggle' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : isCurrentlyHeldOrSuspended ? (
+                        <PlayCircle className="w-3.5 h-3.5" />
+                      ) : (
+                        <PauseCircle className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isCurrentlyHeldOrSuspended ? 'Lift Hold / Reactivate' : 'Hold / Suspend'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => {
+                        setShowRejectPrompt(true);
+                        setTimeout(() => rejectInputRef.current?.focus(), 40);
+                      }}
+                      className="px-3 py-2 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 disabled:opacity-50 text-rose-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      <span>Reject KYC</span>
+                    </button>
+                  </>
                 )}
               </div>
 
@@ -1114,14 +1214,14 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
                   type="button"
                   disabled={!canEdit || saving}
                   onClick={(e) => void handleSave(e as any)}
-                  className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {savingMode === 'save' ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <Save className="w-3.5 h-3.5" />
                   )}
-                  <span>Save KYC &amp; Fleet Changes</span>
+                  <span>Save Changes</span>
                 </button>
                 {canEdit && (
                   <button
@@ -1148,7 +1248,7 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
         isOpen={lightboxOpen}
         title={`${partner.name || displayPartnerId} (${displayPartnerId}) — KYC Documents`}
         subtitle={`${partner.phone}${vehicleReg ? ` · ${vehicleReg}` : ''}`}
-        selfieUrl={docUrls.selfie || null}
+        selfieUrl={docUrls.selfie ? normalizeDocumentUrl(docUrls.selfie) : null}
         documents={lightboxDocs}
         initialDocKey={lightboxInitialKey}
         kycNumbers={{
@@ -1156,7 +1256,9 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
           dlExpiry,
           pan: docNumbers.pan,
           aadhaar: docNumbers.aadhaar,
-          rc: vehicleReg || docNumbers.rc
+          rc: vehicleReg || docNumbers.rc,
+          bankAccount: accountNumber,
+          ifsc: ifscCode
         }}
         onClose={() => setLightboxOpen(false)}
         onApprove={canEdit ? () => persistPartnerKyc('approve') : undefined}

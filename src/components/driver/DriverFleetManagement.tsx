@@ -16,6 +16,8 @@ import {
 import { CommercialVehicle, User, VehicleCategoryType, VehicleDocument } from '../../types';
 import { logisticsStore } from '../../services/store';
 import { zuggiOpsClient } from '../../services/zuggiOpsClient';
+import { uploadToGoogleDrive } from '../../services/driveUpload';
+import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 import { showToast } from '../shared/Toast';
 
 interface DriverFleetManagementProps {
@@ -24,21 +26,6 @@ interface DriverFleetManagementProps {
 }
 
 const ALLOWED_DOC_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf']);
-
-async function readDocAsDataUrl(file: File): Promise<string> {
-  if (!ALLOWED_DOC_TYPES.has((file.type || '').toLowerCase())) {
-    throw new Error('Only JPG, PNG, WebP, or PDF documents are supported.');
-  }
-  if (file.size > 5 * 1024 * 1024) {
-    throw new Error('Document file must be under 5 MB.');
-  }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read file.'));
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.readAsDataURL(file);
-  });
-}
 
 export const DriverFleetManagement: React.FC<DriverFleetManagementProps> = ({
   currentUser,
@@ -124,12 +111,32 @@ export const DriverFleetManagement: React.FC<DriverFleetManagementProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (!ALLOWED_DOC_TYPES.has((file.type || '').toLowerCase())) {
+      showToast('Only JPG, PNG, WebP, or PDF documents are supported.', 'error');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      showToast('Document file must be under 10 MB.', 'error');
+      return;
+    }
     try {
-      const dataUrl = await readDocAsDataUrl(file);
-      if (kind === 'rc') setRcUrl(dataUrl);
-      if (kind === 'insurance') setInsuranceUrl(dataUrl);
-      if (kind === 'fitness') setFitnessUrl(dataUrl);
-      showToast(`${kind.toUpperCase()} document uploaded.`, 'success');
+      const partnerCode = resolveDisplayPartnerId(currentUser);
+      const cleanReg = regNumber.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const docTag = kind === 'rc' ? 'RC' : kind === 'insurance' ? 'Insurance' : 'Fitness';
+      const fileName = cleanReg ? `${partnerCode}_${cleanReg}_${docTag}.jpg` : `${partnerCode}_${docTag}.jpg`;
+      const result = await uploadToGoogleDrive(file, {
+        folder: 'Partner_KYC',
+        fileName
+      });
+      if (kind === 'rc') setRcUrl(result.url);
+      if (kind === 'insurance') setInsuranceUrl(result.url);
+      if (kind === 'fitness') setFitnessUrl(result.url);
+      showToast(
+        result.uploadedToDrive
+          ? `${docTag} uploaded securely to Google Drive.`
+          : `${docTag} compressed and attached.`,
+        'success'
+      );
     } catch (err: any) {
       showToast(err?.message || 'Document upload failed.', 'error');
     }
@@ -546,6 +553,7 @@ export const DriverFleetManagement: React.FC<DriverFleetManagementProps> = ({
                   <img
                     src={assignDriverResult.selfieUrl}
                     alt={assignDriverResult.name}
+                    referrerPolicy="no-referrer"
                     className="w-12 h-12 rounded-xl object-cover border border-emerald-300 shrink-0"
                   />
                 ) : (
@@ -778,6 +786,7 @@ export const DriverFleetManagement: React.FC<DriverFleetManagementProps> = ({
                     <img
                       src={foundDriver.selfieUrl}
                       alt={foundDriver.name}
+                      referrerPolicy="no-referrer"
                       className="w-9 h-9 rounded-lg object-cover border border-emerald-300"
                     />
                   ) : (

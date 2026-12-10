@@ -40,6 +40,7 @@ import {
 } from './fcmClient';
 import { extractPartnerKycFields } from '../utils/partnerOnboarding';
 import { generateDistinctHandoverPins, resolveLoadHandoverPins } from '../utils/handoverPins';
+import { sanitizeOversizedImagesInRecord } from './driveUpload';
 import {
   DEFAULT_GEOFENCE_CONFIG,
   evaluateGeofenceCrossing,
@@ -898,6 +899,7 @@ class LogisticsStore {
         if (hydratedUser?.id && hydratedUser.role !== 'admin' && loadToSync.customerId !== hydratedUser.id) {
           loadToSync = this.updateLocalLoadOwner(loadToSync, hydratedUser);
         }
+        loadToSync = await sanitizeOversizedImagesInRecord(loadToSync);
 
         const postLoad = async (record: LoadItem) => {
           const headers = this.buildAuthHeaders(true);
@@ -1489,8 +1491,9 @@ class LogisticsStore {
   }
 
   public async saveUserAndSync(user: User, options?: { silent?: boolean }): Promise<CloudSyncResult> {
-    this.saveUser(user, { skipImmediateSync: true });
-    return this.syncToSupabase('zuggi_users', user, options);
+    const cleanUser = await sanitizeOversizedImagesInRecord(user);
+    this.saveUser(cleanUser, { skipImmediateSync: true });
+    return this.syncToSupabase('zuggi_users', cleanUser, options);
   }
 
   // --- Vehicles ---
@@ -1532,8 +1535,9 @@ class LogisticsStore {
   }
 
   public async saveVehicleAndSync(vehicle: CommercialVehicle, options?: { silent?: boolean }): Promise<CloudSyncResult> {
-    this.saveVehicle(vehicle, { skipImmediateSync: true });
-    return this.syncToSupabase('zuggi_vehicles', vehicle, options);
+    const cleanVehicle = await sanitizeOversizedImagesInRecord(vehicle);
+    this.saveVehicle(cleanVehicle, { skipImmediateSync: true });
+    return this.syncToSupabase('zuggi_vehicles', cleanVehicle, options);
   }
 
   public toggleVehicleOnline(vehicleId: string, isOnline: boolean) {
@@ -2882,7 +2886,12 @@ class LogisticsStore {
 
     booking.status = milestone;
     if (metadata?.loadingProofUrl) booking.loadingProofUrl = metadata.loadingProofUrl;
-    if (metadata?.podDocumentUrl) booking.podDocumentUrl = metadata.podDocumentUrl;
+    if (metadata?.podDocumentUrl) {
+      booking.podUrl = metadata.podDocumentUrl;
+      booking.podPhotoUrl = metadata.podDocumentUrl;
+      booking.podDocumentUrl = metadata.podDocumentUrl;
+      booking.podVerified = true;
+    }
     if (metadata?.podSignatureUrl) booking.podSignatureUrl = metadata.podSignatureUrl;
     if (metadata?.eWayBillNumber) booking.eWayBillNumber = metadata.eWayBillNumber;
 
@@ -2951,7 +2960,21 @@ class LogisticsStore {
       });
     }
 
-    // Keep associated load status in sync
+    // Keep associated load status & e-POD URL in sync
+    if (metadata?.podDocumentUrl) {
+      const loads = this.getLoads();
+      const loadItem = loads.find((l) => l.id === booking.loadId);
+      if (loadItem) {
+        loadItem.podUrl = metadata.podDocumentUrl;
+        loadItem.podPhotoUrl = metadata.podDocumentUrl;
+        loadItem.podDocumentUrl = metadata.podDocumentUrl;
+        loadItem.podVerified = true;
+        if (milestone === 'completed') {
+          loadItem.completedAt = booking.completedAt || new Date().toISOString();
+        }
+        localStorage.setItem(STORAGE_KEYS.LOADS, JSON.stringify(loads));
+      }
+    }
     this.updateLoadStatus(booking.loadId, milestone);
 
     // Sync to Firestore & Supabase

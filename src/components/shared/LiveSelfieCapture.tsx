@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Camera, CheckCircle2, RefreshCw, ShieldAlert, Video } from 'lucide-react';
+import { uploadToGoogleDrive } from '../../services/driveUpload';
 
 interface LiveSelfieCaptureProps {
   value?: string | null;
@@ -124,15 +125,21 @@ export const LiveSelfieCapture: React.FC<LiveSelfieCaptureProps> = ({
     }
   };
 
-  const handleSnapFrame = () => {
+  const handleSnapFrame = async () => {
     if (!videoRef.current) return;
     setCapturing(true);
     try {
-      const dataUrl = compressVideoFrameToDataUrl(videoRef.current, 640, 0.82);
+      const dataUrl = compressVideoFrameToDataUrl(videoRef.current, 1000, 0.72);
       if (dataUrl) {
-        onChange(dataUrl);
         stopCamera();
+        const uploaded = await uploadToGoogleDrive(dataUrl, {
+          folder: 'Partner_KYC',
+          fileName: `ZUG-PRT_Selfie_${Date.now()}.jpg`
+        });
+        onChange(uploaded.url);
       }
+    } catch {
+      setCameraError('Failed to upload live selfie. Please retry.');
     } finally {
       setCapturing(false);
     }
@@ -149,8 +156,11 @@ export const LiveSelfieCapture: React.FC<LiveSelfieCaptureProps> = ({
     setCapturing(true);
     setCameraError(null);
     try {
-      const dataUrl = await compressCameraFileToDataUrl(file, 640, 0.82);
-      onChange(dataUrl);
+      const uploaded = await uploadToGoogleDrive(file, {
+        folder: 'Partner_KYC',
+        fileName: `ZUG-PRT_Selfie_${Date.now()}.jpg`
+      });
+      onChange(uploaded.url);
     } catch (err: any) {
       setCameraError(err?.message || 'Failed to capture live selfie.');
     } finally {
@@ -232,6 +242,7 @@ export const LiveSelfieCapture: React.FC<LiveSelfieCaptureProps> = ({
           <img
             src={value}
             alt="Driver live selfie"
+            referrerPolicy="no-referrer"
             className="w-24 h-24 rounded-2xl object-cover border-2 border-emerald-500/60 shrink-0"
           />
           <div className="space-y-2 text-center sm:text-left">

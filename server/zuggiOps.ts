@@ -778,7 +778,12 @@ zuggiOpsRouter.post('/ops/bookings/:bookingId/complete-pod', async (req, res) =>
 
   const bookingId = sanitizeText(req.params.bookingId, 80);
   const providedPin = sanitizeText(req.body?.pin, 6);
-  const podPhotoUrl = typeof req.body?.podPhotoUrl === 'string' ? req.body.podPhotoUrl.trim() : '';
+  const podPhotoUrl =
+    typeof req.body?.podUrl === 'string' && req.body.podUrl.trim()
+      ? req.body.podUrl.trim()
+      : typeof req.body?.podPhotoUrl === 'string'
+      ? req.body.podPhotoUrl.trim()
+      : '';
 
   if (!/^\d{4,6}$/.test(providedPin)) {
     return res.status(400).json({ success: false, message: 'Valid 4-digit Delivery PIN is required.' });
@@ -810,6 +815,7 @@ zuggiOpsRouter.post('/ops/bookings/:bookingId/complete-pod', async (req, res) =>
     const updatedBooking = {
       ...booking,
       status: 'completed',
+      podUrl: podPhotoUrl,
       podPhotoUrl,
       podDocumentUrl: podPhotoUrl,
       podVerified: true,
@@ -820,12 +826,13 @@ zuggiOpsRouter.post('/ops/bookings/:bookingId/complete-pod', async (req, res) =>
     };
     await upsertSupabaseRecords('zuggi_bookings', [updatedBooking], { isAdmin: true });
 
-    // Update load status & attach e-POD so /track and Shipper Dashboard see it immediately
+    // Update load status & attach e-POD URL (load.podUrl / load.data.podUrl) so /track and Shipper Dashboard see it immediately
     const loadRow = booking.loadId ? await findSupabaseLoadById(String(booking.loadId)) : null;
     if (loadRow?.data) {
       const updatedLoadWithPod = {
         ...loadRow.data,
         status: 'completed',
+        podUrl: podPhotoUrl,
         podPhotoUrl,
         podDocumentUrl: podPhotoUrl,
         podVerified: true,
@@ -3080,8 +3087,10 @@ zuggiOpsRouter.get('/track', authActionRateLimiter, async (req, res) => {
 
   const effectiveStatus = String(matchedBooking?.status || matchedLoad.status || 'posted');
   const podPhotoUrl = isSafeImagePreviewUrl(
-    matchedBooking?.podPhotoUrl ||
+    matchedBooking?.podUrl ||
+      matchedBooking?.podPhotoUrl ||
       matchedBooking?.podDocumentUrl ||
+      matchedLoad.podUrl ||
       matchedLoad.podPhotoUrl ||
       matchedLoad.podDocumentUrl
   );
@@ -3265,8 +3274,10 @@ zuggiOpsRouter.get('/track/by-mobile', authActionRateLimiter, async (req, res) =
         l.trackingCode || `ZUG-LD-${String(l.id).replace(/[^A-Z0-9]/gi, '').slice(-4).toUpperCase()}`
       ).toUpperCase();
       const hasPod = Boolean(
-        booking?.podPhotoUrl ||
+        booking?.podUrl ||
+          booking?.podPhotoUrl ||
           booking?.podDocumentUrl ||
+          l.podUrl ||
           l.podPhotoUrl ||
           l.podDocumentUrl ||
           booking?.podVerified ||

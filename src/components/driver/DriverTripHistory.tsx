@@ -805,10 +805,11 @@ export const DriverTripHistory: React.FC<DriverTripHistoryProps> = ({
 
                 <div className="flex items-center gap-4">
                   <img
-                    src={selectedBooking.podDocumentUrl}
+                    src={selectedBooking.podUrl || selectedBooking.podDocumentUrl || selectedBooking.podPhotoUrl}
                     alt="Proof of Delivery"
+                    referrerPolicy="no-referrer"
                     className="w-24 h-24 object-cover rounded-xl border border-slate-700 cursor-pointer hover:opacity-90"
-                    onClick={() => setPreviewPodUrl(selectedBooking.podDocumentUrl || null)}
+                    onClick={() => setPreviewPodUrl(selectedBooking.podUrl || selectedBooking.podDocumentUrl || selectedBooking.podPhotoUrl || null)}
                   />
                   <div className="space-y-1 text-xs">
                     <div className="font-bold text-white flex items-center gap-1.5">
@@ -883,7 +884,7 @@ export const DriverTripHistory: React.FC<DriverTripHistoryProps> = ({
             </div>
 
             <div className="rounded-2xl overflow-hidden max-h-[75vh] flex items-center justify-center bg-slate-950">
-              <img src={previewPodUrl} alt="POD Document Full" className="max-h-[75vh] object-contain w-auto" />
+              <img src={previewPodUrl} alt="POD Document Full" referrerPolicy="no-referrer" className="max-h-[75vh] object-contain w-auto" />
             </div>
 
             <div className="flex items-center justify-end">

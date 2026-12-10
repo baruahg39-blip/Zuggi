@@ -33,6 +33,8 @@ import {
   VehicleCategoryType
 } from '../../types';
 import { logisticsStore } from '../../services/store';
+import { uploadToGoogleDrive } from '../../services/driveUpload';
+import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 import { CURRENT_AGREEMENT_VERSION, PARTNER_AGREEMENTS } from '../../data/agreementsData';
 import { PartnerAgreementModal } from './PartnerAgreementModal';
 import { LiveSelfieCapture } from '../shared/LiveSelfieCapture';
@@ -1233,23 +1235,29 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
                             type="file"
                             accept="image/jpeg,image/png,image/webp,application/pdf"
                             className="hidden"
-                            onChange={(e) => {
+                            onChange={async (e) => {
                               const file = e.target.files?.[0];
                               e.target.value = '';
                               if (!file) return;
                               const allowedTypes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf']);
-                              if (!allowedTypes.has((file.type || '').toLowerCase()) || file.size > 5 * 1024 * 1024) {
+                              if (!allowedTypes.has((file.type || '').toLowerCase()) || file.size > 10 * 1024 * 1024) {
                                 return;
                               }
-                              const reader = new FileReader();
-                              reader.onload = () => {
+                              try {
+                                const partnerCode = resolveDisplayPartnerId(currentUser);
+                                const docTag = String(doc.category || 'DOC').toUpperCase();
+                                const uploaded = await uploadToGoogleDrive(file, {
+                                  folder: 'Partner_KYC',
+                                  fileName: `${partnerCode}_${docTag}.jpg`
+                                });
                                 const updated = [...documents];
-                                updated[idx].fileUrl = String(reader.result || '');
+                                updated[idx].fileUrl = uploaded.url;
                                 updated[idx].status = 'pending';
                                 updated[idx].rejectionReason = undefined;
                                 setDocuments(updated);
-                              };
-                              reader.readAsDataURL(file);
+                              } catch {
+                                // ignore upload error
+                              }
                             }}
                           />
                         </label>

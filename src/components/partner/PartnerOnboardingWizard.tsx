@@ -29,12 +29,15 @@ import {
 } from 'lucide-react';
 import type { CommercialVehicle, User, VehicleCategoryType } from '../../types';
 import { logisticsStore } from '../../services/store';
+import {
+  sanitizeOversizedImagesInRecord,
+  uploadToGoogleDrive
+} from '../../services/driveUpload';
 import { showToast } from '../shared/Toast';
 import {
   PARTNER_OPERATING_HUBS,
   PARTNER_POPULAR_ROUTES,
   PARTNER_VEHICLE_TYPES,
-  compressImageFileToDataUrl,
   extractPartnerKycFields,
   getPartnerSupportWhatsAppUrl,
   isPartnerKycPending,
@@ -562,18 +565,38 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
     }
   };
 
+  const DOC_FILENAME_LABEL: Record<string, string> = {
+    pan: 'PAN',
+    aadhaar: 'Aadhaar',
+    dl: 'DL',
+    rc: 'RC',
+    insurance: 'Insurance',
+    fitness: 'Fitness',
+    selfie: 'Selfie'
+  };
+
   const handlePhotoSelect = async (
     fieldKey: string,
     file: File | null,
-    setter: (dataUrl: string) => void
+    setter: (uploadedUrl: string) => void
   ) => {
     if (!file) return;
     setStepError('');
     setUploadingField(fieldKey);
     try {
-      const dataUrl = await compressImageFileToDataUrl(file);
-      setter(dataUrl);
-      showToast('Document photo attached and optimized.', 'success');
+      const docTag = DOC_FILENAME_LABEL[fieldKey] || fieldKey.toUpperCase();
+      const fileName = `${partnerCode}_${docTag}.jpg`;
+      const result = await uploadToGoogleDrive(file, {
+        folder: 'Partner_KYC',
+        fileName
+      });
+      setter(result.url);
+      showToast(
+        result.uploadedToDrive
+          ? `${docTag} uploaded securely to Google Drive.`
+          : `${docTag} compressed and attached.`,
+        'success'
+      );
     } catch (err: any) {
       const msg = err?.message || 'Could not process image file.';
       setStepError(msg);
@@ -607,21 +630,38 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
     }
   };
 
-  const captureFromCamera = () => {
+  const captureFromCamera = async () => {
     const video = videoRef.current;
     if (!video || !video.videoWidth) return;
     const canvas = document.createElement('canvas');
-    const maxDim = 960;
+    const maxDim = 1000;
     const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const captured = canvas.toDataURL('image/jpeg', 0.82);
-    setSelfieUrl(captured);
+    const captured = canvas.toDataURL('image/jpeg', 0.72);
     stopCamera();
-    showToast('Selfie captured successfully.', 'success');
+    setUploadingField('selfie');
+    try {
+      const result = await uploadToGoogleDrive(captured, {
+        folder: 'Partner_KYC',
+        fileName: `${partnerCode}_Selfie.jpg`
+      });
+      setSelfieUrl(result.url);
+      showToast(
+        result.uploadedToDrive
+          ? 'Live selfie uploaded securely to Google Drive.'
+          : 'Live selfie captured and optimized.',
+        'success'
+      );
+    } catch {
+      setSelfieUrl(captured);
+      showToast('Selfie captured successfully.', 'success');
+    } finally {
+      setUploadingField(null);
+    }
   };
 
   const togglePreferredRoute = (route: string) => {
@@ -870,19 +910,23 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
             existingVehicle?.verificationStatus === 'verified' ? 'verified' : 'pending'
         };
 
-        const vehSync = await logisticsStore.saveVehicleAndSync(vehicleRecord, { silent: true });
+        const cleanVehicleRecord = await sanitizeOversizedImagesInRecord(vehicleRecord);
+        const vehSync = await logisticsStore.saveVehicleAndSync(cleanVehicleRecord, { silent: true });
         if (!vehSync.ok) {
           const msg = vehSync.message || 'Could not save vehicle documents to database.';
           setStepError(msg);
           showToast(msg, 'error');
           return false;
         }
-        setExistingVehicle(vehicleRecord);
+        setExistingVehicle(cleanVehicleRecord);
       }
 
+      // Auto-clean any legacy oversized inline base64 blobs (> 200 KB) before syncing to zuggi_users
+      const cleanUpdatedUser = await sanitizeOversizedImagesInRecord(updatedUser);
+
       // Sync partner profile progress to zuggi_users
-      logisticsStore.setCurrentUser(updatedUser);
-      const userSync = await logisticsStore.saveUserAndSync(updatedUser, { silent: true });
+      logisticsStore.setCurrentUser(cleanUpdatedUser);
+      const userSync = await logisticsStore.saveUserAndSync(cleanUpdatedUser, { silent: true });
       if (!userSync.ok) {
         const msg = userSync.message || 'Could not save progress to database. Please try again.';
         setStepError(msg);
@@ -890,7 +934,7 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
         return false;
       }
 
-      setLiveUser(updatedUser);
+      setLiveUser(cleanUpdatedUser);
 
       if (isFinalSubmission) {
         setIsEditingWizard(false);
@@ -2014,11 +2058,12 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
                   <div className="flex items-center gap-3">
                     <button
                       type="button"
-                      onClick={captureFromCamera}
-                      className="min-h-[48px] px-6 py-2.5 rounded-xl bg-[#E83E83] hover:bg-[#d12f72] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+                      onClick={() => void captureFromCamera()}
+                      disabled={uploadingField === 'selfie'}
+                      className="min-h-[48px] px-6 py-2.5 rounded-xl bg-[#E83E83] hover:bg-[#d12f72] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
                     >
                       <Camera className="w-4 h-4" />
-                      <span>Capture Selfie</span>
+                      <span>{uploadingField === 'selfie' ? 'Uploading Selfie...' : 'Capture Selfie'}</span>
                     </button>
                     <button
                       type="button"

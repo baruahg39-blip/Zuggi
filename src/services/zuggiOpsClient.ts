@@ -1,4 +1,5 @@
 import { logisticsStore } from './store';
+import { sanitizeOversizedImagesInRecord } from './driveUpload';
 import type { AdminPermissionsMap, User, ZuggiAppSettings, ZuggiCreator, ZuggiCreatorEarning } from '../types';
 
 const CREATOR_TOKEN_KEY = 'zuggi_creator_token';
@@ -173,11 +174,16 @@ export const zuggiOpsClient = {
     commissionDue?: number;
     message?: string;
   }> {
+    const cleanPayload = await sanitizeOversizedImagesInRecord({
+      pin,
+      podPhotoUrl,
+      podUrl: podPhotoUrl
+    });
     const res = await fetch(`/api/ops/bookings/${encodeURIComponent(bookingId)}/complete-pod`, {
       method: 'POST',
       credentials: 'include',
       headers: logisticsStore.buildAuthHeaders(true),
-      body: JSON.stringify({ pin, podPhotoUrl })
+      body: JSON.stringify(cleanPayload)
     });
     return res.json();
   },
@@ -256,11 +262,18 @@ export const zuggiOpsClient = {
     id: string,
     updates: Record<string, any>
   ): Promise<{ success: boolean; record?: any; message?: string }> {
+    const cleanUpdates =
+      table === 'zuggi_users' ||
+      table === 'zuggi_loads' ||
+      table === 'zuggi_vehicles' ||
+      table === 'zuggi_bookings'
+        ? await sanitizeOversizedImagesInRecord(updates)
+        : updates;
     const res = await fetch(`/api/ops/admin/entity/${table}/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       credentials: 'include',
       headers: logisticsStore.buildAuthHeaders(true),
-      body: JSON.stringify({ updates })
+      body: JSON.stringify({ updates: cleanUpdates })
     });
     return res.json();
   },

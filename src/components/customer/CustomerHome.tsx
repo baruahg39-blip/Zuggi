@@ -620,8 +620,10 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
                 const booking = bookingByLoadId.get(load.id);
                 const trackingCode = load.trackingCode || `ZUG-LD-${load.id.slice(0, 4).toUpperCase()}`;
                 const rawPod =
+                  booking?.podUrl ||
                   booking?.podDocumentUrl ||
                   booking?.podPhotoUrl ||
+                  load.podUrl ||
                   load.podDocumentUrl ||
                   load.podPhotoUrl ||
                   null;

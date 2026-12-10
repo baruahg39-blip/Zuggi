@@ -53,6 +53,8 @@ import { showToast } from '../shared/Toast';
 import { TripOtpPanel } from '../trust/TripOtpPanel';
 import { commissionClient } from '../../services/commissionClient';
 import { zuggiOpsClient } from '../../services/zuggiOpsClient';
+import { uploadToGoogleDrive } from '../../services/driveUpload';
+import { resolveLoadTrackingCode } from '../../utils/whatsappLoadHelper';
 import { formatIstDateTime } from '../../utils/dateTime';
 
 interface DriverTripExecutionProps {
@@ -63,45 +65,7 @@ interface DriverTripExecutionProps {
 }
 
 const ALLOWED_POD_IMAGE_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
-const MAX_POD_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
-
-/** Compress a captured phone camera / gallery image to a lightweight JPEG Data URL */
-async function compressImageFileToDataUrl(file: File, maxDim = 960, quality = 0.78): Promise<string> {
-  if (!ALLOWED_POD_IMAGE_TYPES.has((file.type || '').toLowerCase())) {
-    throw new Error('Only JPEG, PNG, and WebP photos are allowed.');
-  }
-  if (file.size > MAX_POD_IMAGE_BYTES) {
-    throw new Error('Image exceeds the 5 MB file size limit.');
-  }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read image file.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Invalid image selected.'));
-      img.onload = () => {
-        let { width, height } = img;
-        if (width > maxDim || height > maxDim) {
-          const ratio = Math.min(maxDim / width, maxDim / height);
-          width = Math.round(width * ratio);
-          height = Math.round(height * ratio);
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(String(reader.result || ''));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.src = String(reader.result || '');
-    };
-    reader.readAsDataURL(file);
-  });
-}
+const MAX_POD_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB pre-compression limit
 
 function buildGoogleMapsNavUrl(lat?: number, lng?: number, address?: string, city?: string): string {
   if (typeof lat === 'number' && typeof lng === 'number' && !Number.isNaN(lat) && !Number.isNaN(lng)) {
@@ -953,6 +917,7 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
               <img
                 src={previewPodUrl}
                 alt="Signed Proof of Delivery"
+                referrerPolicy="no-referrer"
                 className="w-full max-h-[70vh] object-contain rounded-xl bg-white"
               />
             </div>
@@ -1021,15 +986,42 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!ALLOWED_POD_IMAGE_TYPES.has((file.type || '').toLowerCase())) {
+      showToast('Only JPEG, PNG, and WebP photos are allowed.', 'error');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > MAX_POD_IMAGE_BYTES) {
+      showToast('Image exceeds the 10 MB file size limit.', 'error');
+      e.target.value = '';
+      return;
+    }
     setUploadingPhotoType(type);
     try {
-      const dataUrl = await compressImageFileToDataUrl(file);
+      const trackingCode = load
+        ? resolveLoadTrackingCode(load)
+        : `ZUG-LD-${String(booking.loadId || booking.id).replace(/[^A-Z0-9]/gi, '').slice(-4).toUpperCase()}`;
+      const fileName = type === 'pod' ? `${trackingCode}_ePOD.jpg` : `${trackingCode}_Loading.jpg`;
+      const result = await uploadToGoogleDrive(file, {
+        folder: 'Trip_ePOD',
+        fileName
+      });
       if (type === 'loading') {
-        setLoadingProofDataUrl(dataUrl);
-        showToast('Loading photo captured & attached!', 'success');
+        setLoadingProofDataUrl(result.url);
+        showToast(
+          result.uploadedToDrive
+            ? 'Loading photo uploaded to Google Drive!'
+            : 'Loading photo compressed & attached!',
+          'success'
+        );
       } else {
-        setPodPhotoDataUrl(dataUrl);
-        showToast('Signed POD / Bilty photo captured!', 'success');
+        setPodPhotoDataUrl(result.url);
+        showToast(
+          result.uploadedToDrive
+            ? 'Signed e-POD uploaded to Google Drive!'
+            : 'Signed e-POD compressed & attached!',
+          'success'
+        );
       }
     } catch (err: any) {
       showToast(err?.message || 'Could not process selected photo.', 'error');
@@ -1882,6 +1874,7 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
                     <img
                       src={loadingProofDataUrl}
                       alt="Loaded truck proof"
+                      referrerPolicy="no-referrer"
                       className="w-full h-36 object-cover"
                     />
                     <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold flex items-center gap-1">
@@ -2064,6 +2057,7 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
                     <img
                       src={podPhotoDataUrl}
                       alt="Signed POD document"
+                      referrerPolicy="no-referrer"
                       className="w-full h-40 object-cover"
                     />
                     <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold flex items-center gap-1">

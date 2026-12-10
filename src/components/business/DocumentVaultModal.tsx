@@ -564,6 +564,7 @@ export const DocumentVaultModal: React.FC<DocumentVaultModalProps> = ({
                       <img
                         src={podUrl}
                         alt={`Signed Proof of Delivery for trip ${trip.tripId}`}
+                        referrerPolicy="no-referrer"
                         className="max-h-[480px] w-auto object-contain rounded-lg shadow-xs"
                       />
                     )}

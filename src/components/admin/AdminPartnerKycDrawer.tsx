@@ -21,6 +21,10 @@ import {
 import { VEHICLE_CATEGORIES } from '../../data/mockData';
 import { logisticsStore } from '../../services/store';
 import { zuggiOpsClient } from '../../services/zuggiOpsClient';
+import {
+  sanitizeOversizedImagesInRecord,
+  uploadToGoogleDrive
+} from '../../services/driveUpload';
 import { DocumentLightboxModal, type LightboxDocItem } from './DocumentLightboxModal';
 import { showToast } from '../shared/Toast';
 import { extractPartnerKycFields, resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
@@ -130,6 +134,7 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
   const rejectInputRef = useRef<HTMLInputElement | null>(null);
   const [saving, setSaving] = useState(false);
   const [savingMode, setSavingMode] = useState<'save' | 'approve' | 'reject' | null>(null);
+  const [uploadingDocKey, setUploadingDocKey] = useState<DocKey | null>(null);
 
   useEffect(() => {
     if (!partner) return;
@@ -209,20 +214,38 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
     setLightboxOpen(true);
   };
 
-  const handleFileUpload = (key: DocKey, file: File | null) => {
-    if (!file || !canEdit) return;
-    if (file.size > 4 * 1024 * 1024) {
-      showToast('File must be smaller than 4 MB.', 'error');
+  const handleFileUpload = async (key: DocKey, file: File | null) => {
+    if (!file || !canEdit || !partner) return;
+    if (file.size > 10 * 1024 * 1024) {
+      showToast('File must be smaller than 10 MB.', 'error');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setDocUrls((prev) => ({ ...prev, [key]: reader.result as string }));
-        showToast(`${DOC_META.find((m) => m.key === key)?.label} attached. Click Save to sync.`, 'info');
-      }
-    };
-    reader.readAsDataURL(file);
+    setUploadingDocKey(key);
+    try {
+      const partnerCode = resolveDisplayPartnerId(partner);
+      const labelMap: Record<DocKey, string> = {
+        rc: 'RC',
+        dl: 'DL',
+        pan: 'PAN',
+        aadhaar: 'Aadhaar',
+        selfie: 'Selfie'
+      };
+      const result = await uploadToGoogleDrive(file, {
+        folder: 'Partner_KYC',
+        fileName: `${partnerCode}_${labelMap[key]}.jpg`
+      });
+      setDocUrls((prev) => ({ ...prev, [key]: result.url }));
+      showToast(
+        result.uploadedToDrive
+          ? `${DOC_META.find((m) => m.key === key)?.label} uploaded to Google Drive. Click Save to sync.`
+          : `${DOC_META.find((m) => m.key === key)?.label} compressed and attached. Click Save to sync.`,
+        'success'
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to upload document.', 'error');
+    } finally {
+      setUploadingDocKey(null);
+    }
   };
 
   const persistPartnerKyc = async (
@@ -325,9 +348,10 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
         }
       };
 
-      const userPatch = await zuggiOpsClient.patchAdminEntity('zuggi_users', partner.id, userUpdates);
+      const cleanUserUpdates = await sanitizeOversizedImagesInRecord(userUpdates);
+      const userPatch = await zuggiOpsClient.patchAdminEntity('zuggi_users', partner.id, cleanUserUpdates);
       if (!userPatch.success) {
-        await logisticsStore.saveUserAndSync({ ...partner, ...userUpdates } as User, { silent: true });
+        await logisticsStore.saveUserAndSync({ ...partner, ...cleanUserUpdates } as User, { silent: true });
       }
 
       // Sync vehicle record in zuggi_vehicles if vehicle exists OR admin entered a registration number
@@ -727,13 +751,27 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
                           )}
                           {canEdit && (
                             <label className="px-2.5 py-1 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 inline-flex items-center gap-1 cursor-pointer">
-                              <Upload className="w-3 h-3" />
-                              <span>{url ? 'Replace' : 'Upload'}</span>
+                              {uploadingDocKey === doc.key ? (
+                                <Loader2 className="w-3 h-3 animate-spin text-[#E83E83]" />
+                              ) : (
+                                <Upload className="w-3 h-3" />
+                              )}
+                              <span>
+                                {uploadingDocKey === doc.key
+                                  ? 'Uploading...'
+                                  : url
+                                  ? 'Replace'
+                                  : 'Upload'}
+                              </span>
                               <input
                                 type="file"
                                 accept="image/*,.pdf"
+                                disabled={uploadingDocKey === doc.key}
                                 className="hidden"
-                                onChange={(e) => handleFileUpload(doc.key, e.target.files?.[0] || null)}
+                                onChange={(e) => {
+                                  void handleFileUpload(doc.key, e.target.files?.[0] || null);
+                                  e.target.value = '';
+                                }}
                               />
                             </label>
                           )}

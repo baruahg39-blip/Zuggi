@@ -321,6 +321,7 @@ export interface LoadItem {
     speedKmh?: number;
     updatedAt: string;
   };
+  podUrl?: string;
   podPhotoUrl?: string;
   podDocumentUrl?: string;
   podVerified?: boolean;
@@ -439,6 +440,7 @@ export interface Booking {
   deliveryPodPin?: string;
   pickupConfirmedAt?: string;
   loadingProofUrl?: string;
+  podUrl?: string;
   podDocumentUrl?: string;
   podPhotoUrl?: string;
   podVerified?: boolean;

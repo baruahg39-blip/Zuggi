@@ -113,8 +113,11 @@ export const AdminCustomerPodDrawer: React.FC<AdminCustomerPodDrawerProps> = ({
       const b = bookingByLoadId.get(l.id);
       if (!b) continue;
       const docs: Array<{ key: string; label: string; url: string }> = [];
-      if (b.podPhotoUrl) docs.push({ key: 'pod_photo', label: 'POD Photo', url: b.podPhotoUrl });
-      if (b.podDocumentUrl) docs.push({ key: 'pod_doc', label: 'Signed POD / LR', url: b.podDocumentUrl });
+      const primaryPod = b.podUrl || b.podPhotoUrl || l.podUrl || l.podPhotoUrl;
+      if (primaryPod) docs.push({ key: 'pod_photo', label: 'POD Photo', url: primaryPod });
+      if (b.podDocumentUrl && b.podDocumentUrl !== primaryPod) {
+        docs.push({ key: 'pod_doc', label: 'Signed POD / LR', url: b.podDocumentUrl });
+      }
       if (b.podSignatureUrl) docs.push({ key: 'pod_sig', label: 'Consignee Signature', url: b.podSignatureUrl });
       if (b.loadingProofUrl) docs.push({ key: 'loading_proof', label: 'Loading Proof', url: b.loadingProofUrl });
       if (docs.length > 0) {

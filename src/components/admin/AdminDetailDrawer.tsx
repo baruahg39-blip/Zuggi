@@ -362,6 +362,7 @@ export const AdminDetailDrawer: React.FC<AdminDetailDrawerProps> = ({
                             <img
                               src={driver.selfieUrl}
                               alt={driver.name}
+                              referrerPolicy="no-referrer"
                               className="w-10 h-10 rounded-xl object-cover border border-[#E6DCE4]"
                             />
                           ) : (
@@ -509,7 +510,7 @@ export const AdminDetailDrawer: React.FC<AdminDetailDrawerProps> = ({
                           className="relative group rounded-2xl overflow-hidden border-2 border-[#E83E83]/40 w-24 h-24 block cursor-pointer"
                           title="Click to zoom selfie"
                         >
-                          <img src={selfieUrl} alt={driver.name} className="w-full h-full object-cover" />
+                          <img src={selfieUrl} alt={driver.name} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                           <span className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition">
                             <ZoomIn className="w-5 h-5" />
                           </span>
@@ -701,6 +702,7 @@ export const AdminDetailDrawer: React.FC<AdminDetailDrawerProps> = ({
                               <img
                                 src={doc.url}
                                 alt={doc.label}
+                                referrerPolicy="no-referrer"
                                 className="w-full h-full object-cover"
                               />
                               <span className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[10px] font-bold gap-1 transition">
@@ -950,6 +952,7 @@ export const AdminDetailDrawer: React.FC<AdminDetailDrawerProps> = ({
               <img
                 src={zoomedImage.url}
                 alt={zoomedImage.label}
+                referrerPolicy="no-referrer"
                 className="max-h-[72vh] w-auto object-contain rounded-lg"
               />
             </div>

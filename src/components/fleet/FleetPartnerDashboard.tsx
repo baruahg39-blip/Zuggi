@@ -43,6 +43,7 @@ import { commissionClient, type CommissionAccessStatus } from '../../services/co
 import { PartnerVerificationDocumentsPanel } from '../kyc/PartnerVerificationDocumentsPanel';
 import { kycClient, type KycEligibilityResult } from '../../services/kycClient';
 import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
+import { isBookingAssignedToPartner } from '../../utils/partnerAssignment';
 
 interface FleetPartnerDashboardProps {
   currentUser: User;
@@ -103,6 +104,7 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
 
   useEffect(() => {
     const update = () => {
+      const freshUser = logisticsStore.getUserById(currentUser.id) || logisticsStore.getCurrentUser() || currentUser;
       setPartnerEligibility(logisticsStore.checkPartnerBookingEligibility(currentUser.id));
       const ownedVehicles = logisticsStore.getVehicles().filter(
         (v) =>
@@ -111,25 +113,35 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
           (currentUser.businessName && v.transporterName === currentUser.businessName)
       );
       setVehicles(ownedVehicles);
-      const ownedVehIds = new Set(ownedVehicles.map((v) => v.id));
+      const allLoads = logisticsStore.getLoads();
+      const loadById = new Map(allLoads.map((l) => [l.id, l]));
       setBookings(
         logisticsStore
           .getBookings()
-          .filter(
-            (b) =>
-              b.transporterId === currentUser.id ||
-              b.driverId === currentUser.id ||
-              ownedVehIds.has(b.vehicleId)
-          )
+          .filter((b) => isBookingAssignedToPartner(b, loadById.get(b.loadId), freshUser))
       );
-      setLoads(logisticsStore.getLoads());
+      setLoads(allLoads);
       const allUsers = logisticsStore.getUsers();
       setDrivers(allUsers.filter((u) => u.role === 'driver' && !u.isBlocked));
     };
     update();
     logisticsStore.refreshPartnerVerificationStatus(currentUser).then(() => update());
     const unsub = logisticsStore.subscribe(update);
-    return unsub;
+    const poll = window.setInterval(() => {
+      void logisticsStore.forceLiveRefresh();
+    }, 12_000);
+    const handleFocus = () => {
+      if (document.visibilityState === 'hidden') return;
+      void logisticsStore.forceLiveRefresh();
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleFocus);
+    return () => {
+      unsub();
+      window.clearInterval(poll);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleFocus);
+    };
   }, [currentUser.id, currentUser.businessName]);
 
   const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'success') => {

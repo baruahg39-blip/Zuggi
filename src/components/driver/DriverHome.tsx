@@ -41,6 +41,7 @@ import {
 } from '../../utils/devicePermissions';
 import { formatIstDateTime } from '../../utils/dateTime';
 import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
+import { isBookingAssignedToPartner, isLoadAssignedToPartner } from '../../utils/partnerAssignment';
 
 interface DriverHomeProps {
   currentUser: User;
@@ -111,33 +112,64 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
       );
       setVehicles(myVehicles);
 
-      const myVehicleIds = new Set(myVehicles.map((v) => v.id));
+      const allLoads = logisticsStore.getLoads();
+      const loadById = new Map(allLoads.map((l) => [l.id, l]));
       const allBookings = logisticsStore.getBookings();
-      const myBookings = allBookings.filter(
-        (b) =>
-          b.driverId === currentUser.id ||
-          b.transporterId === currentUser.id ||
-          myVehicleIds.has(b.vehicleId) ||
-          (currentUser.isTestAccount && b.isTestBooking)
-      );
+      const myBookings = allBookings.filter((b) => {
+        if (currentUser.isTestAccount && b.isTestBooking) return true;
+        return isBookingAssignedToPartner(b, loadById.get(b.loadId), currentUser);
+      });
       setDriverBookings(myBookings);
 
-      const active = myBookings.find(
-        (b) => b.status !== 'completed' && b.status !== 'cancelled'
-      );
+      const active = myBookings.find((b) => {
+        const linkedLoad = loadById.get(b.loadId);
+        const effStatus = String(
+          linkedLoad?.reassignedAt ? linkedLoad.status || b.status : b.status || linkedLoad?.status || ''
+        ).toLowerCase();
+        return (
+          effStatus !== 'completed' &&
+          effStatus !== 'delivered' &&
+          effStatus !== 'cancelled' &&
+          effStatus !== 'posted' &&
+          effStatus !== 'open'
+        );
+      });
       setActiveBooking(active);
 
-      const availableLoads = logisticsStore
-        .getLoads()
-        .filter((l) => (l.status === 'posted' || l.status === 'bidding') && !l.isBlocked);
+      const availableLoads = allLoads.filter((l) => {
+        if (l.isBlocked) return false;
+        const st = String(l.status || '').toLowerCase();
+        if (st !== 'posted' && st !== 'bidding') return false;
+        // Hide loads explicitly assigned to a different partner
+        const assignedToOther =
+          Boolean(l.partnerId || l.assignedPartnerId || l.driverId) &&
+          !isLoadAssignedToPartner(l, currentUser);
+        return !assignedToOther;
+      });
       setOpenLoads(availableLoads);
     };
     update();
-    // Sync authoritative backend Admin approval status on dashboard open
+    // Sync authoritative backend Admin approval status & latest assigned trips on dashboard open
     logisticsStore.refreshPartnerVerificationStatus(currentUser).then(() => update());
     const unsub = logisticsStore.subscribe(update);
-    return unsub;
-  }, [currentUser.id, currentUser.isTestAccount]);
+    const runLiveRefresh = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void logisticsStore.forceLiveRefresh().then(() => update()).catch(() => {});
+    };
+    const intervalId = window.setInterval(runLiveRefresh, 12_000);
+    const onFocus = () => runLiveRefresh();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') runLiveRefresh();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      unsub();
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [currentUser.id, currentUser.phone, currentUser.isTestAccount]);
 
   const primaryVehicle = vehicles[0];
   const isOnline = primaryVehicle?.isOnline ?? false;

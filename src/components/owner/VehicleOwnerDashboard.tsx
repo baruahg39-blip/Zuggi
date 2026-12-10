@@ -36,6 +36,7 @@ import { commissionClient, type CommissionAccessStatus } from '../../services/co
 import { PartnerVerificationDocumentsPanel } from '../kyc/PartnerVerificationDocumentsPanel';
 import { kycClient, type KycEligibilityResult } from '../../services/kycClient';
 import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
+import { isBookingAssignedToPartner } from '../../utils/partnerAssignment';
 
 interface VehicleOwnerDashboardProps {
   currentUser: User;
@@ -117,14 +118,34 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
             v.transporterName === currentUser.name
         )
       );
-      setLoads(logisticsStore.getLoads());
+      const allLoads = logisticsStore.getLoads();
+      const loadById = new Map(allLoads.map((l) => [l.id, l]));
+      setLoads(allLoads);
       setQuotations(logisticsStore.getQuotations().filter((q) => q.transporterId === currentUser.id));
-      setBookings(logisticsStore.getBookings().filter((b) => b.transporterId === currentUser.id || b.driverId === currentUser.id));
+      setBookings(
+        logisticsStore
+          .getBookings()
+          .filter((b) => isBookingAssignedToPartner(b, loadById.get(b.loadId), freshUser))
+      );
     };
     update();
     logisticsStore.refreshPartnerVerificationStatus(currentUser).then(() => update());
     const unsub = logisticsStore.subscribe(update);
-    return unsub;
+    const poll = window.setInterval(() => {
+      void logisticsStore.forceLiveRefresh();
+    }, 12_000);
+    const handleFocus = () => {
+      if (document.visibilityState === 'hidden') return;
+      void logisticsStore.forceLiveRefresh();
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleFocus);
+    return () => {
+      unsub();
+      window.clearInterval(poll);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleFocus);
+    };
   }, [currentUser.id, currentUser.businessName, currentUser.name]);
 
   const originCities = useMemo(() => {

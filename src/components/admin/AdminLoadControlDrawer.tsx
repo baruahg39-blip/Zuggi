@@ -35,6 +35,8 @@ import {
   copyPinSafely,
   resolveLoadHandoverPins
 } from '../../utils/handoverPins';
+import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
+import { extractAuthoritativePartnerFields } from '../../utils/partnerAssignment';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 import { showToast } from '../shared/Toast';
 
@@ -142,10 +144,13 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
 
   useEffect(() => {
     if (!load) return;
-    const effectiveStatus = booking?.status || load.status;
+    const effectiveStatus = load.reassignedAt
+      ? load.status || booking?.status
+      : booking?.status || load.status;
+    const currentPartner = extractAuthoritativePartnerFields(load, booking);
     setControlStatus(mapLoadStatusToControlStatus(effectiveStatus));
-    setSelectedPartnerId(booking?.driverId || booking?.transporterId || load.assignedPartnerId || '');
-    setSelectedVehicleId(booking?.vehicleId || load.assignedVehicleId || '');
+    setSelectedPartnerId(currentPartner.partnerId || '');
+    setSelectedVehicleId(currentPartner.vehicleId || '');
     setPickupCity(load.pickup?.city || '');
     setPickupAddress(load.pickup?.address || '');
     setPickupLat(Number(load.pickupLat ?? load.pickup?.lat ?? 26.1445));
@@ -251,7 +256,21 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
 
     setSaving(true);
     try {
-      const canonicalStatus = mapControlStatusToCanonical(controlStatus);
+      const nowIso = new Date().toISOString();
+      const prevPartner = extractAuthoritativePartnerFields(load, booking);
+      const partnerChanged = Boolean(
+        selectedPartnerId && selectedPartnerId !== prevPartner.partnerId
+      );
+      const partnerUnassigned = !selectedPartnerId && Boolean(prevPartner.partnerId);
+
+      // Cleanly reset status to 'assigned' when reassigning an open/assigned/reached-pickup load
+      const effectiveControlStatus: ControlTowerLoadStatus =
+        partnerChanged &&
+        (controlStatus === 'open' || controlStatus === 'assigned' || controlStatus === 'picked_up')
+          ? 'assigned'
+          : controlStatus;
+
+      const canonicalStatus = mapControlStatusToCanonical(effectiveControlStatus);
       const parsedDistance = Math.max(1, Math.round(Number(plannedDistanceKm) || load.estimatedDistanceKm || 50));
       const parsedFreight = Math.max(0, Math.round(Number(freightRateInr) || 0));
 
@@ -270,35 +289,109 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
         lng: Number(dropLng) || load.delivery.lng
       };
 
-      // If admin selected a partner & vehicle and there is no booking yet, create one in store first
-      let activeBookingId = booking?.id || load.assignedBookingId || '';
-      const partnerChanged =
-        Boolean(selectedPartnerId) &&
-        (selectedPartnerId !== (booking?.driverId || load.assignedPartnerId) ||
-          selectedVehicleId !== (booking?.vehicleId || load.assignedVehicleId));
+      // Strictly resolve the new partner's own vehicle (never inherit old partner's vehicle!)
+      const ownedByNewPartner = selectedPartnerId
+        ? vehicles.filter(
+            (v) => v.ownerId === selectedPartnerId || v.assignedDriverId === selectedPartnerId
+          )
+        : [];
+      const newPartnerVehicle =
+        selectedVehicle &&
+        (!partnerChanged ||
+          selectedVehicle.ownerId === selectedPartnerId ||
+          selectedVehicle.assignedDriverId === selectedPartnerId ||
+          ownedByNewPartner.length === 0)
+          ? selectedVehicle
+          : ownedByNewPartner[0] || null;
 
-      if (selectedPartnerId && selectedPartner && !activeBookingId && controlStatus !== 'cancelled') {
-        const chosenVehicle = selectedVehicle || partnerVehicles[0];
+      const newPartnerMobile = selectedPartner?.phone || '';
+      const newPartnerCode = selectedPartner ? resolveDisplayPartnerId(selectedPartner) : '';
+      const newVehicleNumber = selectedPartner
+        ? newPartnerVehicle?.registrationNumber ||
+          (selectedPartner as any)?.vehicleNumber ||
+          selectedPartner?.rcNumber ||
+          ''
+        : '';
+      const newVehicleType = selectedPartner
+        ? newPartnerVehicle?.category ||
+          (selectedPartner as any)?.vehicleType ||
+          load.vehicleType ||
+          load.requiredVehicleCategory ||
+          ''
+        : load.vehicleType || load.requiredVehicleCategory || '';
+      const newVehicleId = selectedPartner ? newPartnerVehicle?.id || '' : '';
+
+      // If admin selected a partner & there is no booking yet, create one in store first
+      let activeBookingId = booking?.id || load.assignedBookingId || '';
+
+      if (selectedPartnerId && selectedPartner && !activeBookingId && effectiveControlStatus !== 'cancelled') {
         const instant = logisticsStore.instantAcceptLoad(
           load.id,
           selectedPartner,
-          chosenVehicle?.id
+          newVehicleId || undefined
         );
         if (instant.success && instant.bookingId) {
           activeBookingId = instant.bookingId;
         }
-      } else if (activeBookingId && partnerChanged && selectedPartnerId) {
-        const chosenVehicle = selectedVehicle || partnerVehicles[0];
-        if (chosenVehicle) {
-          logisticsStore.assignDriverAndVehicleToBooking(
-            activeBookingId,
-            chosenVehicle.id,
-            selectedPartner?.name,
-            selectedPartner?.phone,
-            selectedPartnerId
-          );
-        }
+      } else if (activeBookingId && (partnerChanged || selectedVehicleId !== prevPartner.vehicleId) && selectedPartnerId && selectedPartner) {
+        logisticsStore.assignDriverAndVehicleToBooking(
+          activeBookingId,
+          newVehicleId,
+          selectedPartner.name,
+          newPartnerMobile,
+          selectedPartnerId
+        );
       }
+
+      const prevNestedData: Record<string, any> =
+        load.data && typeof load.data === 'object' ? { ...load.data } : {};
+      delete prevNestedData.data;
+
+      const atomicPartnerFields: Record<string, any> = selectedPartnerId && selectedPartner
+        ? {
+            partnerId: selectedPartner.id,
+            assignedPartnerId: selectedPartner.id,
+            driverId: selectedPartner.id,
+            partnerName: selectedPartner.name,
+            assignedPartnerName: selectedPartner.name,
+            driverName: selectedPartner.name,
+            assignedDriverName: selectedPartner.name,
+            partnerMobile: newPartnerMobile,
+            driverMobile: newPartnerMobile,
+            partnerPhone: newPartnerMobile,
+            assignedDriverPhone: newPartnerMobile,
+            partnerCode: newPartnerCode,
+            assignedVehicleId: newVehicleId,
+            vehicleNumber: newVehicleNumber,
+            assignedVehicleReg: newVehicleNumber,
+            vehicleType: newVehicleType,
+            acceptedBid: null,
+            previousDriver: null,
+            ...(partnerChanged ? { reassignedAt: nowIso, driverLocation: null } : {})
+          }
+        : partnerUnassigned
+        ? {
+            partnerId: '',
+            assignedPartnerId: '',
+            driverId: '',
+            partnerName: '',
+            assignedPartnerName: '',
+            driverName: '',
+            assignedDriverName: '',
+            partnerMobile: '',
+            driverMobile: '',
+            partnerPhone: '',
+            assignedDriverPhone: '',
+            partnerCode: '',
+            assignedVehicleId: '',
+            vehicleNumber: '',
+            assignedVehicleReg: '',
+            acceptedBid: null,
+            previousDriver: null,
+            reassignedAt: nowIso,
+            driverLocation: null
+          }
+        : {};
 
       const loadUpdates: Record<string, any> = {
         status: canonicalStatus,
@@ -312,22 +405,24 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
         etaText: etaText.trim() || undefined,
         goodsDescription: goodsDescription.trim() || load.goodsDescription,
         targetBudgetInr: parsedFreight > 0 ? parsedFreight : load.targetBudgetInr,
-        assignedPartnerId: selectedPartnerId || undefined,
-        assignedPartnerName: selectedPartner?.name || undefined,
-        assignedVehicleId: selectedVehicle?.id || selectedVehicleId || undefined,
-        assignedVehicleReg: selectedVehicle?.registrationNumber || undefined,
-        assignedBookingId: activeBookingId || load.assignedBookingId
+        assignedBookingId: activeBookingId || load.assignedBookingId,
+        ...atomicPartnerFields,
+        data: {
+          ...prevNestedData,
+          ...atomicPartnerFields,
+          status: canonicalStatus === 'assigned' ? 'ASSIGNED' : canonicalStatus
+        }
       };
 
-      if (controlStatus === 'cancelled') {
+      if (effectiveControlStatus === 'cancelled') {
         loadUpdates.cancellationReason = cancellationReason.trim();
-        loadUpdates.cancelledAt = new Date().toISOString();
+        loadUpdates.cancelledAt = nowIso;
       }
 
-      // Persist load update to zuggi_loads
+      // 1. Persist atomic load update immediately to zuggi_loads in Supabase
       const loadRes = await zuggiOpsClient.patchAdminEntity('zuggi_loads', load.id, loadUpdates);
       if (!loadRes.success) {
-        // Fallback sync through store if record wasn't found remotely yet
+        // Fallback sync directly to zuggi_loads if record wasn't found remotely yet
         const synced = await logisticsStore.syncLoadToCloud({ ...load, ...loadUpdates } as LoadItem);
         if (!synced.ok) {
           showToast(loadRes.message || synced.message || 'Failed to sync load updates.', 'error');
@@ -336,7 +431,7 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
         }
       }
 
-      // Sync linked booking in zuggi_bookings if present
+      // 2. Sync linked booking in zuggi_bookings atomically so old driver immediately loses access
       if (activeBookingId) {
         const bookingUpdates: Record<string, any> = {
           status: canonicalStatus,
@@ -345,28 +440,65 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
           pickupLat: updatedPickup.lat,
           pickupLng: updatedPickup.lng,
           dropLat: updatedDelivery.lat,
-          dropLng: updatedDelivery.lng
+          dropLng: updatedDelivery.lng,
+          acceptedBid: null,
+          previousDriver: null
         };
         if (parsedFreight > 0) bookingUpdates.totalAgreedAmountInr = parsedFreight;
-        if (selectedPartnerId) {
-          bookingUpdates.driverId = selectedPartnerId;
-          bookingUpdates.transporterId = selectedPartnerId;
-        }
-        if (selectedVehicle?.id || selectedVehicleId) {
-          bookingUpdates.vehicleId = selectedVehicle?.id || selectedVehicleId;
+        if (selectedPartnerId && selectedPartner) {
+          bookingUpdates.partnerId = selectedPartner.id;
+          bookingUpdates.assignedPartnerId = selectedPartner.id;
+          bookingUpdates.driverId = selectedPartner.id;
+          bookingUpdates.transporterId = selectedPartner.id;
+          bookingUpdates.partnerName = selectedPartner.name;
+          bookingUpdates.driverName = selectedPartner.name;
+          bookingUpdates.partnerMobile = newPartnerMobile;
+          bookingUpdates.driverMobile = newPartnerMobile;
+          bookingUpdates.partnerPhone = newPartnerMobile;
+          bookingUpdates.partnerCode = newPartnerCode;
+          bookingUpdates.vehicleId = newVehicleId;
+          bookingUpdates.vehicleNumber = newVehicleNumber;
+          bookingUpdates.vehicleType = newVehicleType;
+          if (partnerChanged) {
+            bookingUpdates.quotationId = '';
+            bookingUpdates.reassignedAt = nowIso;
+          }
+        } else if (partnerUnassigned) {
+          bookingUpdates.partnerId = '';
+          bookingUpdates.assignedPartnerId = '';
+          bookingUpdates.driverId = '';
+          bookingUpdates.transporterId = '';
+          bookingUpdates.partnerName = '';
+          bookingUpdates.driverName = '';
+          bookingUpdates.partnerMobile = '';
+          bookingUpdates.driverMobile = '';
+          bookingUpdates.partnerPhone = '';
+          bookingUpdates.partnerCode = '';
+          bookingUpdates.vehicleId = '';
+          bookingUpdates.vehicleNumber = '';
+          bookingUpdates.quotationId = '';
+          bookingUpdates.reassignedAt = nowIso;
         }
         await zuggiOpsClient.patchAdminEntity('zuggi_bookings', activeBookingId, bookingUpdates).catch(() => null);
         logisticsStore.adminOverrideBookingStatus(
           activeBookingId,
           canonicalStatus,
-          controlStatus === 'cancelled'
+          effectiveControlStatus === 'cancelled'
             ? cancellationReason.trim()
+            : partnerChanged && selectedPartner
+            ? `Reassigned to ${selectedPartner.name}`
             : `Updated via Zuggi Control Tower`
         );
       }
 
       await logisticsStore.forceLiveRefresh();
-      showToast(`Load ${load.id} updated and synced to Supabase.`, 'success');
+      if (partnerChanged && selectedPartner) {
+        showToast(`Load reassigned to ${selectedPartner.name} — Synced`, 'success');
+      } else if (selectedPartner && !prevPartner.partnerId) {
+        showToast(`Load assigned to ${selectedPartner.name} — Synced`, 'success');
+      } else {
+        showToast(`Load ${trackingCode || load.id} updated and synced to Supabase.`, 'success');
+      }
       onSaved();
       onClose();
     } catch (err: any) {
@@ -709,8 +841,14 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
                     const autoVeh = vehicles.find(
                       (v) => v.ownerId === nextId || v.assignedDriverId === nextId
                     );
-                    if (autoVeh) setSelectedVehicleId(autoVeh.id);
-                    if (nextId && controlStatus === 'open') setControlStatus('assigned');
+                    // Always reset vehicle selection to the new partner's vehicle (or blank) so old partner's vehicle never leaks
+                    setSelectedVehicleId(autoVeh ? autoVeh.id : '');
+                    if (
+                      nextId &&
+                      (controlStatus === 'open' || controlStatus === 'picked_up' || controlStatus === 'assigned')
+                    ) {
+                      setControlStatus('assigned');
+                    }
                   }}
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:border-[#E83E83] disabled:bg-slate-100"
                 >

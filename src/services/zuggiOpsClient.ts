@@ -517,6 +517,7 @@ export const zuggiOpsClient = {
       trackingCode: string;
       status: string;
       createdAt: string;
+      reassignedAt?: string | null;
       customerName: string;
       pickup: { city: string; address: string; state: string; lat: number; lng: number };
       delivery: { city: string; address: string; state: string; lat: number; lng: number };
@@ -528,7 +529,15 @@ export const zuggiOpsClient = {
       deliveryOtp: string;
       pickedUpAt: string | null;
       driverLocation: { lat: number; lng: number; heading?: number; speedKmh?: number; updatedAt: string } | null;
-      driver: { name: string; phone: string; vehicleReg: string; isVerified: boolean } | null;
+      driver: {
+        partnerId?: string;
+        partnerCode?: string;
+        name: string;
+        phone: string;
+        vehicleReg: string;
+        vehicleType?: string;
+        isVerified: boolean;
+      } | null;
       podPhotoUrl: string | null;
       podVerified: boolean;
       completedAt: string | null;

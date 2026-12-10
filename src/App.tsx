@@ -58,6 +58,7 @@ import { PartnerProfileTab } from './components/partner/PartnerProfileTab';
 import { ShieldAlert, LogIn, Lock, Truck, Building2, ArrowRight, ShieldCheck } from 'lucide-react';
 import { AppPortalMode, detectPortalMode, isPartnerRole, navigateToPortal } from './utils/portalMode';
 import { isPartnerKycVerified, isPartnerUserRole, shouldGatePartnerOnboarding } from './utils/partnerOnboarding';
+import { isBookingAssignedToPartner } from './utils/partnerAssignment';
 import {
   areCoreDriverPermissionsGranted,
   getDevicePermissionsSnapshot,
@@ -271,28 +272,27 @@ export default function App() {
     };
   }, []);
 
-  // Dynamically resolve the logged-in partner's current active booking (never hardcode demo ID)
+  // Dynamically resolve the logged-in partner's current active booking strictly by authoritative load/booking partner assignment
   const resolvePartnerActiveBookingId = (user: User | null): string | null => {
     if (!user || !isPartnerRole(user.role)) return null;
-    const myVehicleIds = new Set(
-      logisticsStore
-        .getVehicles()
-        .filter(
-          (v) =>
-            v.ownerId === user.id ||
-            v.assignedDriverId === user.id ||
-            (user.businessName && v.transporterName === user.businessName)
-        )
-        .map((v) => v.id)
-    );
-    const myBookings = logisticsStore.getBookings().filter(
-      (b) =>
-        b.driverId === user.id ||
-        b.transporterId === user.id ||
-        myVehicleIds.has(b.vehicleId) ||
-        (user.isTestAccount && b.isTestBooking)
-    );
-    const running = myBookings.find((b) => b.status !== 'completed' && b.status !== 'cancelled');
+    const loadsById = new Map(logisticsStore.getLoads().map((l) => [l.id, l]));
+    const myBookings = logisticsStore.getBookings().filter((b) => {
+      if (user.isTestAccount && b.isTestBooking) return true;
+      return isBookingAssignedToPartner(b, loadsById.get(b.loadId), user);
+    });
+    const running = myBookings.find((b) => {
+      const linkedLoad = loadsById.get(b.loadId);
+      const effectiveStatus = String(
+        linkedLoad?.reassignedAt ? linkedLoad.status || b.status : b.status || linkedLoad?.status || ''
+      ).toLowerCase();
+      return (
+        effectiveStatus !== 'completed' &&
+        effectiveStatus !== 'delivered' &&
+        effectiveStatus !== 'cancelled' &&
+        effectiveStatus !== 'posted' &&
+        effectiveStatus !== 'open'
+      );
+    });
     return running?.id || null;
   };
 
@@ -300,7 +300,7 @@ export default function App() {
     resolvePartnerActiveBookingId(logisticsStore.getCurrentUser())
   );
 
-  // Sync current user state and active trip ID from logisticsStore
+  // Sync current user state and active trip ID from logisticsStore, with 12s + focus live refresh for partners
   useEffect(() => {
     const update = () => {
       const u = logisticsStore.getCurrentUser();
@@ -309,7 +309,25 @@ export default function App() {
     };
     update();
     const unsub = logisticsStore.subscribe(update);
-    return unsub;
+    const runPartnerPoll = () => {
+      const u = logisticsStore.getCurrentUser();
+      if (!u || !isPartnerRole(u.role)) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void logisticsStore.forceLiveRefresh().catch(() => {});
+    };
+    const intervalId = window.setInterval(runPartnerPoll, 12_000);
+    const onFocus = () => runPartnerPoll();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') runPartnerPoll();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      unsub();
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
   // Redirect /driver-app to canonical /partner entry route cleanly on mount & navigation

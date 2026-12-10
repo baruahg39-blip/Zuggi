@@ -41,6 +41,7 @@ import {
   copyPinSafely,
   resolveLoadHandoverPins
 } from '../../utils/handoverPins';
+import { resolveLoadPartnerDisplay } from '../../utils/partnerAssignment';
 
 interface CustomerHomeProps {
   currentUser: User;
@@ -164,6 +165,23 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
 
   useEffect(() => {
     void refreshServerShipments();
+    const runLivePoll = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void refreshServerShipments();
+      void logisticsStore.forceLiveRefresh().catch(() => {});
+    };
+    const intervalId = window.setInterval(runLivePoll, 12_000);
+    const onFocus = () => runLivePoll();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') runLivePoll();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [currentUser.id, userPhone10, refreshServerShipments]);
 
   // Merge server-linked loads & local store loads (preferring freshest server data)
@@ -385,7 +403,9 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {activeLoads.map((load) => {
                 const booking = bookingByLoadId.get(load.id);
-                const statusStr = String(booking?.status || load.status || 'posted');
+                const statusStr = load.reassignedAt
+                  ? String(load.status || booking?.status || 'assigned')
+                  : String(booking?.status || load.status || 'posted');
                 const trackingCode = load.trackingCode || `ZUG-LD-${load.id.slice(0, 4).toUpperCase()}`;
                 const hasLivePing = Boolean(load.driverLocation?.lat && load.driverLocation?.lng);
                 const { pickupOtp, deliveryOtp } = resolveLoadHandoverPins(load, booking);
@@ -393,6 +413,12 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
                   booking?.pickedUpAt ||
                     load.pickedUpAt ||
                     ['in_transit', 'at_destination', 'delivered', 'completed'].includes(statusStr.toLowerCase())
+                );
+                const partnerInfo = resolveLoadPartnerDisplay(
+                  load,
+                  booking,
+                  logisticsStore.getUsers(),
+                  logisticsStore.getVehicles()
                 );
 
                 return (
@@ -434,9 +460,23 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
                         <div className="flex items-center gap-1.5 text-slate-700">
                           <Truck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span className="truncate font-semibold font-mono">
-                            {load.assignedVehicleReg || load.requiredVehicleCategory?.replace(/_/g, ' ') || 'Truck'}
+                            {partnerInfo.vehicleNumber ||
+                              partnerInfo.vehicleType?.replace(/_/g, ' ') ||
+                              load.requiredVehicleCategory?.replace(/_/g, ' ') ||
+                              'Truck'}
                           </span>
                         </div>
+                        {partnerInfo.isAssigned && partnerInfo.partnerName && (
+                          <div className="col-span-2 flex items-center justify-between gap-2 text-[11px] text-emerald-800 bg-emerald-50/80 border border-emerald-200/80 rounded-lg px-2.5 py-1.5">
+                            <span className="font-bold truncate">
+                              Partner: {partnerInfo.partnerName}
+                              {partnerInfo.partnerCode ? ` (${partnerInfo.partnerCode})` : ''}
+                            </span>
+                            {partnerInfo.partnerMobile && (
+                              <span className="font-mono font-semibold shrink-0">{partnerInfo.partnerMobile}</span>
+                            )}
+                          </div>
+                        )}
                         <div className="col-span-2 flex items-center gap-1.5 text-slate-600">
                           <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span className="truncate">{formatIstDateTime(load.createdAt)}</span>

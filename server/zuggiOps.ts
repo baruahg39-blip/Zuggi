@@ -1368,10 +1368,291 @@ zuggiOpsRouter.patch('/ops/admin/entity/:table/:id', async (req, res) => {
     delete safeUpdates.permissions;
   }
 
-  const merged = { ...existing, ...safeUpdates, id };
+  let merged: Record<string, any> = { ...existing, ...safeUpdates, id };
+
+  // Atomic Partner Reassignment Sync for zuggi_loads:
+  // Overwrite EVERY top-level AND nested `data` partner/driver/vehicle field simultaneously,
+  // clear stale acceptedBid/previousDriver/driverLocation, and keep linked zuggi_bookings in lockstep.
+  if (table === 'zuggi_loads') {
+    const prevNested: Record<string, any> =
+      existing.data && typeof existing.data === 'object' && !Array.isArray(existing.data)
+        ? existing.data
+        : {};
+    const incomingNested: Record<string, any> =
+      safeUpdates.data && typeof safeUpdates.data === 'object' && !Array.isArray(safeUpdates.data)
+        ? safeUpdates.data
+        : {};
+
+    const hasPartnerPatch =
+      'partnerId' in safeUpdates ||
+      'assignedPartnerId' in safeUpdates ||
+      'driverId' in safeUpdates ||
+      'partnerName' in safeUpdates ||
+      'driverName' in safeUpdates;
+
+    const prevPartnerId = String(
+      existing.partnerId ||
+        existing.assignedPartnerId ||
+        existing.driverId ||
+        prevNested.partnerId ||
+        prevNested.assignedPartnerId ||
+        prevNested.driverId ||
+        ''
+    ).trim();
+
+    if (hasPartnerPatch) {
+      const nextPartnerId = String(
+        safeUpdates.partnerId ??
+          safeUpdates.assignedPartnerId ??
+          safeUpdates.driverId ??
+          ''
+      ).trim();
+
+      const partnerChanged = Boolean(nextPartnerId && nextPartnerId !== prevPartnerId);
+      const unassignedNow = !nextPartnerId && Boolean(prevPartnerId);
+      const nowIso = String(safeUpdates.reassignedAt || new Date().toISOString());
+
+      if (nextPartnerId) {
+        let partnerUser: Record<string, any> | null = null;
+        if (getSupabaseClient()) {
+          partnerUser = await findSupabaseUserById(nextPartnerId).catch(() => null);
+        }
+        const nextVehicleId = String(
+          safeUpdates.assignedVehicleId ?? safeUpdates.vehicleId ?? ''
+        ).trim();
+        let partnerVehicle: Record<string, any> | null = null;
+        if (getSupabaseClient()) {
+          try {
+            const allVehs = await listSupabaseTableData('zuggi_vehicles', 500);
+            if (nextVehicleId) {
+              partnerVehicle = allVehs.find((v: any) => String(v.id) === nextVehicleId) || null;
+            }
+            if (!partnerVehicle) {
+              partnerVehicle =
+                allVehs.find(
+                  (v: any) =>
+                    String(v.ownerId || '') === nextPartnerId ||
+                    String(v.assignedDriverId || '') === nextPartnerId
+                ) || null;
+            }
+          } catch {
+            // non-fatal
+          }
+        }
+
+        const resolvedPartnerName = String(
+          safeUpdates.partnerName ||
+            safeUpdates.driverName ||
+            safeUpdates.assignedPartnerName ||
+            safeUpdates.assignedDriverName ||
+            partnerUser?.name ||
+            ''
+        ).trim();
+        const resolvedPartnerMobile = String(
+          safeUpdates.partnerMobile ||
+            safeUpdates.driverMobile ||
+            safeUpdates.partnerPhone ||
+            safeUpdates.assignedDriverPhone ||
+            partnerUser?.phone ||
+            ''
+        ).trim();
+        const resolvedPartnerCode = String(
+          safeUpdates.partnerCode ||
+            partnerUser?.partnerCode ||
+            (partnerUser?.id ? `ZUG-PRT-${String(partnerUser.id).replace(/\D/g, '').slice(-4).padStart(4, '0')}` : '')
+        ).trim();
+        const resolvedVehicleId = String(
+          nextVehicleId || partnerVehicle?.id || ''
+        ).trim();
+        const resolvedVehicleNumber = String(
+          safeUpdates.vehicleNumber ??
+            safeUpdates.assignedVehicleReg ??
+            partnerVehicle?.registrationNumber ??
+            partnerVehicle?.vehicleNumber ??
+            partnerUser?.rcNumber ??
+            ''
+        ).trim();
+        const resolvedVehicleType = String(
+          safeUpdates.vehicleType ||
+            partnerVehicle?.category ||
+            existing.vehicleType ||
+            existing.requiredVehicleCategory ||
+            ''
+        ).trim();
+
+        const prevStatusLower = String(existing.status || '').trim().toLowerCase();
+        const incomingStatusLower = String(safeUpdates.status || prevStatusLower).trim().toLowerCase();
+        const shouldResetToAssigned =
+          partnerChanged &&
+          ['', 'open', 'posted', 'bidding', 'assigned', 'booked', 'en_route_pickup', 'reached_pickup', 'at_pickup', 'loading'].includes(
+            incomingStatusLower
+          );
+        const effectiveStatus = shouldResetToAssigned
+          ? 'assigned'
+          : safeUpdates.status || existing.status || 'assigned';
+
+        const atomicPartnerFields: Record<string, any> = {
+          partnerId: nextPartnerId,
+          assignedPartnerId: nextPartnerId,
+          driverId: nextPartnerId,
+          partnerName: resolvedPartnerName,
+          assignedPartnerName: resolvedPartnerName,
+          driverName: resolvedPartnerName,
+          assignedDriverName: resolvedPartnerName,
+          partnerMobile: resolvedPartnerMobile,
+          driverMobile: resolvedPartnerMobile,
+          partnerPhone: resolvedPartnerMobile,
+          assignedDriverPhone: resolvedPartnerMobile,
+          partnerCode: resolvedPartnerCode,
+          assignedVehicleId: resolvedVehicleId,
+          vehicleNumber: resolvedVehicleNumber,
+          assignedVehicleReg: resolvedVehicleNumber,
+          vehicleType: resolvedVehicleType,
+          acceptedBid: null,
+          previousDriver: null,
+          status: effectiveStatus,
+          ...(partnerChanged || safeUpdates.reassignedAt ? { reassignedAt: nowIso } : {}),
+          ...(partnerChanged ? { driverLocation: null } : {})
+        };
+
+        const mergedNestedData: Record<string, any> = {
+          ...prevNested,
+          ...incomingNested,
+          ...atomicPartnerFields,
+          status: effectiveStatus === 'assigned' ? 'ASSIGNED' : effectiveStatus
+        };
+        delete mergedNestedData.data;
+
+        merged = {
+          ...merged,
+          ...atomicPartnerFields,
+          data: mergedNestedData
+        };
+
+        // Atomically sync any linked zuggi_bookings so old driver immediately loses access
+        if (getSupabaseClient()) {
+          try {
+            const allBookings = await listSupabaseTableData('zuggi_bookings', 1000);
+            const linkedBookings = allBookings.filter(
+              (b: any) =>
+                String(b.loadId || '') === id ||
+                (merged.assignedBookingId && String(b.id) === String(merged.assignedBookingId))
+            );
+            if (linkedBookings.length > 0) {
+              const updatedBookings = linkedBookings.map((b: any) => ({
+                ...b,
+                partnerId: nextPartnerId,
+                assignedPartnerId: nextPartnerId,
+                driverId: nextPartnerId,
+                transporterId: nextPartnerId,
+                partnerName: resolvedPartnerName,
+                driverName: resolvedPartnerName,
+                partnerMobile: resolvedPartnerMobile,
+                driverMobile: resolvedPartnerMobile,
+                partnerPhone: resolvedPartnerMobile,
+                partnerCode: resolvedPartnerCode,
+                vehicleId: resolvedVehicleId,
+                vehicleNumber: resolvedVehicleNumber,
+                vehicleType: resolvedVehicleType,
+                status: effectiveStatus,
+                acceptedBid: null,
+                previousDriver: null,
+                ...(partnerChanged ? { quotationId: '', reassignedAt: nowIso } : {})
+              }));
+              await upsertSupabaseRecords('zuggi_bookings', updatedBookings, { isAdmin: true });
+            }
+          } catch {
+            // non-fatal; load update still proceeds
+          }
+        }
+      } else if (unassignedNow) {
+        const clearedFields: Record<string, any> = {
+          partnerId: '',
+          assignedPartnerId: '',
+          driverId: '',
+          partnerName: '',
+          assignedPartnerName: '',
+          driverName: '',
+          assignedDriverName: '',
+          partnerMobile: '',
+          driverMobile: '',
+          partnerPhone: '',
+          assignedDriverPhone: '',
+          partnerCode: '',
+          assignedVehicleId: '',
+          vehicleNumber: '',
+          assignedVehicleReg: '',
+          acceptedBid: null,
+          previousDriver: null,
+          driverLocation: null,
+          reassignedAt: nowIso
+        };
+        const mergedNestedData: Record<string, any> = {
+          ...prevNested,
+          ...incomingNested,
+          ...clearedFields
+        };
+        delete mergedNestedData.data;
+        merged = {
+          ...merged,
+          ...clearedFields,
+          data: mergedNestedData
+        };
+
+        if (getSupabaseClient()) {
+          try {
+            const allBookings = await listSupabaseTableData('zuggi_bookings', 1000);
+            const linkedBookings = allBookings.filter(
+              (b: any) =>
+                String(b.loadId || '') === id ||
+                (merged.assignedBookingId && String(b.id) === String(merged.assignedBookingId))
+            );
+            if (linkedBookings.length > 0) {
+              const clearedBookings = linkedBookings.map((b: any) => ({
+                ...b,
+                partnerId: '',
+                assignedPartnerId: '',
+                driverId: '',
+                transporterId: '',
+                partnerName: '',
+                driverName: '',
+                partnerMobile: '',
+                driverMobile: '',
+                partnerPhone: '',
+                partnerCode: '',
+                vehicleId: '',
+                vehicleNumber: '',
+                quotationId: '',
+                acceptedBid: null,
+                previousDriver: null,
+                status: safeUpdates.status || 'cancelled',
+                reassignedAt: nowIso
+              }));
+              await upsertSupabaseRecords('zuggi_bookings', clearedBookings, { isAdmin: true });
+            }
+          } catch {
+            // non-fatal
+          }
+        }
+      }
+    } else if (existing.data && typeof existing.data === 'object' && !Array.isArray(existing.data)) {
+      const mergedNestedData: Record<string, any> = {
+        ...prevNested,
+        ...incomingNested,
+        ...(safeUpdates.status ? { status: safeUpdates.status } : {})
+      };
+      delete mergedNestedData.data;
+      merged = { ...merged, data: mergedNestedData };
+    }
+  }
+
   const result = await upsertSupabaseRecords(table, [merged], { isAdmin: true });
   if (!result.ok) {
     return res.status(500).json({ success: false, message: result.error || 'Failed to update entity.' });
+  }
+
+  if (table === 'zuggi_loads' && memoryPublicLoads.has(id)) {
+    memoryPublicLoads.set(id, merged);
   }
 
   const responseRecord: Record<string, any> = { ...merged };
@@ -3077,34 +3358,111 @@ zuggiOpsRouter.get('/track', authActionRateLimiter, async (req, res) => {
     }
   }
 
-  const liveTrips = listActiveTripsInMemory();
-  const liveTrip = liveTrips.find(
-    (t) =>
-      String(t.load_id) === String(matchedLoad.id) ||
-      (matchedBooking && String(t.id) === String(matchedBooking.id))
-  );
+  const loadNestedData: Record<string, any> =
+    matchedLoad.data && typeof matchedLoad.data === 'object' && !Array.isArray(matchedLoad.data)
+      ? matchedLoad.data
+      : {};
 
-  let driverName = String(
-    matchedLoad.assignedDriverName ||
-      matchedLoad.assignedPartnerName ||
+  // Always prioritize the load's authoritative latest partner fields over any stale booking/quote record
+  const authoritativePartnerId = String(
+    matchedLoad.partnerId ||
+      matchedLoad.assignedPartnerId ||
+      matchedLoad.driverId ||
+      loadNestedData.partnerId ||
+      loadNestedData.assignedPartnerId ||
+      loadNestedData.driverId ||
       ''
   ).trim();
+  const hasExplicitLoadPartner = Boolean(
+    authoritativePartnerId ||
+      matchedLoad.partnerName ||
+      matchedLoad.driverName ||
+      matchedLoad.assignedPartnerName ||
+      matchedLoad.partnerMobile ||
+      matchedLoad.driverMobile ||
+      loadNestedData.partnerName ||
+      loadNestedData.driverName
+  );
+
+  const effectivePartnerId = hasExplicitLoadPartner
+    ? authoritativePartnerId
+    : String(
+        matchedBooking?.partnerId ||
+          matchedBooking?.assignedPartnerId ||
+          matchedBooking?.driverId ||
+          matchedBooking?.transporterId ||
+          ''
+      ).trim();
+
+  let driverName = String(
+    matchedLoad.partnerName ||
+      matchedLoad.driverName ||
+      matchedLoad.assignedPartnerName ||
+      matchedLoad.assignedDriverName ||
+      loadNestedData.partnerName ||
+      loadNestedData.driverName ||
+      (!hasExplicitLoadPartner ? matchedBooking?.partnerName || matchedBooking?.driverName || '' : '')
+  ).trim();
   let driverPhone = String(
-    matchedLoad.assignedDriverPhone || ''
+    matchedLoad.partnerMobile ||
+      matchedLoad.driverMobile ||
+      matchedLoad.partnerPhone ||
+      matchedLoad.assignedDriverPhone ||
+      loadNestedData.partnerMobile ||
+      loadNestedData.driverMobile ||
+      loadNestedData.partnerPhone ||
+      (!hasExplicitLoadPartner ? matchedBooking?.partnerMobile || matchedBooking?.driverMobile || '' : '')
+  ).trim();
+  let partnerCode = String(
+    matchedLoad.partnerCode ||
+      loadNestedData.partnerCode ||
+      (!hasExplicitLoadPartner ? matchedBooking?.partnerCode || '' : '')
   ).trim();
   let driverVerified = false;
   let vehicleReg = String(
-    matchedLoad.assignedVehicleReg || ''
+    matchedLoad.vehicleNumber ||
+      matchedLoad.assignedVehicleReg ||
+      loadNestedData.vehicleNumber ||
+      loadNestedData.assignedVehicleReg ||
+      (!hasExplicitLoadPartner ? matchedBooking?.vehicleNumber || '' : '')
+  ).trim();
+  let vehicleType = String(
+    matchedLoad.vehicleType ||
+      loadNestedData.vehicleType ||
+      matchedLoad.requiredVehicleCategory ||
+      ''
   ).trim();
 
-  if (getSupabaseClient() && (matchedBooking || matchedLoad.assignedPartnerId)) {
+  const liveTrips = listActiveTripsInMemory();
+  const liveTrip = liveTrips.find((t) => {
+    const idMatches =
+      String(t.load_id) === String(matchedLoad.id) ||
+      (matchedBooking && String(t.id) === String(matchedBooking.id));
+    if (!idMatches) return false;
+    // Ignore stale in-memory trip belonging to an old driver after Admin reassignment
+    if (
+      effectivePartnerId &&
+      t.assigned_driver_id &&
+      String(t.assigned_driver_id) !== effectivePartnerId
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  if (getSupabaseClient() && (effectivePartnerId || matchedBooking)) {
     try {
-      const partnerId = String(matchedBooking?.driverId || matchedBooking?.transporterId || matchedLoad.assignedPartnerId || '');
-      if (partnerId) {
-        const partnerUser = await findSupabaseUserById(partnerId);
+      if (effectivePartnerId) {
+        const partnerUser = await findSupabaseUserById(effectivePartnerId);
         if (partnerUser) {
           if (!driverName) driverName = String(partnerUser.name || '');
           if (!driverPhone) driverPhone = String(partnerUser.phone || '');
+          if (!partnerCode && partnerUser.partnerCode) {
+            partnerCode = String(partnerUser.partnerCode);
+          }
+          if (!vehicleReg && partnerUser.rcNumber) {
+            vehicleReg = String(partnerUser.rcNumber);
+          }
           driverVerified = Boolean(
             partnerUser.isVerified ||
               String(partnerUser.kycStatus || '').toUpperCase() === 'VERIFIED' ||
@@ -3112,13 +3470,25 @@ zuggiOpsRouter.get('/track', authActionRateLimiter, async (req, res) => {
           );
         }
       }
-      if (!vehicleReg && (matchedBooking?.vehicleId || matchedLoad.assignedVehicleId)) {
+      const targetVehId = String(
+        hasExplicitLoadPartner
+          ? matchedLoad.assignedVehicleId || loadNestedData.assignedVehicleId || ''
+          : matchedBooking?.vehicleId || matchedLoad.assignedVehicleId || ''
+      ).trim();
+      if (!vehicleReg && (targetVehId || effectivePartnerId)) {
         const vehicles = await listSupabaseTableData('zuggi_vehicles', 500);
-        const veh = vehicles.find(
-          (v) => String(v.id) === String(matchedBooking?.vehicleId || matchedLoad.assignedVehicleId)
-        );
+        const veh =
+          (targetVehId ? vehicles.find((v) => String(v.id) === targetVehId) : null) ||
+          (effectivePartnerId
+            ? vehicles.find(
+                (v) =>
+                  String(v.ownerId || '') === effectivePartnerId ||
+                  String(v.assignedDriverId || '') === effectivePartnerId
+              )
+            : null);
         if (veh) {
           vehicleReg = String(veh.registrationNumber || veh.vehicleNumber || '');
+          if (!vehicleType && veh.category) vehicleType = String(veh.category);
           if (!driverName && veh.driverName) driverName = String(veh.driverName);
           if (!driverPhone && veh.driverPhone) driverPhone = String(veh.driverPhone);
         }
@@ -3128,7 +3498,7 @@ zuggiOpsRouter.get('/track', authActionRateLimiter, async (req, res) => {
     }
   }
 
-  // Prefer freshest GPS between zuggi_loads.driverLocation and liveTrip.latest_ping
+  // Prefer freshest GPS between zuggi_loads.driverLocation and matching liveTrip.latest_ping
   let driverLocation: {
     lat: number;
     lng: number;
@@ -3156,7 +3526,10 @@ zuggiOpsRouter.get('/track', authActionRateLimiter, async (req, res) => {
     }
   }
 
-  const effectiveStatus = String(matchedBooking?.status || matchedLoad.status || 'posted');
+  // If load was reassigned, load.status is authoritative over any stale booking status
+  const effectiveStatus = matchedLoad.reassignedAt
+    ? String(matchedLoad.status || matchedBooking?.status || 'assigned')
+    : String(matchedBooking?.status || matchedLoad.status || 'posted');
   const podPhotoUrl = isSafeImagePreviewUrl(
     matchedBooking?.podUrl ||
       matchedBooking?.podPhotoUrl ||
@@ -3207,6 +3580,7 @@ zuggiOpsRouter.get('/track', authActionRateLimiter, async (req, res) => {
       trackingCode: matchedLoad.trackingCode || `ZUG-LD-${String(matchedLoad.id).slice(0, 4).toUpperCase()}`,
       status: effectiveStatus,
       createdAt: matchedLoad.createdAt,
+      reassignedAt: matchedLoad.reassignedAt || loadNestedData.reassignedAt || null,
       customerName: matchedLoad.customerName || 'Shipper',
       pickup: {
         city: matchedLoad.pickup?.city || 'Guwahati',
@@ -3224,18 +3598,21 @@ zuggiOpsRouter.get('/track', authActionRateLimiter, async (req, res) => {
       },
       goodsDescription: matchedLoad.goodsDescription || 'Commercial Freight',
       weightKg: Number(matchedLoad.weightKg || 0),
-      requiredVehicleCategory: matchedLoad.requiredVehicleCategory || 'eicher_14ft',
+      requiredVehicleCategory: vehicleType || matchedLoad.requiredVehicleCategory || 'eicher_14ft',
       pinsUnlocked,
       pickupOtp: pinsUnlocked ? ensuredPins.pickupOtp : '',
       deliveryOtp: pinsUnlocked ? ensuredPins.deliveryOtp : '',
       pickedUpAt: matchedBooking?.pickedUpAt || matchedLoad.pickedUpAt || null,
       driverLocation,
-      driver: driverName || vehicleReg
+      driver: driverName || vehicleReg || effectivePartnerId
         ? {
+            partnerId: effectivePartnerId || undefined,
+            partnerCode: partnerCode || undefined,
             name: driverName || 'Verified Zuggi Partner',
             phone: driverPhone,
             vehicleReg: vehicleReg || 'Assigning Truck',
-            isVerified: driverVerified || Boolean(matchedBooking)
+            vehicleType: vehicleType || undefined,
+            isVerified: driverVerified || Boolean(matchedBooking || effectivePartnerId)
           }
         : null,
       podPhotoUrl,
@@ -3356,8 +3733,13 @@ zuggiOpsRouter.get('/track/by-mobile', authActionRateLimiter, async (req, res) =
       );
       const hasAssignedTruck = Boolean(
         booking ||
-          l.assignedVehicleReg ||
+          l.partnerId ||
           l.assignedPartnerId ||
+          l.driverId ||
+          l.vehicleNumber ||
+          l.assignedVehicleReg ||
+          l.partnerName ||
+          l.driverName ||
           l.assignedDriverName ||
           ['assigned', 'en_route_pickup', 'at_pickup', 'loading', 'in_transit', 'at_destination', 'delivered', 'completed'].includes(
             effectiveStatus.toLowerCase()
@@ -3480,10 +3862,39 @@ zuggiOpsRouter.get('/shipper/shipments', async (req, res) => {
     })
   );
 
+  // Reconcile any returned booking with the authoritative reassigned partner fields on its parent load
+  const loadById = new Map<string, Record<string, any>>();
+  for (const l of matchedLoads) {
+    if (l?.id) loadById.set(String(l.id), l);
+  }
+  const reconciledBookings = matchedBookings.map((b) => {
+    const parentLoad = b?.loadId ? loadById.get(String(b.loadId)) : null;
+    if (!parentLoad) return b;
+    const pId = String(parentLoad.partnerId || parentLoad.assignedPartnerId || parentLoad.driverId || '').trim();
+    if (!pId) return b;
+    return {
+      ...b,
+      partnerId: pId,
+      assignedPartnerId: pId,
+      driverId: pId,
+      transporterId: pId,
+      partnerName: parentLoad.partnerName || parentLoad.driverName || parentLoad.assignedPartnerName || b.partnerName || b.driverName,
+      driverName: parentLoad.driverName || parentLoad.partnerName || parentLoad.assignedDriverName || b.driverName,
+      partnerMobile: parentLoad.partnerMobile || parentLoad.driverMobile || parentLoad.partnerPhone || b.partnerMobile,
+      driverMobile: parentLoad.driverMobile || parentLoad.partnerMobile || b.driverMobile,
+      partnerCode: parentLoad.partnerCode || b.partnerCode,
+      vehicleId: parentLoad.assignedVehicleId ?? b.vehicleId,
+      vehicleNumber: parentLoad.vehicleNumber || parentLoad.assignedVehicleReg || b.vehicleNumber,
+      vehicleType: parentLoad.vehicleType || b.vehicleType,
+      reassignedAt: parentLoad.reassignedAt || b.reassignedAt,
+      ...(parentLoad.reassignedAt ? { status: parentLoad.status || b.status } : {})
+    };
+  });
+
   return res.json({
     success: true,
     loads: matchedLoads,
-    bookings: matchedBookings
+    bookings: reconciledBookings
   });
 });
 

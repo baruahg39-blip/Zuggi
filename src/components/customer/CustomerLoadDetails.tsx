@@ -51,6 +51,7 @@ import {
   copyPinSafely,
   resolveLoadHandoverPins
 } from '../../utils/handoverPins';
+import { resolveLoadPartnerDisplay } from '../../utils/partnerAssignment';
 
 interface CustomerLoadDetailsProps {
   loadId: string;
@@ -87,11 +88,32 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
   const [resendingPin, setResendingPin] = useState<boolean>(false);
   const currentUser = logisticsStore.getCurrentUser();
 
-  const assignedQuote = quotations.find((q) => q.id === booking?.quotationId);
-  const assignedVehicle = booking?.vehicleId ? logisticsStore.getVehicleById(booking.vehicleId) : undefined;
-  const assignedDriverUser = booking?.driverId ? logisticsStore.getUserById(booking.driverId) : undefined;
-  const assignedTransporterName = assignedQuote?.transporterName || 'Assigned Transporter';
-  const assignedVehicleReg = assignedVehicle?.registrationNumber || assignedQuote?.vehicleRegNumber || 'Vehicle Assigned';
+  const resolvedPartner = resolveLoadPartnerDisplay(
+    load,
+    booking,
+    logisticsStore.getUsers(),
+    logisticsStore.getVehicles()
+  );
+  const assignedQuote =
+    !load?.reassignedAt && booking?.quotationId
+      ? quotations.find(
+          (q) =>
+            q.id === booking.quotationId &&
+            (!resolvedPartner.partnerId || q.transporterId === resolvedPartner.partnerId)
+        )
+      : undefined;
+  const assignedVehicle = resolvedPartner.vehicle || (booking?.vehicleId && !resolvedPartner.hasExplicitLoadAssignment ? logisticsStore.getVehicleById(booking.vehicleId) : undefined);
+  const assignedDriverUser = resolvedPartner.partnerUser || (booking?.driverId && !resolvedPartner.hasExplicitLoadAssignment ? logisticsStore.getUserById(booking.driverId) : undefined);
+  const assignedTransporterName =
+    resolvedPartner.partnerName ||
+    assignedDriverUser?.businessName ||
+    assignedQuote?.transporterName ||
+    'Assigned Transporter';
+  const assignedVehicleReg =
+    resolvedPartner.vehicleNumber ||
+    assignedVehicle?.registrationNumber ||
+    assignedQuote?.vehicleRegNumber ||
+    'Vehicle Assigned';
 
   useEffect(() => {
     trustClient
@@ -102,13 +124,23 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
       .catch(() => {});
   }, []);
   const assignedDriverName =
-    assignedDriverUser?.name || assignedVehicle?.driverName || assignedQuote?.driverName || 'Assigned Transporter Driver';
+    resolvedPartner.partnerName ||
+    assignedDriverUser?.name ||
+    assignedVehicle?.driverName ||
+    assignedQuote?.driverName ||
+    'Assigned Transporter Driver';
   const assignedDriverPhone =
-    assignedDriverUser?.phone || assignedVehicle?.driverPhone || assignedQuote?.transporterPhone || '';
+    resolvedPartner.partnerMobile ||
+    assignedDriverUser?.phone ||
+    assignedVehicle?.driverPhone ||
+    assignedQuote?.transporterPhone ||
+    '';
+  const activePartnerIdForSelfie = resolvedPartner.partnerId || booking?.driverId || booking?.transporterId;
   const assignedDriverSelfieUrl =
     assignedDriverUser?.selfieUrl ||
-    (booking?.driverId ? logisticsStore.getPartnerApplicationByUserId(booking.driverId)?.profilePhotoUrl : undefined) ||
-    (booking?.transporterId ? logisticsStore.getPartnerApplicationByUserId(booking.transporterId)?.profilePhotoUrl : undefined);
+    (activePartnerIdForSelfie
+      ? logisticsStore.getPartnerApplicationByUserId(activePartnerIdForSelfie)?.profilePhotoUrl
+      : undefined);
 
   useEffect(() => {
     const update = () => {
@@ -121,11 +153,33 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
         if (b) {
           setFeedback(logisticsStore.getFeedbackByBookingId(b.id));
         }
+      } else {
+        const linkedB = logisticsStore.getBookings().find((b) => b.loadId === loadId);
+        setBooking(linkedB);
+        if (linkedB) {
+          setFeedback(logisticsStore.getFeedbackByBookingId(linkedB.id));
+        }
       }
     };
     update();
     const unsub = logisticsStore.subscribe(update);
-    return unsub;
+    const runPoll = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void logisticsStore.forceLiveRefresh().catch(() => {});
+    };
+    const intervalId = window.setInterval(runPoll, 12_000);
+    const onFocus = () => runPoll();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') runPoll();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      unsub();
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [loadId]);
 
   const handleResendPinToReceiver = async () => {

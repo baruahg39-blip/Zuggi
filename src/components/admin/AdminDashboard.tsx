@@ -54,6 +54,7 @@ import { formatIstDateTime } from '../../utils/dateTime';
 import { copyPinSafely, resolveLoadHandoverPins } from '../../utils/handoverPins';
 import { dedupeById } from '../../utils/idempotency';
 import { extractPartnerKycFields, resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
+import { extractAuthoritativePartnerFields } from '../../utils/partnerAssignment';
 import { AdminFleetRadarMap } from '../maps/AdminFleetRadarMap';
 import { AdminWhatsAppLoadModal } from './AdminWhatsAppLoadModal';
 import {
@@ -1284,19 +1285,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             booking?.status || load.status
                           );
                           const overdue = isUnassignedOver30Mins(load, controlStatus);
+                          const partnerInfo = extractAuthoritativePartnerFields(load, booking);
                           const assignedPartnerName =
-                            (booking?.driverId ? userById.get(booking.driverId)?.name : '') ||
-                            (booking?.transporterId ? userById.get(booking.transporterId)?.name : '') ||
-                            load.assignedPartnerName ||
-                            (load.assignedPartnerId
-                              ? userById.get(load.assignedPartnerId)?.name
+                            partnerInfo.partnerName ||
+                            (partnerInfo.partnerId
+                              ? userById.get(partnerInfo.partnerId)?.name
                               : '') ||
                             '';
                           const assignedVehicleReg =
-                            (booking?.vehicleId
-                              ? vehicleById.get(booking.vehicleId)?.registrationNumber
+                            partnerInfo.vehicleNumber ||
+                            (partnerInfo.vehicleId
+                              ? vehicleById.get(partnerInfo.vehicleId)?.registrationNumber
                               : '') ||
-                            load.assignedVehicleReg ||
                             '';
                           const weightTonnesLabel = load.weightKg
                             ? (load.weightKg / 1000).toFixed(1).replace(/\.0$/, '')

@@ -56,6 +56,7 @@ import { zuggiOpsClient } from '../../services/zuggiOpsClient';
 import { uploadToGoogleDrive } from '../../services/driveUpload';
 import { resolveLoadTrackingCode } from '../../utils/whatsappLoadHelper';
 import { formatIstDateTime } from '../../utils/dateTime';
+import { isBookingAssignedToPartner } from '../../utils/partnerAssignment';
 
 interface DriverTripExecutionProps {
   bookingId: string | null;
@@ -149,15 +150,18 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
   });
   const lastEvaluated500mPingKeyRef = useRef<string | null>(null);
 
+  const reassignedExitHandledRef = useRef<string | null>(null);
+
   useEffect(() => {
     const update = () => {
       const currUser = logisticsStore.getCurrentUser();
+      const loadsById = new Map(logisticsStore.getLoads().map((l) => [l.id, l]));
       if (currUser) {
         const allMyPast = logisticsStore
           .getBookings()
           .filter(
             (item) =>
-              (item.driverId === currUser.id || item.transporterId === currUser.id) &&
+              isBookingAssignedToPartner(item, loadsById.get(item.loadId), currUser) &&
               (item.status === 'completed' || item.status === 'delivered')
           )
           .sort((a, b) => new Date(b.completedAt || b.createdAt).getTime() - new Date(a.completedAt || a.createdAt).getTime());
@@ -170,9 +174,28 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
         return;
       }
       const b = logisticsStore.getBookingById(bookingId);
+      const linkedLoad = b ? loadsById.get(b.loadId) || logisticsStore.getLoadById(b.loadId) : undefined;
+
+      // Immediately revoke active trip view if Admin reassigned this load to a different partner
+      if (
+        b &&
+        currUser &&
+        currUser.role !== 'admin' &&
+        !isBookingAssignedToPartner(b, linkedLoad, currUser)
+      ) {
+        setBooking(undefined);
+        setLoad(undefined);
+        if (reassignedExitHandledRef.current !== bookingId) {
+          reassignedExitHandledRef.current = bookingId;
+          showToast('This trip was reassigned to another partner by Zuggi Operations.', 'info');
+          onBack();
+        }
+        return;
+      }
+
       setBooking(b);
       if (b) {
-        setLoad(logisticsStore.getLoadById(b.loadId));
+        setLoad(linkedLoad);
         if (b.podDocumentUrl) setPodPhotoDataUrl(b.podDocumentUrl);
         if (b.loadingProofUrl) setLoadingProofDataUrl(b.loadingProofUrl);
         if (b.liveEta) setLiveEta(b.liveEta);
@@ -183,8 +206,24 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
     };
     update();
     const unsub = logisticsStore.subscribe(update);
-    return unsub;
-  }, [bookingId]);
+    const runPoll = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void logisticsStore.forceLiveRefresh().then(() => update()).catch(() => {});
+    };
+    const intervalId = window.setInterval(runPoll, 12_000);
+    const onFocus = () => runPoll();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') runPoll();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      unsub();
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [bookingId, onBack]);
 
   // Keep booking synced from live store
   const GEOFENCE_LOCK_METERS = 400;

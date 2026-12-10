@@ -51,8 +51,17 @@ interface TrackedShipment {
   pickupOtp: string;
   deliveryOtp: string;
   pickedUpAt: string | null;
+  reassignedAt?: string | null;
   driverLocation: { lat: number; lng: number; heading?: number; speedKmh?: number; updatedAt: string } | null;
-  driver: { name: string; phone: string; vehicleReg: string; isVerified: boolean } | null;
+  driver: {
+    name: string;
+    phone: string;
+    vehicleReg: string;
+    vehicleType?: string;
+    partnerId?: string;
+    partnerCode?: string;
+    isVerified: boolean;
+  } | null;
   podPhotoUrl: string | null;
   podVerified: boolean;
   completedAt: string | null;
@@ -329,18 +338,49 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
     return () => window.clearInterval(timer);
   }, []);
 
-  // Auto-poll live GPS every 20s while shipment is active
+  // Auto-poll live GPS & partner reassignment every 12s + on window focus/visibilitychange
   useEffect(() => {
-    if (!shipment) return;
-    const statusLower = shipment.status.toLowerCase();
-    if (statusLower === 'completed' || statusLower === 'delivered' || statusLower === 'cancelled') {
+    const refreshActiveTracking = () => {
+      if (shipment) {
+        const statusLower = shipment.status.toLowerCase();
+        if (statusLower !== 'completed' && statusLower !== 'delivered' && statusLower !== 'cancelled') {
+          const lookupMob =
+            mobileInput || initialParams.mobile || mobileSearchedNumber || signedInPhone10;
+          if (lookupMob.length === 10) {
+            void performLookup(shipment.trackingCode, lookupMob, true);
+          }
+        }
+      } else if (mobileLookupDone && mobileSearchedNumber.length === 10) {
+        void performMobileLookup(mobileSearchedNumber, true);
+      }
+    };
+
+    if (!shipment && !(mobileLookupDone && mobileSearchedNumber.length === 10)) {
       return;
     }
-    const poll = window.setInterval(() => {
-      void performLookup(shipment.trackingCode, mobileInput || initialParams.mobile || mobileSearchedNumber, true);
-    }, 20_000);
-    return () => window.clearInterval(poll);
-  }, [shipment, mobileInput, initialParams.mobile, mobileSearchedNumber, performLookup]);
+
+    const poll = window.setInterval(refreshActiveTracking, 12_000);
+    const handleFocus = () => {
+      if (document.visibilityState === 'hidden') return;
+      refreshActiveTracking();
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleFocus);
+    return () => {
+      window.clearInterval(poll);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleFocus);
+    };
+  }, [
+    shipment,
+    mobileInput,
+    initialParams.mobile,
+    mobileSearchedNumber,
+    mobileLookupDone,
+    signedInPhone10,
+    performLookup,
+    performMobileLookup
+  ]);
 
   const handleSubmitIdLookup = (e: React.FormEvent) => {
     e.preventDefault();
@@ -986,6 +1026,11 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
                       <span className="text-xs sm:text-sm font-extrabold text-[#0B1120] truncate">
                         {shipment.driver?.name || 'Dispatch in Progress'}
                       </span>
+                      {shipment.driver?.partnerCode && (
+                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700">
+                          {shipment.driver.partnerCode}
+                        </span>
+                      )}
                       {shipment.driver?.isVerified && (
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
                           Verified

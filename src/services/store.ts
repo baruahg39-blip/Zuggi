@@ -2644,8 +2644,33 @@ class LogisticsStore {
       }
     }
 
-    booking.vehicleId = vehicleId;
-    if (driverId) booking.driverId = driverId;
+    const nowIso = new Date().toISOString();
+    const partnerChanged = Boolean(driverId && driverId !== booking.driverId);
+
+    booking.vehicleId = vehicleId || '';
+    if (driverId) {
+      booking.driverId = driverId;
+      booking.transporterId = driverId;
+      booking.partnerId = driverId;
+      booking.assignedPartnerId = driverId;
+    }
+    if (driverName !== undefined) {
+      booking.driverName = driverName;
+      booking.partnerName = driverName;
+    }
+    if (driverPhone !== undefined) {
+      booking.driverMobile = driverPhone;
+      booking.partnerMobile = driverPhone;
+      booking.partnerPhone = driverPhone;
+    }
+    booking.vehicleNumber = vehicle?.registrationNumber || '';
+    if (vehicle?.category) booking.vehicleType = vehicle.category;
+    booking.acceptedBid = null;
+    booking.previousDriver = null;
+    if (partnerChanged) {
+      booking.quotationId = '';
+      booking.reassignedAt = nowIso;
+    }
     if (trackingToken) booking.trackingToken = trackingToken;
 
     if (vehicle) {
@@ -2669,19 +2694,68 @@ class LogisticsStore {
     updateDoc(doc(db, 'bookings', bookingId), {
       vehicleId: booking.vehicleId,
       driverId: booking.driverId,
+      transporterId: booking.transporterId,
       ...(trackingToken ? { trackingToken } : {})
     }).catch(() => {});
     this.syncToSupabase('zuggi_bookings', booking);
 
     const loads = this.getLoads();
     const matchedLoad = loads.find((l) => l.id === booking.loadId);
-    if (matchedLoad) {
+    if (matchedLoad && driverId) {
+      const partnerUser = this.getUserById(driverId);
+      const nextName = driverName || partnerUser?.name || matchedLoad.partnerName || '';
+      const nextMobile = driverPhone || partnerUser?.phone || matchedLoad.partnerMobile || '';
+      const nextVehReg = vehicle?.registrationNumber || partnerUser?.rcNumber || '';
+      const nextVehType = vehicle?.category || matchedLoad.vehicleType || matchedLoad.requiredVehicleCategory;
+      const nextPartnerCode = partnerUser?.partnerCode || matchedLoad.partnerCode || '';
+
+      matchedLoad.partnerId = driverId;
+      matchedLoad.assignedPartnerId = driverId;
+      matchedLoad.driverId = driverId;
+      matchedLoad.partnerName = nextName;
+      matchedLoad.assignedPartnerName = nextName;
+      matchedLoad.driverName = nextName;
+      matchedLoad.assignedDriverName = nextName;
+      matchedLoad.partnerMobile = nextMobile;
+      matchedLoad.driverMobile = nextMobile;
+      matchedLoad.partnerPhone = nextMobile;
+      matchedLoad.assignedDriverPhone = nextMobile;
+      matchedLoad.partnerCode = nextPartnerCode;
+      matchedLoad.assignedVehicleId = vehicleId || '';
+      matchedLoad.vehicleNumber = nextVehReg;
+      matchedLoad.assignedVehicleReg = nextVehReg;
+      matchedLoad.vehicleType = nextVehType;
+      matchedLoad.acceptedBid = null;
+      matchedLoad.previousDriver = null;
+      if (partnerChanged) {
+        matchedLoad.reassignedAt = nowIso;
+        matchedLoad.driverLocation = null;
+      }
+      matchedLoad.data = {
+        ...(matchedLoad.data && typeof matchedLoad.data === 'object' ? matchedLoad.data : {}),
+        partnerId: driverId,
+        assignedPartnerId: driverId,
+        driverId,
+        partnerName: nextName,
+        driverName: nextName,
+        partnerMobile: nextMobile,
+        driverMobile: nextMobile,
+        partnerPhone: nextMobile,
+        partnerCode: nextPartnerCode,
+        vehicleNumber: nextVehReg,
+        vehicleType: nextVehType,
+        acceptedBid: null,
+        previousDriver: null,
+        ...(partnerChanged ? { reassignedAt: nowIso, driverLocation: null } : {})
+      };
+      localStorage.setItem(STORAGE_KEYS.LOADS, JSON.stringify(loads));
       updateDoc(doc(db, 'loads', matchedLoad.id), {
-        assignedDriverId: booking.driverId
+        assignedDriverId: booking.driverId,
+        assignedPartnerId: driverId
       }).catch(() => {});
     }
 
-    const displayReg = vehicle?.registrationNumber || vehicleId;
+    const displayReg = vehicle?.registrationNumber || vehicleId || 'Assigned Truck';
     const displayDriver = driverName || vehicle?.driverName || 'Assigned Driver';
 
     if (driverId) {

@@ -110,14 +110,21 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
     update();
     logisticsStore.refreshPartnerVerificationStatus(currentUser).then(() => update());
     const unsub = logisticsStore.subscribe(update);
-    const livePoll = window.setInterval(() => {
+    const runLivePoll = () => {
       if (document.visibilityState === 'visible') {
         void logisticsStore.forceLiveRefresh().then(() => update()).catch(() => {});
       }
-    }, 20000);
+    };
+    const livePoll = window.setInterval(runLivePoll, 12_000);
+    const onFocus = () => runLivePoll();
+    const onVisibility = () => runLivePoll();
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       unsub();
       window.clearInterval(livePoll);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [bidVehicleId, currentUser.id, currentUser.isTestAccount, currentUser.phone]);
 

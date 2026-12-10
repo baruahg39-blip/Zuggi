@@ -209,3 +209,219 @@ export async function compressImageFileToDataUrl(
     return rawDataUrl;
   }
 }
+
+export interface NormalizedPartnerKycFields {
+  dlNumber: string;
+  dlExpiry: string;
+  aadhaarNumber: string;
+  pan: string;
+  rcNumber: string;
+  dlUrl: string;
+  panUrl: string;
+  aadhaarUrl: string;
+  selfieUrl: string;
+  rcUrl: string;
+}
+
+function firstNonEmptyString(...values: Array<unknown>): string {
+  for (const val of values) {
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      if (trimmed.length > 0 && trimmed.toLowerCase() !== 'undefined' && trimmed.toLowerCase() !== 'null') {
+        return trimmed;
+      }
+    } else if (typeof val === 'number' && Number.isFinite(val)) {
+      const str = String(val).trim();
+      if (str.length > 0) return str;
+    }
+  }
+  return '';
+}
+
+/**
+ * Resolves partner KYC identifiers & document URLs reliably across canonical keys,
+ * legacy snake_case/alias keys, and nested Supabase JSONB `data` objects so
+ * partner-entered DL/PAN/Aadhaar numbers never appear blank in Admin views.
+ */
+export function extractPartnerKycFields(raw: any, vehicle?: any): NormalizedPartnerKycFields {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const nested = src.data && typeof src.data === 'object' ? src.data : {};
+  const kycObj = src.kyc && typeof src.kyc === 'object' ? src.kyc : {};
+  const nestedKyc = nested.kyc && typeof nested.kyc === 'object' ? nested.kyc : {};
+  const veh = vehicle && typeof vehicle === 'object' ? vehicle : {};
+  const vehNested = veh.data && typeof veh.data === 'object' ? veh.data : {};
+
+  const dlNumber = firstNonEmptyString(
+    src.dlNumber,
+    src.dl_number,
+    src.dlNo,
+    src.dl_no,
+    src.drivingLicense,
+    src.driving_license,
+    src.drivingLicenseNumber,
+    src.driving_license_number,
+    src.licenseNumber,
+    src.license_number,
+    kycObj.dlNumber,
+    kycObj.dlNo,
+    kycObj.drivingLicense,
+    nested.dlNumber,
+    nested.dl_number,
+    nested.dlNo,
+    nested.dl_no,
+    nested.drivingLicense,
+    nested.driving_license,
+    nested.drivingLicenseNumber,
+    nested.driving_license_number,
+    nested.licenseNumber,
+    nestedKyc.dlNumber,
+    nestedKyc.dlNo
+  ).toUpperCase();
+
+  const dlExpiry = firstNonEmptyString(
+    src.dlExpiry,
+    src.dl_expiry,
+    src.drivingLicenseExpiry,
+    kycObj.dlExpiry,
+    nested.dlExpiry,
+    nested.dl_expiry,
+    nested.drivingLicenseExpiry,
+    nestedKyc.dlExpiry
+  );
+
+  const rawAadhaar = firstNonEmptyString(
+    src.aadhaarNumber,
+    src.aadhaar_number,
+    src.aadhaarNo,
+    src.aadhaar_no,
+    src.aadharNumber,
+    src.aadhar_number,
+    src.aadharNo,
+    src.aadhar_no,
+    src.aadhaar,
+    src.aadhar,
+    kycObj.aadhaarNumber,
+    kycObj.aadhaarNo,
+    kycObj.aadharNumber,
+    nested.aadhaarNumber,
+    nested.aadhaar_number,
+    nested.aadhaarNo,
+    nested.aadhaar_no,
+    nested.aadharNumber,
+    nested.aadhar_number,
+    nested.aadharNo,
+    nested.aadhar_no,
+    nested.aadhaar,
+    nested.aadhar,
+    nestedKyc.aadhaarNumber,
+    nestedKyc.aadhaarNo
+  );
+
+  const pan = firstNonEmptyString(
+    src.pan,
+    src.panNumber,
+    src.pan_number,
+    src.panNo,
+    src.pan_no,
+    kycObj.pan,
+    kycObj.panNumber,
+    nested.pan,
+    nested.panNumber,
+    nested.pan_number,
+    nested.panNo,
+    nested.pan_no,
+    nestedKyc.pan,
+    nestedKyc.panNumber
+  ).toUpperCase();
+
+  const rcNumber = firstNonEmptyString(
+    src.rcNumber,
+    src.rc_number,
+    src.rcNo,
+    src.vehicleNumber,
+    src.vehicle_number,
+    nested.rcNumber,
+    nested.rc_number,
+    nested.rcNo,
+    nested.vehicleNumber,
+    veh.registrationNumber,
+    veh.vehicleNumber,
+    vehNested.registrationNumber,
+    vehNested.vehicleNumber
+  ).toUpperCase();
+
+  const dlUrl = firstNonEmptyString(
+    src.dlUrl,
+    src.dl_url,
+    src.drivingLicenseUrl,
+    kycObj.dlUrl,
+    nested.dlUrl,
+    nested.dl_url,
+    nested.drivingLicenseUrl,
+    nestedKyc.dlUrl
+  );
+
+  const panUrl = firstNonEmptyString(
+    src.panUrl,
+    src.pan_url,
+    kycObj.panUrl,
+    nested.panUrl,
+    nested.pan_url,
+    nestedKyc.panUrl
+  );
+
+  const aadhaarUrl = firstNonEmptyString(
+    src.aadhaarUrl,
+    src.aadhaar_url,
+    src.aadharUrl,
+    src.aadhar_url,
+    kycObj.aadhaarUrl,
+    nested.aadhaarUrl,
+    nested.aadhaar_url,
+    nested.aadharUrl,
+    nested.aadhar_url,
+    nestedKyc.aadhaarUrl
+  );
+
+  const selfieUrl = firstNonEmptyString(
+    src.selfieUrl,
+    src.selfie_url,
+    src.profilePhotoUrl,
+    src.avatarUrl,
+    src.avatar_url,
+    kycObj.selfieUrl,
+    nested.selfieUrl,
+    nested.selfie_url,
+    nested.profilePhotoUrl,
+    nested.avatarUrl,
+    nested.avatar_url,
+    nestedKyc.selfieUrl
+  );
+
+  const vehDocs = Array.isArray(veh.documents) ? veh.documents : [];
+  const rcDocFromArray = vehDocs.find((d: any) => d?.type === 'rc')?.documentUrl;
+  const rcUrl = firstNonEmptyString(
+    veh.rcUrl,
+    veh.rc_url,
+    rcDocFromArray,
+    vehNested.rcUrl,
+    src.rcUrl,
+    src.rc_url,
+    nested.rcUrl,
+    nested.rc_url
+  );
+
+  return {
+    dlNumber,
+    dlExpiry,
+    aadhaarNumber: rawAadhaar,
+    pan,
+    rcNumber,
+    dlUrl,
+    panUrl,
+    aadhaarUrl,
+    selfieUrl,
+    rcUrl
+  };
+}
+

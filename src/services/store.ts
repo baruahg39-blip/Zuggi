@@ -38,6 +38,7 @@ import {
   triggerNewLoadPushNotification,
   triggerLoadStatusPushNotification
 } from './fcmClient';
+import { extractPartnerKycFields } from '../utils/partnerOnboarding';
 import {
   DEFAULT_GEOFENCE_CONFIG,
   evaluateGeofenceCrossing,
@@ -1058,11 +1059,12 @@ class LogisticsStore {
               : nested.onboardingCompleted !== undefined
               ? Boolean(nested.onboardingCompleted)
               : kycUpper === 'VERIFIED';
+          const kycFields = extractPartnerKycFields(raw);
           return {
             ...nested,
             ...raw,
             id: String(raw?.id || nested.id || ''),
-            name: typeof raw?.name === 'string' ? raw.name : typeof nested.name === 'string' ? nested.name : '',
+            name: typeof raw?.name === 'string' && raw.name.trim() ? raw.name : typeof nested.name === 'string' ? nested.name : '',
             phone: String(raw?.phone || nested.phone || ''),
             email: String(raw?.email || nested.email || ''),
             role: (raw?.role || nested.role || 'shipper') as UserRole,
@@ -1079,7 +1081,15 @@ class LogisticsStore {
               : Array.isArray(nested.preferredRoutes)
               ? nested.preferredRoutes
               : undefined,
-            dlExpiry: raw?.dlExpiry || nested.dlExpiry,
+            pan: kycFields.pan || undefined,
+            dlNumber: kycFields.dlNumber || undefined,
+            dlExpiry: kycFields.dlExpiry || undefined,
+            aadhaarNumber: kycFields.aadhaarNumber || undefined,
+            rcNumber: kycFields.rcNumber || undefined,
+            dlUrl: kycFields.dlUrl || undefined,
+            panUrl: kycFields.panUrl || undefined,
+            aadhaarUrl: kycFields.aadhaarUrl || undefined,
+            selfieUrl: kycFields.selfieUrl || undefined,
             devicePermissions: raw?.devicePermissions || nested.devicePermissions,
             agreementAccepted: Boolean(raw?.agreementAccepted ?? nested.agreementAccepted ?? false),
             agreementVersion: raw?.agreementVersion || nested.agreementVersion,

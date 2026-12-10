@@ -44,7 +44,7 @@ import {
 import { buildTransporterWhatsAppShareUrl } from '../../utils/whatsappLoadHelper';
 import { formatIstDateTime } from '../../utils/dateTime';
 import { dedupeById } from '../../utils/idempotency';
-import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
+import { extractPartnerKycFields, resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 import { AdminFleetRadarMap } from '../maps/AdminFleetRadarMap';
 import { AdminWhatsAppLoadModal } from './AdminWhatsAppLoadModal';
 import {
@@ -126,6 +126,7 @@ function normalizeAdminUserRow(raw: any): User {
       : typeof raw?.name === 'string'
       ? raw.name
       : '';
+  const kycFields = extractPartnerKycFields(raw);
   return {
     ...nested,
     ...raw,
@@ -136,18 +137,19 @@ function normalizeAdminUserRow(raw: any): User {
     role: rawRole as User['role'],
     designation: raw?.designation ?? nested.designation,
     permissions: raw?.permissions ?? nested.permissions,
-    selfieUrl: raw?.selfieUrl || raw?.selfie_url || nested.selfieUrl || nested.selfie_url || undefined,
-    dlUrl: raw?.dlUrl || raw?.dl_url || nested.dlUrl || nested.dl_url || undefined,
-    panUrl: raw?.panUrl || raw?.pan_url || nested.panUrl || nested.pan_url || undefined,
-    aadhaarUrl: raw?.aadhaarUrl || raw?.aadhaar_url || nested.aadhaarUrl || nested.aadhaar_url || undefined,
+    selfieUrl: kycFields.selfieUrl || undefined,
+    dlUrl: kycFields.dlUrl || undefined,
+    panUrl: kycFields.panUrl || undefined,
+    aadhaarUrl: kycFields.aadhaarUrl || undefined,
     partnerCode: raw?.partnerCode ?? nested.partnerCode,
     onboardingCompleted: raw?.onboardingCompleted ?? nested.onboardingCompleted,
     onboardingStep: raw?.onboardingStep ?? nested.onboardingStep,
     preferredRoutes: raw?.preferredRoutes ?? nested.preferredRoutes,
-    dlNumber: raw?.dlNumber ?? nested.dlNumber,
-    dlExpiry: raw?.dlExpiry ?? nested.dlExpiry,
-    aadhaarNumber: raw?.aadhaarNumber ?? nested.aadhaarNumber,
-    rcNumber: raw?.rcNumber ?? nested.rcNumber,
+    pan: kycFields.pan || undefined,
+    dlNumber: kycFields.dlNumber || undefined,
+    dlExpiry: kycFields.dlExpiry || undefined,
+    aadhaarNumber: kycFields.aadhaarNumber || undefined,
+    rcNumber: kycFields.rcNumber || undefined,
     kycDocStatuses: raw?.kycDocStatuses ?? nested.kycDocStatuses,
     kycDocNotes: raw?.kycDocNotes ?? nested.kycDocNotes,
     accountStatus: raw?.accountStatus ?? nested.accountStatus,

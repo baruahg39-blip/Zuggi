@@ -35,6 +35,7 @@ import {
   PARTNER_POPULAR_ROUTES,
   PARTNER_VEHICLE_TYPES,
   compressImageFileToDataUrl,
+  extractPartnerKycFields,
   getPartnerSupportWhatsAppUrl,
   isPartnerKycPending,
   isPartnerKycRejected,
@@ -156,18 +157,19 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
   );
   const [customRouteInput, setCustomRouteInput] = useState<string>('');
 
-  // Step 2: Identity KYC
-  const [panNumber, setPanNumber] = useState<string>(liveUser.pan || '');
-  const [panUrl, setPanUrl] = useState<string>(liveUser.panUrl || '');
-  const [aadhaarNumber, setAadhaarNumber] = useState<string>(liveUser.aadhaarNumber || '');
-  const [aadhaarUrl, setAadhaarUrl] = useState<string>(liveUser.aadhaarUrl || '');
-  const [dlNumber, setDlNumber] = useState<string>(liveUser.dlNumber || '');
-  const [dlExpiry, setDlExpiry] = useState<string>(liveUser.dlExpiry || '');
-  const [dlUrl, setDlUrl] = useState<string>(liveUser.dlUrl || '');
+  // Step 2: Identity KYC (resolved cleanly across canonical & fallback keys)
+  const initialKyc = extractPartnerKycFields(liveUser, existingVehicle);
+  const [panNumber, setPanNumber] = useState<string>(initialKyc.pan);
+  const [panUrl, setPanUrl] = useState<string>(initialKyc.panUrl);
+  const [aadhaarNumber, setAadhaarNumber] = useState<string>(initialKyc.aadhaarNumber);
+  const [aadhaarUrl, setAadhaarUrl] = useState<string>(initialKyc.aadhaarUrl);
+  const [dlNumber, setDlNumber] = useState<string>(initialKyc.dlNumber);
+  const [dlExpiry, setDlExpiry] = useState<string>(initialKyc.dlExpiry);
+  const [dlUrl, setDlUrl] = useState<string>(initialKyc.dlUrl);
 
   // Step 3: Vehicle Details & Documents
   const [vehicleNumber, setVehicleNumber] = useState<string>(
-    existingVehicle?.vehicleNumber || existingVehicle?.registrationNumber || liveUser.rcNumber || ''
+    existingVehicle?.vehicleNumber || existingVehicle?.registrationNumber || initialKyc.rcNumber || ''
   );
   const [vehicleTypeLabel, setVehicleTypeLabel] = useState<string>(() => {
     if (existingVehicle?.vehicleTypeLabel) return existingVehicle.vehicleTypeLabel;
@@ -316,14 +318,15 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
         if (Array.isArray(fresh.preferredRoutes) && fresh.preferredRoutes.length > 0) {
           setPreferredRoutes(fresh.preferredRoutes);
         }
-        if (fresh.pan) setPanNumber((prev) => prev || fresh.pan || '');
-        if (fresh.panUrl) setPanUrl((prev) => prev || fresh.panUrl || '');
-        if (fresh.aadhaarNumber) setAadhaarNumber((prev) => prev || fresh.aadhaarNumber || '');
-        if (fresh.aadhaarUrl) setAadhaarUrl((prev) => prev || fresh.aadhaarUrl || '');
-        if (fresh.dlNumber) setDlNumber((prev) => prev || fresh.dlNumber || '');
-        if (fresh.dlExpiry) setDlExpiry((prev) => prev || fresh.dlExpiry || '');
-        if (fresh.dlUrl) setDlUrl((prev) => prev || fresh.dlUrl || '');
-        if (fresh.selfieUrl) setSelfieUrl((prev) => prev || fresh.selfieUrl || '');
+        const freshKyc = extractPartnerKycFields(fresh);
+        if (freshKyc.pan) setPanNumber((prev) => prev || freshKyc.pan);
+        if (freshKyc.panUrl) setPanUrl((prev) => prev || freshKyc.panUrl);
+        if (freshKyc.aadhaarNumber) setAadhaarNumber((prev) => prev || freshKyc.aadhaarNumber);
+        if (freshKyc.aadhaarUrl) setAadhaarUrl((prev) => prev || freshKyc.aadhaarUrl);
+        if (freshKyc.dlNumber) setDlNumber((prev) => prev || freshKyc.dlNumber);
+        if (freshKyc.dlExpiry) setDlExpiry((prev) => prev || freshKyc.dlExpiry);
+        if (freshKyc.dlUrl) setDlUrl((prev) => prev || freshKyc.dlUrl);
+        if (freshKyc.selfieUrl) setSelfieUrl((prev) => prev || freshKyc.selfieUrl);
         if (fresh.bankDetails) {
           if (fresh.bankDetails.accountHolderName) {
             setAccountHolderName((prev) => prev || fresh.bankDetails?.accountHolderName || '');

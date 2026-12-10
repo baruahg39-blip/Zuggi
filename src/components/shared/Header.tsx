@@ -12,7 +12,8 @@ import {
   X,
   Download,
   ShieldCheck,
-  Menu
+  Menu,
+  Navigation
 } from 'lucide-react';
 import { User, AppNotification } from '../../types';
 import { logisticsStore } from '../../services/store';
@@ -173,6 +174,18 @@ export const Header: React.FC<HeaderProps> = ({
                 className="hover:text-white transition-colors whitespace-nowrap shrink-0 py-1"
               >
                 Fleet Types
+              </a>
+              <a
+                href="/track"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setMobileMenuOpen(false);
+                  navigateSpa('/track');
+                }}
+                className="inline-flex items-center gap-1.5 text-emerald-300 hover:text-emerald-200 font-bold transition-colors whitespace-nowrap shrink-0 py-1"
+              >
+                <Navigation className="w-3.5 h-3.5" />
+                <span>Track Load</span>
               </a>
               <a
                 href="/partner"
@@ -414,6 +427,18 @@ export const Header: React.FC<HeaderProps> = ({
               className="block px-3 py-2.5 rounded-xl text-base font-semibold text-slate-200 hover:bg-white/5"
             >
               Fleet Types
+            </a>
+            <a
+              href="/track"
+              onClick={(e) => {
+                e.preventDefault();
+                setMobileMenuOpen(false);
+                navigateSpa('/track');
+              }}
+              className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-base font-bold text-emerald-300 hover:bg-white/5"
+            >
+              <Navigation className="w-4 h-4" />
+              <span>Track Load (Live Map)</span>
             </a>
             <a
               href="/partner"

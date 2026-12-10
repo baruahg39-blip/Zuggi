@@ -463,5 +463,69 @@ export const zuggiOpsClient = {
       body: JSON.stringify(payload)
     });
     return res.json();
+  },
+
+  async syncLoadDriverLocation(
+    loadId: string,
+    payload: { lat: number; lng: number; heading?: number; speedKmh?: number; status?: string }
+  ): Promise<{ success: boolean; driverLocation?: { lat: number; lng: number; heading?: number; updatedAt: string }; message?: string }> {
+    const res = await fetch(`/api/ops/loads/${encodeURIComponent(loadId)}/driver-location`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify(payload)
+    });
+    return res.json();
+  },
+
+  async trackShipment(
+    trackingCode: string,
+    mobile: string
+  ): Promise<{
+    success: boolean;
+    message?: string;
+    shipment?: {
+      id: string;
+      trackingCode: string;
+      status: string;
+      createdAt: string;
+      customerName: string;
+      pickup: { city: string; address: string; state: string; lat: number; lng: number };
+      delivery: { city: string; address: string; state: string; lat: number; lng: number };
+      goodsDescription: string;
+      weightKg: number;
+      requiredVehicleCategory: string;
+      deliveryOtp: string;
+      driverLocation: { lat: number; lng: number; heading?: number; speedKmh?: number; updatedAt: string } | null;
+      driver: { name: string; phone: string; vehicleReg: string; isVerified: boolean } | null;
+      podPhotoUrl: string | null;
+      podVerified: boolean;
+      completedAt: string | null;
+      agreedAmountInr: number;
+    };
+  }> {
+    const params = new URLSearchParams({
+      id: trackingCode.trim().toUpperCase(),
+      mobile: mobile.replace(/\D/g, '').slice(-10)
+    });
+    const res = await fetch(`/api/track?${params.toString()}`, {
+      cache: 'no-store'
+    });
+    return res.json();
+  },
+
+  async getShipperShipments(): Promise<{
+    success: boolean;
+    loads?: any[];
+    bookings?: any[];
+    message?: string;
+  }> {
+    const res = await fetch('/api/shipper/shipments', {
+      credentials: 'include',
+      cache: 'no-store',
+      headers: logisticsStore.buildAuthHeaders(false)
+    });
+    return res.json();
   }
 };
+

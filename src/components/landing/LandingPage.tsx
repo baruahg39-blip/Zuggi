@@ -17,7 +17,11 @@ import {
   Smartphone,
   Download,
   Building2,
-  Package
+  Package,
+  Copy,
+  Check,
+  Loader2,
+  ExternalLink
 } from 'lucide-react';
 import { AppPortalMode } from '../../utils/portalMode';
 import { VehicleCategoryType } from '../../types';
@@ -25,6 +29,8 @@ import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { navigateSpa } from '../../utils/seo';
 import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
+import { generateIdempotencyKey } from '../../utils/idempotency';
+import { showToast } from '../shared/Toast';
 import { SEO_CORRIDORS, SEO_VEHICLE_CATEGORIES } from '../../data/seoCatalog';
 import { SEO_LOCATIONS } from '../../data/seoLocations';
 import { SEO_GUIDES } from '../../data/seoGuides';
@@ -72,6 +78,21 @@ const NORTHEAST_CITY_SUGGESTIONS = [
   'Tezpur',
   'Siliguri'
 ];
+
+const NORTHEAST_CITY_COORDS: Record<string, { lat: number; lng: number; state: string; pincode: string }> = {
+  Guwahati: { lat: 26.1445, lng: 91.7362, state: 'Assam', pincode: '781028' },
+  Dibrugarh: { lat: 27.4728, lng: 94.912, state: 'Assam', pincode: '786001' },
+  Silchar: { lat: 24.8333, lng: 92.7789, state: 'Assam', pincode: '788001' },
+  Agartala: { lat: 23.8315, lng: 91.2868, state: 'Tripura', pincode: '799001' },
+  Dimapur: { lat: 25.9091, lng: 93.7266, state: 'Nagaland', pincode: '797112' },
+  Shillong: { lat: 25.5788, lng: 91.8933, state: 'Meghalaya', pincode: '793001' },
+  Kolkata: { lat: 22.5726, lng: 88.3639, state: 'West Bengal', pincode: '700001' },
+  Jorhat: { lat: 26.7509, lng: 94.2037, state: 'Assam', pincode: '785001' },
+  Tinsukia: { lat: 27.4922, lng: 95.3468, state: 'Assam', pincode: '786125' },
+  Nagaon: { lat: 26.348, lng: 92.6838, state: 'Assam', pincode: '782001' },
+  Tezpur: { lat: 26.6528, lng: 92.7926, state: 'Assam', pincode: '784001' },
+  Siliguri: { lat: 26.7271, lng: 88.3953, state: 'West Bengal', pincode: '734001' }
+};
 
 const FLAGSHIP_CORRIDORS = [
   {
@@ -235,6 +256,23 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [pickupCity, setPickupCity] = useState('Guwahati');
   const [dropCity, setDropCity] = useState('Dibrugarh');
   const [selectedVehicleId, setSelectedVehicleId] = useState('14ft');
+  const [shipperMobile, setShipperMobile] = useState('');
+  const [materialDesc, setMaterialDesc] = useState('');
+  const [weightTons, setWeightTons] = useState('3.5');
+  const [bookingSubmitting, setBookingSubmitting] = useState(false);
+  const [bookingError, setBookingError] = useState<string | null>(null);
+  const [copiedTracking, setCopiedTracking] = useState(false);
+  const [confirmedBooking, setConfirmedBooking] = useState<{
+    trackingCode: string;
+    mobile10: string;
+    pickupCity: string;
+    dropCity: string;
+    vehicleLabel: string;
+    material: string;
+    weightTons: string;
+    deliveryOtp: string;
+  } | null>(null);
+  const bookingSubmittingRef = React.useRef(false);
 
   // Image fallbacks
   const [heroImgFailed, setHeroImgFailed] = useState(false);
@@ -255,18 +293,163 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const activeVehicle =
     BOOKING_VEHICLE_OPTIONS.find((v) => v.id === selectedVehicleId) || BOOKING_VEHICLE_OPTIONS[2];
 
+  const submitPublicBooking = async (openWhatsAppAfter: boolean) => {
+    if (bookingSubmittingRef.current) return;
+    setBookingError(null);
+
+    const cleanPickup = pickupCity.trim();
+    const cleanDrop = dropCity.trim();
+    const mobile10 = shipperMobile.replace(/\D/g, '').slice(-10);
+    const cleanMaterial = materialDesc.trim() || 'Commercial Cargo';
+    const parsedTons = Number(weightTons);
+    const weightKg = Number.isFinite(parsedTons) && parsedTons > 0 ? Math.round(parsedTons * 1000) : 3500;
+
+    if (!cleanPickup || !cleanDrop) {
+      setBookingError('Please enter both Pickup City and Drop City.');
+      return;
+    }
+    if (mobile10.length !== 10) {
+      setBookingError('Please enter a valid 10-digit Indian mobile number so we can send your Tracking ID.');
+      return;
+    }
+
+    bookingSubmittingRef.current = true;
+    setBookingSubmitting(true);
+
+    try {
+      const pickMeta = NORTHEAST_CITY_COORDS[cleanPickup] || {
+        lat: 26.1445,
+        lng: 91.7362,
+        state: 'Assam',
+        pincode: '781001'
+      };
+      const dropMeta = NORTHEAST_CITY_COORDS[cleanDrop] || {
+        lat: 27.4728,
+        lng: 94.912,
+        state: 'Assam',
+        pincode: '786001'
+      };
+      const idempotencyKey = generateIdempotencyKey();
+
+      const res = await fetch('/api/loads', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          'X-Idempotency-Key': idempotencyKey
+        },
+        body: JSON.stringify({
+          idempotencyKey,
+          load: {
+            idempotencyKey,
+            customerName: `Shipper (${mobile10.slice(-4)})`,
+            customerPhone: `+91${mobile10}`,
+            pickup: {
+              city: cleanPickup,
+              address: `${cleanPickup}, ${pickMeta.state}`,
+              state: pickMeta.state,
+              pincode: pickMeta.pincode,
+              lat: pickMeta.lat,
+              lng: pickMeta.lng,
+              contactName: 'Shipper Contact',
+              contactPhone: `+91${mobile10}`
+            },
+            delivery: {
+              city: cleanDrop,
+              address: `${cleanDrop}, ${dropMeta.state}`,
+              state: dropMeta.state,
+              pincode: dropMeta.pincode,
+              lat: dropMeta.lat,
+              lng: dropMeta.lng,
+              contactName: 'Consignee',
+              contactPhone: `+91${mobile10}`
+            },
+            pickupLat: pickMeta.lat,
+            pickupLng: pickMeta.lng,
+            dropLat: dropMeta.lat,
+            dropLng: dropMeta.lng,
+            pickupDateTime: new Date(Date.now() + 3600 * 1000).toISOString(),
+            expectedDeliveryDateTime: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+            goodsCategory: 'general_freight',
+            goodsDescription: cleanMaterial,
+            weightKg,
+            packageCount: 1,
+            declaredValueInr: 50000,
+            requiredVehicleCategory: activeVehicle.category,
+            requiredBodyType: 'open',
+            loadType: 'full_load',
+            specialRequirements: {
+              fragile: false,
+              coveredTruck: false,
+              refrigerationNeeded: false,
+              loadingHelpersNeeded: 0,
+              unloadingHelpersNeeded: 0,
+              eWayBillAvailable: false
+            },
+            pricingMode: 'bidding'
+          }
+        })
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.message || 'Could not confirm your truck booking. Please try again.');
+      }
+
+      const trackingCode = String(data.trackingCode || data.load?.trackingCode || 'ZUG-LD-1001');
+      const deliveryOtp = String(data.load?.deliveryOtp || '');
+
+      setConfirmedBooking({
+        trackingCode,
+        mobile10,
+        pickupCity: cleanPickup,
+        dropCity: cleanDrop,
+        vehicleLabel: activeVehicle.label,
+        material: cleanMaterial,
+        weightTons: (weightKg / 1000).toFixed(1),
+        deliveryOtp
+      });
+
+      showToast(`Booking confirmed! Tracking ID: ${trackingCode}`, 'success');
+
+      if (openWhatsAppAfter) {
+        const waUrl = getCustomerWhatsAppLoadUrl({
+          pickup: cleanPickup,
+          drop: cleanDrop,
+          vehicleType: `${activeVehicle.label} | ${cleanMaterial} (${(weightKg / 1000).toFixed(1)}T) | Tracking ID: ${trackingCode}`
+        });
+        const link = document.createElement('a');
+        link.href = waUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      }
+    } catch (err) {
+      setBookingError(err instanceof Error ? err.message : 'Unable to create booking right now.');
+    } finally {
+      bookingSubmittingRef.current = false;
+      setBookingSubmitting(false);
+    }
+  };
+
   const handleInstantBook = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanPickup = pickupCity.trim() || 'Guwahati';
-    const cleanDrop = dropCity.trim() || 'Dibrugarh';
-    if (onInstantBookLoad) {
-      onInstantBookLoad({
-        pickupCity: cleanPickup,
-        deliveryCity: cleanDrop,
-        vehicleCategory: activeVehicle.category
-      });
-    } else {
-      onOpenAuth('customer');
+    void submitPublicBooking(false);
+  };
+
+  const handleCopyTrackingLink = async () => {
+    if (!confirmedBooking) return;
+    const url = `${window.location.origin}/track?id=${encodeURIComponent(confirmedBooking.trackingCode)}&mobile=${encodeURIComponent(confirmedBooking.mobile10)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedTracking(true);
+      showToast('Live tracking link copied to clipboard.', 'success');
+      setTimeout(() => setCopiedTracking(false), 2500);
+    } catch {
+      showToast('Copy failed — use Open Live Tracking below.', 'info');
     }
   };
 
@@ -428,125 +611,332 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             {/* Right Elevated Instant Truck Booking Card */}
             <div className="lg:col-span-5">
-              <div className="bg-white text-[#0B1120] rounded-2xl border border-slate-200 shadow-2xl p-5 sm:p-6 lg:p-7">
-                <div className="flex items-center justify-between gap-2 pb-4 border-b border-slate-100">
-                  <div>
-                    <h2 className="text-lg sm:text-xl font-extrabold text-[#0B1120]">
-                      Instant Truck Booking
-                    </h2>
-                    <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                      Get direct verified truck availability in minutes
-                    </p>
-                  </div>
-                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-                    No Brokerage
-                  </span>
-                </div>
-
-                <form onSubmit={handleInstantBook} className="mt-5 space-y-4">
-                  <datalist id="zuggi-ne-cities">
-                    {NORTHEAST_CITY_SUGGESTIONS.map((city) => (
-                      <option key={city} value={city} />
-                    ))}
-                  </datalist>
-
-                  {/* Pickup City */}
-                  <div>
-                    <label
-                      htmlFor="hero-pickup-city"
-                      className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
-                    >
-                      Pickup City / Hub
-                    </label>
-                    <div className="relative">
-                      <MapPin className="w-4 h-4 text-[#10B981] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        id="hero-pickup-city"
-                        type="text"
-                        list="zuggi-ne-cities"
-                        value={pickupCity}
-                        onChange={(e) => setPickupCity(e.target.value)}
-                        placeholder="e.g. Guwahati, Beltola"
-                        required
-                        className="w-full h-12 pl-10 pr-3 rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white focus:border-[#0B1120] focus:ring-2 focus:ring-[#0B1120]/10 outline-none text-base font-semibold text-[#0B1120] transition"
-                      />
+              {confirmedBooking ? (
+                <div className="bg-white text-[#0B1120] rounded-2xl border-2 border-emerald-500 shadow-2xl p-5 sm:p-6 space-y-5">
+                  <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-100">
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                        <CheckCircle2 className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                          Booking Confirmed
+                        </p>
+                        <h2 className="text-lg font-extrabold text-[#0B1120]">
+                          Track Your Shipment
+                        </h2>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Drop City */}
-                  <div>
-                    <label
-                      htmlFor="hero-drop-city"
-                      className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
-                    >
-                      Drop City / Destination
-                    </label>
-                    <div className="relative">
-                      <MapPin className="w-4 h-4 text-[#F97316] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        id="hero-drop-city"
-                        type="text"
-                        list="zuggi-ne-cities"
-                        value={dropCity}
-                        onChange={(e) => setDropCity(e.target.value)}
-                        placeholder="e.g. Dibrugarh, Silchar, Agartala"
-                        required
-                        className="w-full h-12 pl-10 pr-3 rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white focus:border-[#0B1120] focus:ring-2 focus:ring-[#0B1120]/10 outline-none text-base font-semibold text-[#0B1120] transition"
-                      />
+                  {/* Tracking ID Highlight Box */}
+                  <div className="rounded-xl bg-[#0B1120] text-white p-4 space-y-2">
+                    <div className="flex items-center justify-between text-xs text-slate-400">
+                      <span>Your Tracking ID</span>
+                      <span className="text-emerald-400 font-semibold">Auto-Linked to +91 {confirmedBooking.mobile10}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-2xl font-black tracking-wider font-mono text-[#F97316]">
+                        {confirmedBooking.trackingCode}
+                      </span>
+                      {confirmedBooking.deliveryOtp && (
+                        <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-white/10 text-slate-200 font-mono">
+                          Delivery OTP: {confirmedBooking.deliveryOtp}
+                        </span>
+                      )}
                     </div>
                   </div>
 
-                  {/* Vehicle Type */}
-                  <div>
-                    <label
-                      htmlFor="hero-vehicle-type"
-                      className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
-                    >
-                      Vehicle Type
-                    </label>
-                    <div className="relative">
-                      <Truck className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <select
-                        id="hero-vehicle-type"
-                        value={selectedVehicleId}
-                        onChange={(e) => setSelectedVehicleId(e.target.value)}
-                        className="w-full h-12 pl-10 pr-8 rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white focus:border-[#0B1120] focus:ring-2 focus:ring-[#0B1120]/10 outline-none text-base font-semibold text-[#0B1120] transition cursor-pointer"
-                      >
-                        {BOOKING_VEHICLE_OPTIONS.map((option) => (
-                          <option key={option.id} value={option.id}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
+                  {/* Route & Cargo Summary */}
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-sm space-y-1.5">
+                    <div className="flex items-center gap-2 font-extrabold text-[#0B1120]">
+                      <span>{confirmedBooking.pickupCity}</span>
+                      <ArrowRight className="w-4 h-4 text-[#F97316] shrink-0" />
+                      <span>{confirmedBooking.dropCity}</span>
+                    </div>
+                    <div className="text-xs text-slate-600">
+                      {confirmedBooking.vehicleLabel} · {confirmedBooking.material} ({confirmedBooking.weightTons} MT)
                     </div>
                   </div>
 
-                  {/* Primary & WhatsApp CTAs */}
-                  <div className="pt-1 space-y-2.5">
+                  {/* Primary Action Buttons */}
+                  <div className="space-y-2.5">
                     <button
-                      type="submit"
-                      className="w-full h-14 rounded-xl bg-[#F97316] hover:bg-orange-600 active:scale-[0.99] text-white text-base font-extrabold shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2 transition cursor-pointer"
+                      type="button"
+                      onClick={() =>
+                        navigateSpa(
+                          `/track?id=${encodeURIComponent(confirmedBooking.trackingCode)}&mobile=${encodeURIComponent(confirmedBooking.mobile10)}`
+                        )
+                      }
+                      className="w-full h-14 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-base font-extrabold shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2 transition cursor-pointer"
                     >
-                      <span>Book Now</span>
-                      <ArrowRight className="w-5 h-5" />
+                      <Navigation className="w-5 h-5" />
+                      <span>Open Live Tracking</span>
                     </button>
 
-                    <a
-                      href={whatsappBookingHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full h-12 rounded-xl border-2 border-emerald-600 bg-emerald-50/70 hover:bg-emerald-600 text-emerald-800 hover:text-white text-base font-bold flex items-center justify-center gap-2 transition"
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={handleCopyTrackingLink}
+                        className="h-12 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0B1120] text-sm font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                      >
+                        {copiedTracking ? (
+                          <>
+                            <Check className="w-4 h-4 text-emerald-600" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-4 h-4" />
+                            <span>Copy Tracking Link</span>
+                          </>
+                        )}
+                      </button>
+
+                      <a
+                        href={getCustomerWhatsAppLoadUrl({
+                          pickup: confirmedBooking.pickupCity,
+                          drop: confirmedBooking.dropCity,
+                          vehicleType: `${confirmedBooking.vehicleLabel} (ID: ${confirmedBooking.trackingCode})`
+                        })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-12 rounded-xl border border-emerald-600 bg-emerald-50 hover:bg-emerald-600 text-emerald-800 hover:text-white text-sm font-bold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <WhatsAppIcon className="w-4 h-4 shrink-0" />
+                        <span>WhatsApp Desk</span>
+                      </a>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmedBooking(null);
+                        setMaterialDesc('');
+                      }}
+                      className="w-full py-2 text-xs font-bold text-slate-500 hover:text-[#0B1120] transition cursor-pointer"
                     >
-                      <WhatsAppIcon className="w-5 h-5 shrink-0" />
-                      <span>Send on WhatsApp</span>
-                    </a>
+                      + Book Another Commercial Truck
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="bg-white text-[#0B1120] rounded-2xl border border-slate-200 shadow-2xl p-5 sm:p-6">
+                  <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-slate-100">
+                    <div>
+                      <h2 className="text-lg sm:text-xl font-extrabold text-[#0B1120]">
+                        Instant Truck Booking
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Get instant Tracking ID &amp; verified truck dispatch
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                      No Login Needed
+                    </span>
                   </div>
 
-                  <p className="text-[11px] text-slate-500 text-center">
-                    No login required for WhatsApp booking · Instant GST Bilty &amp; Live Dispatch Desk
-                  </p>
-                </form>
-              </div>
+                  <form onSubmit={handleInstantBook} className="mt-4 space-y-3.5">
+                    <datalist id="zuggi-ne-cities">
+                      {NORTHEAST_CITY_SUGGESTIONS.map((city) => (
+                        <option key={city} value={city} />
+                      ))}
+                    </datalist>
+
+                    {/* Pickup & Drop Cities */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label
+                          htmlFor="hero-pickup-city"
+                          className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1"
+                        >
+                          Pickup City *
+                        </label>
+                        <div className="relative">
+                          <MapPin className="w-4 h-4 text-[#10B981] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            id="hero-pickup-city"
+                            type="text"
+                            list="zuggi-ne-cities"
+                            value={pickupCity}
+                            onChange={(e) => setPickupCity(e.target.value)}
+                            placeholder="Guwahati"
+                            required
+                            className="w-full h-12 pl-9 pr-3 rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white focus:border-[#0B1120] outline-none text-base font-semibold text-[#0B1120] transition"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="hero-drop-city"
+                          className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1"
+                        >
+                          Drop City *
+                        </label>
+                        <div className="relative">
+                          <MapPin className="w-4 h-4 text-[#F97316] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            id="hero-drop-city"
+                            type="text"
+                            list="zuggi-ne-cities"
+                            value={dropCity}
+                            onChange={(e) => setDropCity(e.target.value)}
+                            placeholder="Dibrugarh"
+                            required
+                            className="w-full h-12 pl-9 pr-3 rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white focus:border-[#0B1120] outline-none text-base font-semibold text-[#0B1120] transition"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Shipper Mobile Number (+91) */}
+                    <div>
+                      <label
+                        htmlFor="hero-shipper-mobile"
+                        className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1"
+                      >
+                        Shipper Mobile Number *
+                      </label>
+                      <div className="flex items-center rounded-xl border border-slate-300 bg-slate-50/70 focus-within:bg-white focus-within:border-[#0B1120] overflow-hidden transition">
+                        <span className="px-3 h-12 flex items-center bg-slate-100 border-r border-slate-200 text-sm font-extrabold text-slate-700 select-none">
+                          +91
+                        </span>
+                        <input
+                          id="hero-shipper-mobile"
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={10}
+                          value={shipperMobile}
+                          onChange={(e) =>
+                            setShipperMobile(e.target.value.replace(/\D/g, '').slice(0, 10))
+                          }
+                          placeholder="10-digit mobile number"
+                          required
+                          className="w-full h-12 px-3 bg-transparent outline-none text-base font-semibold text-[#0B1120] tracking-wide"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Vehicle Type */}
+                    <div>
+                      <label
+                        htmlFor="hero-vehicle-type"
+                        className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1"
+                      >
+                        Vehicle Type *
+                      </label>
+                      <div className="relative">
+                        <Truck className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <select
+                          id="hero-vehicle-type"
+                          value={selectedVehicleId}
+                          onChange={(e) => setSelectedVehicleId(e.target.value)}
+                          className="w-full h-12 pl-9 pr-8 rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white focus:border-[#0B1120] outline-none text-base font-semibold text-[#0B1120] transition cursor-pointer"
+                        >
+                          {BOOKING_VEHICLE_OPTIONS.map((option) => (
+                            <option key={option.id} value={option.id}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Material & Weight */}
+                    <div className="grid grid-cols-12 gap-3">
+                      <div className="col-span-8">
+                        <label
+                          htmlFor="hero-material"
+                          className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1"
+                        >
+                          Material / Cargo
+                        </label>
+                        <input
+                          id="hero-material"
+                          type="text"
+                          value={materialDesc}
+                          onChange={(e) => setMaterialDesc(e.target.value)}
+                          placeholder="e.g. FMCG, Tea, Cement, Steel"
+                          className="w-full h-12 px-3 rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white focus:border-[#0B1120] outline-none text-base font-medium text-[#0B1120] transition"
+                        />
+                      </div>
+                      <div className="col-span-4">
+                        <label
+                          htmlFor="hero-weight-tons"
+                          className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1"
+                        >
+                          Weight (MT)
+                        </label>
+                        <input
+                          id="hero-weight-tons"
+                          type="number"
+                          step="0.5"
+                          min="0.5"
+                          max="40"
+                          inputMode="decimal"
+                          value={weightTons}
+                          onChange={(e) => setWeightTons(e.target.value)}
+                          className="w-full h-12 px-3 rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white focus:border-[#0B1120] outline-none text-base font-semibold text-[#0B1120] tabular-nums transition"
+                        />
+                      </div>
+                    </div>
+
+                    {bookingError && (
+                      <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{bookingError}</span>
+                      </div>
+                    )}
+
+                    {/* Primary & WhatsApp CTAs */}
+                    <div className="pt-1 space-y-2.5">
+                      <button
+                        type="submit"
+                        disabled={bookingSubmitting}
+                        className="w-full h-14 rounded-xl bg-[#F97316] hover:bg-orange-600 active:scale-[0.99] text-white text-base font-extrabold shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
+                      >
+                        {bookingSubmitting ? (
+                          <>
+                            <Loader2 className="w-5 h-5 animate-spin" />
+                            <span>Confirming Booking...</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>Book Now &amp; Get Tracking ID</span>
+                            <ArrowRight className="w-5 h-5" />
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={bookingSubmitting}
+                        onClick={() => void submitPublicBooking(true)}
+                        className="w-full h-12 rounded-xl border-2 border-emerald-600 bg-emerald-50/70 hover:bg-emerald-600 text-emerald-800 hover:text-white text-base font-bold flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
+                      >
+                        <WhatsAppIcon className="w-5 h-5 shrink-0" />
+                        <span>Post via WhatsApp</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1 text-[11px] text-slate-500">
+                      <span>Auto-linked to your mobile number</span>
+                      <a
+                        href="/track"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigateSpa('/track');
+                        }}
+                        className="font-bold text-[#0B1120] hover:text-[#F97316] inline-flex items-center gap-1"
+                      >
+                        <span>Track Existing Load</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                  </form>
+                </div>
+              )}
             </div>
           </div>
         </div>

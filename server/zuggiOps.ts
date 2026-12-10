@@ -640,10 +640,19 @@ zuggiOpsRouter.post('/ops/bookings/:bookingId/complete-pod', async (req, res) =>
     };
     await upsertSupabaseRecords('zuggi_bookings', [updatedBooking], { isAdmin: true });
 
-    // Update load status
+    // Update load status & attach e-POD so /track and Shipper Dashboard see it immediately
     const loadRow = booking.loadId ? await findSupabaseLoadById(String(booking.loadId)) : null;
     if (loadRow?.data) {
-      await upsertSupabaseRecords('zuggi_loads', [{ ...loadRow.data, status: 'completed' }], { isAdmin: true });
+      const updatedLoadWithPod = {
+        ...loadRow.data,
+        status: 'completed',
+        podPhotoUrl,
+        podDocumentUrl: podPhotoUrl,
+        podVerified: true,
+        completedAt: now
+      };
+      await upsertSupabaseRecords('zuggi_loads', [updatedLoadWithPod], { isAdmin: true });
+      memoryPublicLoads.set(String(updatedLoadWithPod.id), updatedLoadWithPod);
     }
 
     // Lock partner account until platform commission is settled via UPI UTR & Admin verification
@@ -2243,6 +2252,53 @@ interface IdempotentLoadOutcome {
 
 const inFlightLoadCreations = new Map<string, Promise<IdempotentLoadOutcome>>();
 const completedLoadCreations = new Map<string, { load: Record<string, any>; createdAtMs: number }>();
+const memoryPublicLoads = new Map<string, Record<string, any>>();
+
+function generateTrackingCode(): string {
+  const num = crypto.randomInt(1000, 9999);
+  return `ZUG-LD-${num}`;
+}
+
+async function generateUniqueTrackingCode(): Promise<string> {
+  const existingCodes = new Set<string>();
+  for (const load of memoryPublicLoads.values()) {
+    if (load?.trackingCode) existingCodes.add(String(load.trackingCode).toUpperCase());
+  }
+  if (getSupabaseClient()) {
+    try {
+      const rows = await listSupabaseTableData('zuggi_loads', 500);
+      for (const r of rows) {
+        if (r?.trackingCode) existingCodes.add(String(r.trackingCode).toUpperCase());
+      }
+    } catch {
+      // Fallback to random suffix
+    }
+  }
+  for (let i = 0; i < 15; i += 1) {
+    const candidate = generateTrackingCode();
+    if (!existingCodes.has(candidate)) return candidate;
+  }
+  const suffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+  return `ZUG-LD-${suffix}`;
+}
+
+function isSafeImagePreviewUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 function toCanonicalLoadUuid(seed: string): string {
   const trimmed = seed.trim();
@@ -2302,13 +2358,11 @@ zuggiOpsRouter.post('/loads', authActionRateLimiter, async (req, res) => {
     });
   }
 
-  // Canonical UUID id derived deterministically from idempotency_key (or used directly if already a UUID)
   const canonicalId = toCanonicalLoadUuid(
     UUID_REGEX.test(String(payload.id || '').trim()) ? String(payload.id).trim() : rawIdempotencyKey
   );
   const lockKey = `${canonicalId}:${rawIdempotencyKey}`;
 
-  // Fast-path: if this exact request is already in flight (double-click / network retry), await the same promise
   const activeFlight = inFlightLoadCreations.get(canonicalId);
   if (activeFlight) {
     const outcome = await activeFlight;
@@ -2318,7 +2372,6 @@ zuggiOpsRouter.post('/loads', authActionRateLimiter, async (req, res) => {
     });
   }
 
-  // Fast-path: recently completed submission with the same canonical ID / idempotency key
   pruneCompletedLoadCache();
   const cachedCompleted = completedLoadCreations.get(lockKey);
   if (cachedCompleted) {
@@ -2327,11 +2380,11 @@ zuggiOpsRouter.post('/loads', authActionRateLimiter, async (req, res) => {
       success: true,
       deduplicated: true,
       load: cachedCompleted.load,
+      trackingCode: cachedCompleted.load.trackingCode,
       message: 'Load already created for this submission.'
     });
   }
 
-  // Auth & RBAC verification
   const isAdmin = verifyAdminTokenFromReq(req);
   const callerSession = !isAdmin ? verifyUserTokenFromReq(req) : null;
 
@@ -2356,7 +2409,6 @@ zuggiOpsRouter.post('/loads', authActionRateLimiter, async (req, res) => {
     }
   }
 
-  // Validate required load fields
   const pickupCity = sanitizeText(payload?.pickup?.city || payload?.pickupCity || '', 120);
   const deliveryCity = sanitizeText(payload?.delivery?.city || payload?.deliveryCity || '', 120);
   const weightKg = Number(payload?.weightKg ?? 0);
@@ -2384,9 +2436,7 @@ zuggiOpsRouter.post('/loads', authActionRateLimiter, async (req, res) => {
     });
   }
 
-  // Serialize work per canonicalId so concurrent duplicate network requests cannot race on DB insert
   const executionPromise: Promise<IdempotentLoadOutcome> = (async () => {
-    // 1. Check Supabase for existing record by canonical UUID
     const existingRow = await findSupabaseLoadById(canonicalId);
     if (existingRow?.data) {
       const existingData = existingRow.data;
@@ -2403,6 +2453,7 @@ zuggiOpsRouter.post('/loads', authActionRateLimiter, async (req, res) => {
 
       if (isAdmin || isOwner || isFreshSameKey) {
         completedLoadCreations.set(lockKey, { load: existingData, createdAtMs: Date.now() });
+        memoryPublicLoads.set(canonicalId, existingData);
         return {
           status: 200,
           body: {
@@ -2410,6 +2461,7 @@ zuggiOpsRouter.post('/loads', authActionRateLimiter, async (req, res) => {
             success: true,
             deduplicated: true,
             load: existingData,
+            trackingCode: existingData.trackingCode,
             message: 'Load already persisted in database.'
           }
         };
@@ -2429,9 +2481,8 @@ zuggiOpsRouter.post('/loads', authActionRateLimiter, async (req, res) => {
     const deliveryOtp =
       typeof payload.deliveryOtp === 'string' && /^\d{4,6}$/.test(payload.deliveryOtp.trim())
         ? payload.deliveryOtp.trim()
-        : String(Math.floor(1000 + Math.random() * 9000));
+        : String(crypto.randomInt(1000, 9999));
 
-    // Validate optional map links to http(s) schemes only
     const sanitizeHttpUrl = (val: unknown): string | undefined => {
       const s = sanitizeText(val || '', 500);
       if (!s) return undefined;
@@ -2443,24 +2494,73 @@ zuggiOpsRouter.post('/loads', authActionRateLimiter, async (req, res) => {
       }
     };
 
-    // Enforce authoritative customer ownership
-    let resolvedCustomerId = sanitizeText(payload.customerId || '', 120) || `shipper_${Date.now()}`;
+    const rawCustomerPhone = sanitizeText(
+      payload.customerPhone || payload.pickup?.contactPhone || '',
+      30
+    );
+    const phone10 = normalizeTenDigitPhone(rawCustomerPhone);
+    const formattedCustomerPhone = phone10.length === 10 ? `+91${phone10}` : rawCustomerPhone;
+    const customerNameClean = sanitizeText(
+      payload.customerName || payload.pickup?.contactName || 'Shipper Customer',
+      120
+    );
+
+    // Enforce authoritative customer ownership & auto-link/create shipper profile in zuggi_users by mobile number
+    let resolvedCustomerId = sanitizeText(payload.customerId || '', 120) || `shipper_${phone10 || Date.now()}`;
     if (!isAdmin && callerSession?.userId) {
       resolvedCustomerId = callerSession.userId;
+    } else if (phone10.length === 10 && getSupabaseClient()) {
+      try {
+        const existingUser = await findSupabaseUserByPhone(phone10);
+        if (existingUser?.id) {
+          resolvedCustomerId = String(existingUser.id);
+        } else {
+          const autoCustomerId = `user_shipper_${phone10}`;
+          const newShipperProfile = {
+            id: autoCustomerId,
+            name: customerNameClean,
+            phone: formattedCustomerPhone,
+            email: '',
+            role: 'shipper',
+            city: pickupCity,
+            state: sanitizeText(payload.pickup?.state || 'Assam', 80),
+            isVerified: false,
+            autoLinkedFromBooking: true,
+            createdAt: nowIso
+          };
+          const userUpsert = await upsertSupabaseRecords('zuggi_users', [newShipperProfile], {
+            isAdmin: true,
+            ignoreDuplicates: true
+          });
+          if (userUpsert.ok) {
+            resolvedCustomerId = autoCustomerId;
+          }
+        }
+      } catch {
+        // Non-fatal fallback; load still persists with customerPhone
+      }
     }
+
+    const trackingCode =
+      typeof payload.trackingCode === 'string' && /^ZUG-LD-[A-Z0-9]{4,8}$/i.test(payload.trackingCode.trim())
+        ? payload.trackingCode.trim().toUpperCase()
+        : await generateUniqueTrackingCode();
 
     const canonicalLoad: Record<string, any> = {
       ...payload,
       id: canonicalId,
+      trackingCode,
       idempotencyKey: rawIdempotencyKey,
       customerId: resolvedCustomerId,
-      customerName: sanitizeText(payload.customerName || 'Consignor Shipper', 120),
-      customerPhone: sanitizeText(payload.customerPhone || '', 30),
+      customerName: customerNameClean,
+      customerPhone: formattedCustomerPhone,
       pickup: {
         ...(payload.pickup || {}),
         city: pickupCity,
         address: sanitizeText(payload.pickup?.address || pickupCity, 300),
-        state: sanitizeText(payload.pickup?.state || 'Assam', 80)
+        state: sanitizeText(payload.pickup?.state || 'Assam', 80),
+        contactName: sanitizeText(payload.pickup?.contactName || customerNameClean, 120),
+        contactPhone: sanitizeText(payload.pickup?.contactPhone || formattedCustomerPhone, 30)
       },
       delivery: {
         ...(payload.delivery || {}),
@@ -2482,7 +2582,6 @@ zuggiOpsRouter.post('/loads', authActionRateLimiter, async (req, res) => {
       createdAt: typeof payload.createdAt === 'string' && payload.createdAt ? payload.createdAt : nowIso
     };
 
-    // Strip any unsafe or lifecycle-managed fields injected by client on creation
     delete canonicalLoad.passcodeHash;
     delete canonicalLoad.adminPasscodeHash;
     delete canonicalLoad.assignedBookingId;
@@ -2491,7 +2590,6 @@ zuggiOpsRouter.post('/loads', authActionRateLimiter, async (req, res) => {
     delete canonicalLoad.cancelledAt;
     delete canonicalLoad.cancellationReason;
 
-    // 2. Persist exclusively to Supabase zuggi_loads with ignoreDuplicates: true on conflict (id)
     if (getSupabaseClient()) {
       const writeRes = await upsertSupabaseRecords('zuggi_loads', [canonicalLoad], {
         isAdmin: true,
@@ -2510,6 +2608,7 @@ zuggiOpsRouter.post('/loads', authActionRateLimiter, async (req, res) => {
       }
     }
 
+    memoryPublicLoads.set(canonicalId, canonicalLoad);
     completedLoadCreations.set(lockKey, { load: canonicalLoad, createdAtMs: Date.now() });
     return {
       status: 201,
@@ -2518,6 +2617,8 @@ zuggiOpsRouter.post('/loads', authActionRateLimiter, async (req, res) => {
         success: true,
         deduplicated: false,
         load: canonicalLoad,
+        trackingCode,
+        trackingUrl: `/track?id=${encodeURIComponent(trackingCode)}${phone10 ? `&mobile=${encodeURIComponent(phone10)}` : ''}`,
         message: 'Load created successfully.'
       }
     };
@@ -2531,5 +2632,410 @@ zuggiOpsRouter.post('/loads', authActionRateLimiter, async (req, res) => {
     inFlightLoadCreations.delete(canonicalId);
   }
 });
+
+// ============================================================================
+// 15. PARTNER LIVE GPS SYNC ONTO ZUGGI_LOADS (POST /api/ops/loads/:loadId/driver-location)
+// ============================================================================
+
+zuggiOpsRouter.post('/ops/loads/:loadId/driver-location', async (req, res) => {
+  if (!isCsrfSafeMutation(req)) {
+    return res.status(403).json({ success: false, message: 'Cross-site request blocked.' });
+  }
+
+  const isAdmin = verifyAdminTokenFromReq(req);
+  const caller = !isAdmin ? verifyUserTokenFromReq(req) : null;
+  if (!isAdmin && !caller) {
+    return res.status(401).json({ success: false, message: 'Authentication required to share GPS location.' });
+  }
+
+  const loadId = sanitizeText(req.params.loadId, 120);
+  const lat = Number(req.body?.lat);
+  const lng = Number(req.body?.lng);
+  const heading = Number(req.body?.heading ?? 0);
+  const speedKmh = Number(req.body?.speedKmh ?? 0);
+  const statusUpdate = sanitizeText(req.body?.status || '', 40);
+
+  if (!loadId || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    return res.status(400).json({ success: false, message: 'Valid GPS latitude and longitude are required.' });
+  }
+
+  const nowIso = new Date().toISOString();
+  const driverLocation = {
+    lat: Number(lat.toFixed(6)),
+    lng: Number(lng.toFixed(6)),
+    heading: Number.isFinite(heading) ? Math.round(((heading % 360) + 360) % 360) : 0,
+    speedKmh: Number.isFinite(speedKmh) && speedKmh >= 0 ? Math.round(speedKmh) : 0,
+    updatedAt: nowIso
+  };
+
+  let existingLoad = memoryPublicLoads.get(loadId) || null;
+  if (!existingLoad && getSupabaseClient()) {
+    const row = await findSupabaseLoadById(loadId);
+    if (row?.data) existingLoad = row.data;
+  }
+
+  if (!existingLoad) {
+    return res.status(404).json({ success: false, message: 'Load record not found.' });
+  }
+
+  // Ownership check: caller must be admin, assigned partner, or assigned booking's driver/transporter
+  if (!isAdmin && caller) {
+    let authorized =
+      String(existingLoad.assignedPartnerId || '') === caller.userId;
+
+    if (!authorized && existingLoad.assignedBookingId) {
+      const booking = await findSupabaseBookingById(String(existingLoad.assignedBookingId));
+      if (
+        booking &&
+        (String(booking.driverId || '') === caller.userId ||
+          String(booking.transporterId || '') === caller.userId)
+      ) {
+        authorized = true;
+      }
+    }
+
+    if (!authorized) {
+      const callerUser = await findSupabaseUserById(caller.userId);
+      const role = String(callerUser?.role || '');
+      const isPartnerRole =
+        role === 'driver' || role === 'vehicle_owner' || role === 'fleet_partner' || role === 'transporter';
+      if (!isPartnerRole || (existingLoad.assignedPartnerId && existingLoad.assignedPartnerId !== caller.userId)) {
+        return res.status(403).json({
+          success: false,
+          message: 'Forbidden: Only the assigned partner can broadcast live GPS for this load.'
+        });
+      }
+    }
+  }
+
+  const allowedStatusTransitions = new Set([
+    'assigned',
+    'en_route_pickup',
+    'at_pickup',
+    'loading',
+    'in_transit',
+    'at_destination'
+  ]);
+  const nextStatus = allowedStatusTransitions.has(statusUpdate) ? statusUpdate : existingLoad.status;
+
+  const updatedLoad: Record<string, any> = {
+    ...existingLoad,
+    status: nextStatus,
+    driverLocation,
+    updatedAt: nowIso
+  };
+
+  memoryPublicLoads.set(String(updatedLoad.id), updatedLoad);
+
+  if (getSupabaseClient()) {
+    const writeRes = await upsertSupabaseRecords('zuggi_loads', [updatedLoad], { isAdmin: true });
+    if (!writeRes.ok) {
+      return res.status(500).json({ success: false, message: writeRes.error || 'Could not update GPS location.' });
+    }
+  }
+
+  return res.json({
+    success: true,
+    driverLocation,
+    status: nextStatus
+  });
+});
+
+// ============================================================================
+// 16. PUBLIC SHIPMENT TRACKING LOOKUP (GET /api/track?id=ZUG-LD-XXXX&mobile=...)
+// ============================================================================
+
+zuggiOpsRouter.get('/track', authActionRateLimiter, async (req, res) => {
+  const rawId = sanitizeText(req.query.id || req.query.trackingCode || '', 64).toUpperCase();
+  const mobile10 = normalizeTenDigitPhone(req.query.mobile || req.query.phone || '');
+
+  if (!rawId || mobile10.length !== 10) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please provide both your Tracking ID (e.g. ZUG-LD-1234) and 10-digit registered mobile number.'
+    });
+  }
+
+  const allLoads: Record<string, any>[] = [];
+  const seenIds = new Set<string>();
+
+  if (getSupabaseClient()) {
+    try {
+      const dbLoads = await listSupabaseTableData('zuggi_loads', 1000);
+      for (const l of dbLoads) {
+        if (l?.id) {
+          seenIds.add(String(l.id));
+          allLoads.push(l);
+        }
+      }
+    } catch {
+      // Fallback to in-memory cache
+    }
+  }
+  for (const l of memoryPublicLoads.values()) {
+    if (l?.id && !seenIds.has(String(l.id))) {
+      seenIds.add(String(l.id));
+      allLoads.push(l);
+    }
+  }
+
+  const matchedLoad = allLoads.find((l) => {
+    const codeMatch =
+      String(l.trackingCode || '').toUpperCase() === rawId ||
+      String(l.id || '').toUpperCase() === rawId ||
+      String(l.id || '').slice(0, 8).toUpperCase() === rawId;
+    if (!codeMatch) return false;
+    const phones = [
+      normalizeTenDigitPhone(l.customerPhone),
+      normalizeTenDigitPhone(l.pickup?.contactPhone),
+      normalizeTenDigitPhone(l.receiverPhone),
+      normalizeTenDigitPhone(l.delivery?.contactPhone)
+    ].filter((p) => p.length === 10);
+    return phones.includes(mobile10);
+  });
+
+  if (!matchedLoad) {
+    return res.status(404).json({
+      success: false,
+      message: 'No shipment matched that Tracking ID and mobile number. Please double-check both fields.'
+    });
+  }
+
+  // Enrich with assigned booking, vehicle, driver, and live in-memory trip GPS if available
+  let matchedBooking: Record<string, any> | null = null;
+  if (getSupabaseClient()) {
+    try {
+      const bookings = await listSupabaseTableData('zuggi_bookings', 1000);
+      matchedBooking =
+        bookings.find(
+          (b) =>
+            (matchedLoad.assignedBookingId && String(b.id) === String(matchedLoad.assignedBookingId)) ||
+            String(b.loadId) === String(matchedLoad.id)
+        ) || null;
+    } catch {
+      // ignore
+    }
+  }
+
+  const liveTrips = listActiveTripsInMemory();
+  const liveTrip = liveTrips.find(
+    (t) =>
+      String(t.load_id) === String(matchedLoad.id) ||
+      (matchedBooking && String(t.id) === String(matchedBooking.id))
+  );
+
+  let driverName = String(
+    matchedLoad.assignedDriverName ||
+      matchedLoad.assignedPartnerName ||
+      ''
+  ).trim();
+  let driverPhone = String(
+    matchedLoad.assignedDriverPhone || ''
+  ).trim();
+  let driverVerified = false;
+  let vehicleReg = String(
+    matchedLoad.assignedVehicleReg || ''
+  ).trim();
+
+  if (getSupabaseClient() && (matchedBooking || matchedLoad.assignedPartnerId)) {
+    try {
+      const partnerId = String(matchedBooking?.driverId || matchedBooking?.transporterId || matchedLoad.assignedPartnerId || '');
+      if (partnerId) {
+        const partnerUser = await findSupabaseUserById(partnerId);
+        if (partnerUser) {
+          if (!driverName) driverName = String(partnerUser.name || '');
+          if (!driverPhone) driverPhone = String(partnerUser.phone || '');
+          driverVerified = Boolean(
+            partnerUser.isVerified ||
+              String(partnerUser.kycStatus || '').toUpperCase() === 'VERIFIED' ||
+              String(partnerUser.kycStatus || '').toUpperCase() === 'APPROVED'
+          );
+        }
+      }
+      if (!vehicleReg && (matchedBooking?.vehicleId || matchedLoad.assignedVehicleId)) {
+        const vehicles = await listSupabaseTableData('zuggi_vehicles', 500);
+        const veh = vehicles.find(
+          (v) => String(v.id) === String(matchedBooking?.vehicleId || matchedLoad.assignedVehicleId)
+        );
+        if (veh) {
+          vehicleReg = String(veh.registrationNumber || veh.vehicleNumber || '');
+          if (!driverName && veh.driverName) driverName = String(veh.driverName);
+          if (!driverPhone && veh.driverPhone) driverPhone = String(veh.driverPhone);
+        }
+      }
+    } catch {
+      // ignore enrichment errors
+    }
+  }
+
+  // Prefer freshest GPS between zuggi_loads.driverLocation and liveTrip.latest_ping
+  let driverLocation: {
+    lat: number;
+    lng: number;
+    heading?: number;
+    speedKmh?: number;
+    updatedAt: string;
+  } | null = matchedLoad.driverLocation || null;
+
+  if (
+    liveTrip?.latest_ping &&
+    typeof liveTrip.latest_ping.lat === 'number' &&
+    typeof liveTrip.latest_ping.lng === 'number'
+  ) {
+    const tripUpdated = liveTrip.latest_ping.recorded_at || liveTrip.updated_at || new Date().toISOString();
+    const loadUpdatedMs = driverLocation?.updatedAt ? new Date(driverLocation.updatedAt).getTime() : 0;
+    const tripUpdatedMs = new Date(tripUpdated).getTime();
+    if (!driverLocation || tripUpdatedMs >= loadUpdatedMs) {
+      driverLocation = {
+        lat: liveTrip.latest_ping.lat,
+        lng: liveTrip.latest_ping.lng,
+        heading: Number(liveTrip.latest_ping.heading || 0),
+        speedKmh: Number(liveTrip.latest_ping.speed || 0),
+        updatedAt: tripUpdated
+      };
+    }
+  }
+
+  const effectiveStatus = String(matchedBooking?.status || matchedLoad.status || 'posted');
+  const podPhotoUrl = isSafeImagePreviewUrl(
+    matchedBooking?.podPhotoUrl ||
+      matchedBooking?.podDocumentUrl ||
+      matchedLoad.podPhotoUrl ||
+      matchedLoad.podDocumentUrl
+  );
+
+  return res.json({
+    success: true,
+    shipment: {
+      id: matchedLoad.id,
+      trackingCode: matchedLoad.trackingCode || `ZUG-LD-${String(matchedLoad.id).slice(0, 4).toUpperCase()}`,
+      status: effectiveStatus,
+      createdAt: matchedLoad.createdAt,
+      customerName: matchedLoad.customerName || 'Shipper',
+      pickup: {
+        city: matchedLoad.pickup?.city || 'Guwahati',
+        address: matchedLoad.pickup?.address || matchedLoad.pickup?.city || 'Guwahati',
+        state: matchedLoad.pickup?.state || 'Assam',
+        lat: Number(matchedLoad.pickupLat ?? matchedLoad.pickup?.lat ?? 26.1445),
+        lng: Number(matchedLoad.pickupLng ?? matchedLoad.pickup?.lng ?? 91.7362)
+      },
+      delivery: {
+        city: matchedLoad.delivery?.city || 'Dibrugarh',
+        address: matchedLoad.delivery?.address || matchedLoad.delivery?.city || 'Dibrugarh',
+        state: matchedLoad.delivery?.state || 'Assam',
+        lat: Number(matchedLoad.dropLat ?? matchedLoad.delivery?.lat ?? 27.4728),
+        lng: Number(matchedLoad.dropLng ?? matchedLoad.delivery?.lng ?? 94.912)
+      },
+      goodsDescription: matchedLoad.goodsDescription || 'Commercial Freight',
+      weightKg: Number(matchedLoad.weightKg || 0),
+      requiredVehicleCategory: matchedLoad.requiredVehicleCategory || 'eicher_14ft',
+      deliveryOtp: String(
+        matchedBooking?.deliveryOtp ||
+          matchedLoad.deliveryOtp ||
+          matchedLoad.deliveryPodPin ||
+          ''
+      ),
+      driverLocation,
+      driver: driverName || vehicleReg
+        ? {
+            name: driverName || 'Verified Zuggi Partner',
+            phone: driverPhone,
+            vehicleReg: vehicleReg || 'Assigning Truck',
+            isVerified: driverVerified || Boolean(matchedBooking)
+          }
+        : null,
+      podPhotoUrl,
+      podVerified: Boolean(matchedBooking?.podVerified || matchedLoad.podVerified || podPhotoUrl),
+      completedAt: matchedBooking?.completedAt || matchedLoad.completedAt || null,
+      agreedAmountInr: Number(matchedBooking?.totalAgreedAmountInr || matchedLoad.targetBudgetInr || 0)
+    }
+  });
+});
+
+// ============================================================================
+// 17. AUTHENTICATED SHIPPER AUTO-LINKED SHIPMENTS (GET /api/shipper/shipments)
+// ============================================================================
+
+zuggiOpsRouter.get('/shipper/shipments', async (req, res) => {
+  const isAdmin = verifyAdminTokenFromReq(req);
+  const caller = !isAdmin ? verifyUserTokenFromReq(req) : null;
+  if (!isAdmin && !caller) {
+    return res.status(401).json({ success: false, message: 'Authentication required.' });
+  }
+
+  let callerPhone10 = '';
+  const callerUserId = caller?.userId || '';
+  if (callerUserId && getSupabaseClient()) {
+    try {
+      const userRecord = await findSupabaseUserById(callerUserId);
+      if (userRecord?.phone) {
+        callerPhone10 = normalizeTenDigitPhone(userRecord.phone);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const allLoads: Record<string, any>[] = [];
+  const seenLoadIds = new Set<string>();
+  let allBookings: Record<string, any>[] = [];
+
+  if (getSupabaseClient()) {
+    try {
+      const [dbLoads, dbBookings] = await Promise.all([
+        listSupabaseTableData('zuggi_loads', 1000),
+        listSupabaseTableData('zuggi_bookings', 1000)
+      ]);
+      for (const l of dbLoads) {
+        if (l?.id) {
+          seenLoadIds.add(String(l.id));
+          allLoads.push(l);
+        }
+      }
+      allBookings = dbBookings;
+    } catch {
+      // fallback
+    }
+  }
+  for (const l of memoryPublicLoads.values()) {
+    if (l?.id && !seenLoadIds.has(String(l.id))) {
+      seenLoadIds.add(String(l.id));
+      allLoads.push(l);
+    }
+  }
+
+  const matchedLoads = allLoads
+    .filter((l) => {
+      if (isAdmin) return true;
+      if (callerUserId && String(l.customerId || '') === callerUserId) return true;
+      if (callerPhone10.length === 10) {
+        const loadPhones = [
+          normalizeTenDigitPhone(l.customerPhone),
+          normalizeTenDigitPhone(l.pickup?.contactPhone),
+          normalizeTenDigitPhone(l.receiverPhone)
+        ];
+        if (loadPhones.includes(callerPhone10)) return true;
+      }
+      return false;
+    })
+    .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+
+  const matchedLoadIdSet = new Set(matchedLoads.map((l) => String(l.id)));
+  const matchedBookings = allBookings
+    .filter((b) => {
+      if (isAdmin) return true;
+      if (callerUserId && String(b.customerId || '') === callerUserId) return true;
+      if (matchedLoadIdSet.has(String(b.loadId || ''))) return true;
+      return false;
+    })
+    .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+
+  return res.json({
+    success: true,
+    loads: matchedLoads,
+    bookings: matchedBookings
+  });
+});
+
 
 

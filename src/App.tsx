@@ -49,6 +49,7 @@ import { MobileBottomNav } from './components/mobile/MobileBottomNav';
 import { ToastContainer, showToast } from './components/shared/Toast';
 import { FloatingWhatsAppButton } from './components/shared/FloatingWhatsAppButton';
 import { DriverWebTrackingPage } from './components/tracking/DriverWebTrackingPage';
+import { PublicShipmentTrackPage } from './components/tracking/PublicShipmentTrackPage';
 import { PartnerPermissionsModal } from './components/partner/PartnerPermissionsModal';
 import { PartnerAppEntry } from './components/partner/PartnerAppEntry';
 import { PartnerOnboardingWizard } from './components/partner/PartnerOnboardingWizard';
@@ -110,12 +111,18 @@ function isFreeToolRoute(pathname: string): boolean {
   );
 }
 
+function isPublicTrackRoute(pathname: string): boolean {
+  const clean = (pathname || '/').replace(/\/+$/, '').toLowerCase();
+  return clean === '/track';
+}
+
 function isKnownSignedOutRoute(pathname: string): boolean {
   const clean = (pathname || '/').replace(/\/+$/, '') || '/';
   return (
     clean === '/' ||
     clean === '/about' ||
     clean === '/contact' ||
+    clean === '/track' ||
     clean === '/partner' ||
     clean === '/driver-app' ||
     isBusinessDashboardRoute(clean) ||
@@ -593,6 +600,8 @@ export default function App() {
                 <span>Sign In to Business Dashboard</span>
               </button>
             </div>
+          ) : isPublicTrackRoute(currentPath) ? (
+            <PublicShipmentTrackPage />
           ) : isPublicCatalogRoute(currentPath) ? (
             <PublicRouteView
               pathname={currentPath}
@@ -717,6 +726,8 @@ export default function App() {
               setShowCreateLoadModal(true);
             }}
           />
+        ) : isPublicTrackRoute(currentPath) ? (
+          <PublicShipmentTrackPage />
         ) : currentUser.isBlocked && currentUser.role !== 'admin' ? (
           <div className="min-h-[55vh] flex flex-col items-center justify-center text-center p-8 space-y-4 bg-white rounded-3xl border border-rose-200 shadow-lg max-w-xl mx-auto my-8">
             <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">

@@ -546,6 +546,17 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
         }
       }
 
+      // Sync live driverLocation directly onto zuggi_loads for public /track and Shipper Dashboard maps
+      void zuggiOpsClient
+        .syncLoadDriverLocation(l.id, {
+          lat,
+          lng,
+          heading,
+          speedKmh: speed,
+          status: b.status
+        })
+        .catch(() => {});
+
       setLastGpsPingTime(
         new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       );
@@ -599,7 +610,8 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
     [booking, load, transmitGpsPoint]
   );
 
-  // Continuous 20-second GPS ping loop to zuggi_location_pings + zuggi_trips.latest_lat/lng
+  // Automatic real-time GPS sharing via watchPosition + 20-second getCurrentPosition fallback
+  // Syncs driverLocation: { lat, lng, heading, updatedAt } onto zuggi_loads during REACHED_PICKUP / IN_TRANSIT trips
   useEffect(() => {
     if (!autoGpsEnabled || !booking || !load) return;
     if (booking.status === 'completed' || booking.status === 'cancelled') {
@@ -610,44 +622,67 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
       return;
     }
 
-    const pushFromGeolocation = () => {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          lastWatchSentAtRef.current = Date.now();
-          const speedKmh =
-            pos.coords.speed != null && pos.coords.speed >= 0
-              ? Math.round(pos.coords.speed * 3.6)
-              : 0;
-          const heading =
-            pos.coords.heading != null && !Number.isNaN(pos.coords.heading)
-              ? Math.round(pos.coords.heading)
-              : 0;
-          void transmitGpsPoint(
-            booking,
-            load,
-            pos.coords.latitude,
-            pos.coords.longitude,
-            speedKmh,
-            heading,
-            'Phone Live GPS (20s)',
-            true
-          );
-        },
-        (err) => {
-          if (err.code === err.PERMISSION_DENIED) {
-            showToast('Location permission denied. Allow GPS in phone settings for 400m geofence unlock.', 'error');
-            setAutoGpsEnabled(false);
-          }
-        },
-        { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }
+    const handlePosition = (pos: GeolocationPosition, label: string, minIntervalMs = 0) => {
+      const nowMs = Date.now();
+      if (minIntervalMs > 0 && nowMs - lastWatchSentAtRef.current < minIntervalMs) {
+        return;
+      }
+      lastWatchSentAtRef.current = nowMs;
+      const speedKmh =
+        pos.coords.speed != null && pos.coords.speed >= 0
+          ? Math.round(pos.coords.speed * 3.6)
+          : 0;
+      const heading =
+        pos.coords.heading != null && !Number.isNaN(pos.coords.heading)
+          ? Math.round(pos.coords.heading)
+          : 0;
+      void transmitGpsPoint(
+        booking,
+        load,
+        pos.coords.latitude,
+        pos.coords.longitude,
+        speedKmh,
+        heading,
+        label,
+        true
       );
     };
 
-    // Immediate fix on mount/enable, then every 20 seconds
-    pushFromGeolocation();
-    const intervalId = window.setInterval(pushFromGeolocation, 20000);
+    const handleGeoError = (err: GeolocationPositionError) => {
+      if (err.code === err.PERMISSION_DENIED) {
+        showToast('Location permission denied. Allow GPS in phone settings for live trip tracking.', 'error');
+        setAutoGpsEnabled(false);
+      }
+    };
+
+    // Primary continuous stream via watchPosition (throttled to ~12s between server writes)
+    let watchId: number | null = null;
+    try {
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => handlePosition(pos, 'Partner Live GPS Stream', 12_000),
+        handleGeoError,
+        { enableHighAccuracy: true, maximumAge: 10_000, timeout: 15_000 }
+      );
+    } catch {
+      watchId = null;
+    }
+
+    // Immediate fix + clean 20-second getCurrentPosition fallback interval
+    const pushFallbackFix = () => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => handlePosition(pos, 'Phone Live GPS (20s)', 0),
+        handleGeoError,
+        { enableHighAccuracy: true, maximumAge: 10_000, timeout: 15_000 }
+      );
+    };
+
+    pushFallbackFix();
+    const intervalId = window.setInterval(pushFallbackFix, 20_000);
 
     return () => {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+      }
       window.clearInterval(intervalId);
     };
   }, [autoGpsEnabled, booking, load, transmitGpsPoint]);
@@ -809,7 +844,13 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
       const msg = `Milestone updated to: ${nextStatus.replace('_', ' ').toUpperCase()}`;
       setStatusFeedback({ text: msg });
       showToast(msg, 'success');
-      if (nextStatus === 'en_route_pickup' || nextStatus === 'in_transit') {
+      if (
+        nextStatus === 'en_route_pickup' ||
+        nextStatus === 'at_pickup' ||
+        nextStatus === 'loading' ||
+        nextStatus === 'in_transit' ||
+        nextStatus === 'at_destination'
+      ) {
         setAutoGpsEnabled(true);
       }
       setTimeout(() => setStatusFeedback(null), 4000);
@@ -970,18 +1011,28 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           onClick={onBack}
-          className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#171318] border border-gray-800 text-xs font-bold text-white hover:bg-black transition cursor-pointer"
+          className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#0B1120] border border-slate-800 text-xs font-bold text-white hover:bg-slate-900 transition cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back to Desk</span>
         </button>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-mono text-[#77717A] bg-white px-2.5 py-1 rounded-full border border-gray-200">
+          {autoGpsEnabled && booking.status !== 'completed' && booking.status !== 'cancelled' && (
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-xs">
+              <Radio className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Live GPS Sharing Active</span>
+              {lastGpsPingTime && (
+                <span className="font-mono text-[10px] text-emerald-700 ml-0.5">
+                  ({lastGpsPingTime})
+                </span>
+              )}
+            </span>
+          )}
+          <span className="text-[11px] font-mono text-slate-600 bg-white px-2.5 py-1 rounded-full border border-slate-200">
             Assigned: {formatIstDateTime(booking.createdAt)}
           </span>
-          <span className="text-xs font-semibold text-[#77717A]">Stage:</span>
-          <span className="text-xs font-black uppercase px-3 py-1 rounded-full bg-[#E83E83] text-white shadow-sm">
+          <span className="text-xs font-black uppercase px-3 py-1 rounded-full bg-[#F97316] text-white shadow-sm">
             {booking.status.replace(/_/g, ' ')}
           </span>
         </div>

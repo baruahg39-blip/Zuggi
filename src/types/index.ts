@@ -306,9 +306,23 @@ export interface LoadItem {
   dropMapsLink?: string;
   assignedPartnerId?: string;
   assignedPartnerName?: string;
+  assignedDriverName?: string;
+  assignedDriverPhone?: string;
   assignedVehicleId?: string;
   assignedVehicleReg?: string;
   etaText?: string;
+  trackingCode?: string;
+  driverLocation?: {
+    lat: number;
+    lng: number;
+    heading?: number;
+    speedKmh?: number;
+    updatedAt: string;
+  };
+  podPhotoUrl?: string;
+  podDocumentUrl?: string;
+  podVerified?: boolean;
+  completedAt?: string;
   idempotencyKey?: string;
   legacyId?: string;
 }

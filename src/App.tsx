@@ -155,6 +155,8 @@ export default function App() {
   const [initialRole, setInitialRole] = useState<'customer' | 'driver' | 'admin'>('customer');
   const [initialLoginMethod, setInitialLoginMethod] = useState<'passcode' | 'otp'>('passcode');
   const [initialAdminMode, setInitialAdminMode] = useState<'staff' | 'owner'>('staff');
+  const [authInitialPhone, setAuthInitialPhone] = useState<string>('');
+  const [authAutoSendOtp, setAuthAutoSendOtp] = useState<boolean>(false);
 
   // Mobile App / APK Install Modal State
   const [showInstallModal, setShowInstallModal] = useState(false);
@@ -413,10 +415,17 @@ export default function App() {
     }
   }, [currentUser?.id, currentUser?.role, portalMode]);
 
-  const handleOpenAuthModal = (role?: 'customer' | 'driver' | 'admin', method?: 'passcode' | 'otp') => {
+  const handleOpenAuthModal = (
+    role?: 'customer' | 'driver' | 'admin',
+    method?: 'passcode' | 'otp',
+    prefillPhone?: string,
+    autoSendOtp = false
+  ) => {
     const resolvedRole = portalMode === 'partner' ? 'driver' : (role === 'driver' ? 'customer' : (role || 'customer'));
     setInitialRole(resolvedRole);
     setInitialLoginMethod(method || (portalMode === 'partner' ? 'otp' : 'passcode'));
+    setAuthInitialPhone(prefillPhone ? prefillPhone.replace(/\D/g, '').slice(-10) : '');
+    setAuthAutoSendOtp(Boolean(autoSendOtp && prefillPhone));
     setIsAuthOpen(true);
   };
 
@@ -485,8 +494,8 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-[100dvh] flex flex-col font-sans selection:bg-[#E83E83] selection:text-white w-full max-w-full overflow-x-hidden ${
-        isPartnerLoginView ? 'bg-[#0f172a] text-white' : 'bg-[#F8F6F8] text-[#171318]'
+      className={`min-h-[100dvh] flex flex-col font-sans selection:bg-[#F97316] selection:text-white w-full max-w-full overflow-x-hidden ${
+        isPartnerLoginView ? 'bg-[#0B1120] text-white' : 'bg-[#F8FAFC] text-[#0B1120]'
       }`}
     >
       {/* Main Header (hidden on Partner Login view where PartnerAppEntry renders a single compact native header) */}
@@ -506,9 +515,9 @@ export default function App() {
       <main
         className={
           isPartnerLoginView
-            ? 'flex-1 w-full bg-[#0f172a]'
+            ? 'flex-1 w-full bg-[#0B1120]'
             : isPartnerOnboardingGated
-            ? 'flex-1 w-full pb-6 md:pb-8'
+            ? 'flex-1 w-full bg-[#F8FAFC]'
             : (!currentUser && portalMode === 'web') || (currentUser?.role === 'admin' && isAuthorizedAdmin)
             ? 'flex-1 w-full pb-20 md:pb-0'
             : 'flex-1 p-2.5 sm:p-5 lg:p-8 pb-24 md:pb-8 max-w-7xl mx-auto w-full'
@@ -612,7 +621,9 @@ export default function App() {
             />
           ) : portalMode === 'partner' ? (
             <PartnerAppEntry
-              onOpenAuth={(role, method) => handleOpenAuthModal(role, method)}
+              onOpenAuth={(role, method, prefillPhone, autoSend) =>
+                handleOpenAuthModal(role, method, prefillPhone, autoSend)
+              }
               onOpenInstall={() => setShowInstallModal(true)}
             />
           ) : (
@@ -621,6 +632,53 @@ export default function App() {
               onOpenAuth={handleOpenAuthModal}
               onOpenInstall={() => setShowInstallModal(true)}
               onSwitchPortal={(mode) => navigateToPortal(mode)}
+              onInstantBookLoad={(prefill) => {
+                const CITY_COORDS: Record<string, { lat: number; lng: number; state: string; pincode: string }> = {
+                  Guwahati: { lat: 26.1445, lng: 91.7362, state: 'Assam', pincode: '781028' },
+                  Dibrugarh: { lat: 27.4728, lng: 94.912, state: 'Assam', pincode: '786001' },
+                  Silchar: { lat: 24.8333, lng: 92.7789, state: 'Assam', pincode: '788001' },
+                  Agartala: { lat: 23.8315, lng: 91.2868, state: 'Tripura', pincode: '799001' },
+                  Dimapur: { lat: 25.9091, lng: 93.7266, state: 'Nagaland', pincode: '797112' },
+                  Shillong: { lat: 25.5788, lng: 91.8933, state: 'Meghalaya', pincode: '793001' },
+                  Kolkata: { lat: 22.5726, lng: 88.3639, state: 'West Bengal', pincode: '700001' },
+                  Jorhat: { lat: 26.7509, lng: 94.2037, state: 'Assam', pincode: '785001' },
+                  Tinsukia: { lat: 27.4922, lng: 95.3468, state: 'Assam', pincode: '786125' },
+                  Nagaon: { lat: 26.348, lng: 92.6838, state: 'Assam', pincode: '782001' },
+                  Tezpur: { lat: 26.6528, lng: 92.7926, state: 'Assam', pincode: '784001' },
+                  Siliguri: { lat: 26.7271, lng: 88.3953, state: 'West Bengal', pincode: '734001' }
+                };
+                const pickMeta = CITY_COORDS[prefill.pickupCity] || { lat: 26.1445, lng: 91.7362, state: 'Assam', pincode: '781001' };
+                const dropMeta = CITY_COORDS[prefill.deliveryCity] || { lat: 27.4728, lng: 94.912, state: 'Assam', pincode: '786001' };
+                setRebookPrefill({
+                  sourceTripId: 'instant-booking',
+                  pickup: {
+                    address: `${prefill.pickupCity}, ${pickMeta.state}`,
+                    city: prefill.pickupCity,
+                    state: pickMeta.state,
+                    pincode: pickMeta.pincode,
+                    lat: pickMeta.lat,
+                    lng: pickMeta.lng,
+                    contactName: '',
+                    contactPhone: ''
+                  },
+                  delivery: {
+                    address: `${prefill.deliveryCity}, ${dropMeta.state}`,
+                    city: prefill.deliveryCity,
+                    state: dropMeta.state,
+                    pincode: dropMeta.pincode,
+                    lat: dropMeta.lat,
+                    lng: dropMeta.lng,
+                    contactName: '',
+                    contactPhone: ''
+                  },
+                  requiredVehicleCategory: prefill.vehicleCategory,
+                  goodsCategory: 'general_freight',
+                  goodsDescription: '',
+                  weightKg: 2500,
+                  packageCount: 1
+                });
+                setShowCreateLoadModal(true);
+              }}
             />
           )
         ) : isAdminRoute(currentPath) && currentUser.role !== 'admin' ? (
@@ -1051,8 +1109,13 @@ export default function App() {
         initialRole={initialRole}
         initialLoginMethod={initialLoginMethod}
         initialAdminMode={initialAdminMode}
+        initialPhone={authInitialPhone}
+        autoSendOtp={authAutoSendOtp}
         portalMode={portalMode}
-        onClose={() => setIsAuthOpen(false)}
+        onClose={() => {
+          setIsAuthOpen(false);
+          setAuthAutoSendOtp(false);
+        }}
         onLoginSuccess={(user) => {
           setCurrentUser(user);
           setIsAuthOpen(false);

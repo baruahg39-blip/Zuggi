@@ -549,119 +549,127 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
             ) : (
               openLoads.map((load) => {
                 const existingBid = myBids.find((b) => b.loadId === load.id && b.status !== 'withdrawn');
+                const weightTons = (load.weightKg / 1000).toFixed(1);
+                const formattedTruck = load.requiredVehicleCategory.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
                 return (
-                <div
+                <article
                   key={load.id}
-                  className="p-4 sm:p-5 rounded-2xl bg-slate-900 border border-slate-800 hover:border-amber-500/40 transition shadow-md space-y-3"
+                  className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 hover:border-[#F97316]/60 transition shadow-xs space-y-4 text-[#0B1120]"
                 >
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-sm sm:text-base text-white">
-                          {load.pickup.city} → {load.delivery.city}
+                  {/* Route Header & Freight Payout */}
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3.5 border-b border-slate-100">
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-extrabold text-lg sm:text-xl text-[#0B1120] tracking-tight leading-snug">
+                          {load.pickup.city} <span className="text-[#F97316]">→</span> {load.delivery.city}
+                        </h3>
+                        <span className="text-xs font-mono tabular-nums font-semibold text-slate-500">
+                          · {load.estimatedDistanceKm} km
                         </span>
-                        <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-mono">
-                          {load.estimatedDistanceKm} km
-                        </span>
-
                       </div>
-                      <p className="text-xs text-slate-400 mt-0.5">
-                        {load.goodsDescription} • {(load.weightKg / 1000).toFixed(1)} MT ({load.goodsCategory})
-                      </p>
-                      <span className="text-[11px] font-mono text-slate-400 block mt-0.5">
-                        Posted: {formatIstDateTime(load.createdAt)}
-                      </span>
+
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600 font-medium">
+                        <span className="font-semibold text-[#0B1120]">
+                          {formattedTruck} · {weightTons} Tons
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{load.goodsDescription || load.goodsCategory}</span>
+                        {load.specialRequirements.coveredTruck && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-sky-700 font-semibold">Tarpaulin Required</span>
+                          </>
+                        )}
+                      </div>
+
+                      <div className="text-[11px] font-mono text-slate-400">
+                        Posted {formatIstDateTime(load.createdAt)}
+                      </div>
                     </div>
 
-                    <div className="text-left sm:text-right">
-                      <span className="text-[10px] text-slate-400 block">Shipper Budget</span>
-                      <span className="text-base font-black text-amber-400 font-mono">
+                    <div className="sm:text-right shrink-0 pt-1 sm:pt-0">
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 block">
+                        Freight Payout
+                      </span>
+                      <span className="text-xl sm:text-2xl font-extrabold text-emerald-700 font-mono tabular-nums">
                         {load.targetBudgetInr ? `₹${load.targetBudgetInr.toLocaleString('en-IN')}` : 'Open Bidding'}
                       </span>
                     </div>
                   </div>
 
-                  {/* Submitted Quote & Pending Status Badge Strip */}
+                  {/* Submitted Quote & Pending Status Strip */}
                   {existingBid && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-xs">
-                      <div className="flex items-center gap-2">
-                        <span className="text-slate-300 font-semibold text-[11px]">Your Submitted Quote:</span>
-                        <span className="font-mono font-extrabold text-emerald-400 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-slate-700 font-semibold">Your Submitted Quote:</span>
+                        <span className="font-mono tabular-nums font-extrabold text-emerald-700 text-sm">
                           ₹{existingBid.quoteAmountInr.toLocaleString('en-IN')}
                         </span>
                         {existingBid.counterOfferAmountInr && (
-                          <span className="text-[11px] text-amber-400 font-mono">
-                            (Countered: ₹{existingBid.counterOfferAmountInr.toLocaleString('en-IN')})
+                          <span className="text-xs text-amber-700 font-mono font-semibold">
+                            (Counter: ₹{existingBid.counterOfferAmountInr.toLocaleString('en-IN')})
                           </span>
                         )}
                       </div>
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1.5 uppercase tracking-wider">
-                        <Clock className="w-3 h-3 text-amber-400" />
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700">
+                        <Clock className="w-3.5 h-3.5" />
                         <span>Pending Shipper Review</span>
                       </span>
                     </div>
                   )}
 
-                  <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <div className="flex items-center gap-2 text-slate-400 text-[11px]">
-                      <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 font-medium">
-                        Truck: {load.requiredVehicleCategory.replace('_', ' ')}
-                      </span>
-                      {load.specialRequirements.coveredTruck && (
-                        <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/20 text-[10px]">
-                          Tarpaulin
-                        </span>
+                  {/* Primary Thumb-Friendly Driver Actions */}
+                  {existingBid ? (
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled
+                        className="flex-1 sm:flex-none min-h-[48px] px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-sm flex items-center justify-center gap-2 cursor-not-allowed"
+                      >
+                        <CheckCircle2 className="w-4 h-4 text-[#10B981]" />
+                        <span>Quotation Submitted</span>
+                      </button>
+                      {existingBid.status === 'submitted' && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenRevise(existingBid)}
+                          className="min-h-[48px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0B1120] font-bold text-sm flex items-center justify-center gap-1.5 transition cursor-pointer"
+                          title="Update quotation amount"
+                        >
+                          <Edit3 className="w-4 h-4 text-[#F97316]" />
+                          <span>Revise Quote</span>
+                        </button>
                       )}
                     </div>
-
-                    {existingBid ? (
-                      <div className="flex items-center gap-2">
-                        <button
-                          disabled
-                          className="px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 font-bold text-xs flex items-center gap-1.5 cursor-not-allowed opacity-95 shadow-sm"
-                        >
-                          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                          <span>Quotation Submitted</span>
-                        </button>
-                        {existingBid.status === 'submitted' && (
-                          <button
-                            onClick={() => handleOpenRevise(existingBid)}
-                            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs flex items-center gap-1 transition cursor-pointer"
-                            title="Update quotation amount"
-                          >
-                            <Edit3 className="w-3.5 h-3.5 text-amber-400" />
-                            <span>Revise</span>
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          onClick={() => handleInstantAcceptLoad(load)}
-                          disabled={acceptingLoadId === load.id}
-                          className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs transition flex items-center gap-1.5 shadow-md shadow-emerald-500/20 cursor-pointer active:scale-95 disabled:opacity-60"
-                        >
-                          <Zap className="w-3.5 h-3.5" />
-                          <span>
-                            {load.pricingMode === 'instant_fixed'
-                              ? 'Accept & Start Ride'
-                              : load.targetBudgetInr
-                              ? `Accept @ ₹${load.targetBudgetInr.toLocaleString('en-IN')}`
-                              : 'Instant Accept & Ride'}
-                          </span>
-                        </button>
-                        <button
-                          onClick={() => handleOpenBidModal(load)}
-                          className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition flex items-center gap-1.5 shadow-md shadow-amber-500/20 cursor-pointer active:scale-95"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>Submit Quotation</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenBidModal(load)}
+                        className="w-full min-h-[50px] px-4 py-3 rounded-xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.99] text-white font-bold text-base transition flex items-center justify-center gap-2 shadow-md shadow-orange-500/20 cursor-pointer"
+                      >
+                        <Send className="w-4 h-4" />
+                        <span>Place Bid / Quote</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleInstantAcceptLoad(load)}
+                        disabled={acceptingLoadId === load.id}
+                        className="w-full min-h-[50px] px-4 py-3 rounded-xl bg-[#0B1120] hover:bg-slate-800 active:scale-[0.99] text-white font-bold text-base transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                      >
+                        <Zap className="w-4 h-4 text-[#10B981]" />
+                        <span>
+                          {load.pricingMode === 'instant_fixed'
+                            ? 'Accept Load Now'
+                            : load.targetBudgetInr
+                            ? `Accept @ ₹${load.targetBudgetInr.toLocaleString('en-IN')}`
+                            : 'Accept Load'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </article>
               );
             })
             )}

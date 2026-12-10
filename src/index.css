@@ -2,14 +2,20 @@
 
 @layer base {
   :root {
+    --brand-navy: #0B1120;
+    --brand-surface: #F8FAFC;
+    --brand-card: #FFFFFF;
+    --brand-orange: #F97316;
+    --brand-orange-hover: #EA580C;
+    --brand-emerald: #10B981;
     --brand-pink: #E83E83;
     --brand-pink-hover: #D62D72;
-    --brand-black: #171318;
-    --brand-light-pink: #FFF0F6;
-    --brand-secondary: #77717A;
-    --brand-success: #16A36A;
-    --brand-warning: #E9A23B;
-    --brand-error: #DC3545;
+    --brand-black: #0B1120;
+    --brand-light-pink: #FFF7ED;
+    --brand-secondary: #64748B;
+    --brand-success: #10B981;
+    --brand-warning: #F59E0B;
+    --brand-error: #EF4444;
   }
 
   html {
@@ -35,13 +41,26 @@
   html, body {
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-    background-color: #F8F6F8;
-    color: #171318;
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: #F8FAFC;
+    color: #0B1120;
   }
-  
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  }
+
   code, pre {
     font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* Prevent iOS/Android mobile auto-zoom and guarantee sunlit legibility on inputs */
+  @media (max-width: 768px) {
+    input:not([type="checkbox"]):not([type="radio"]),
+    select,
+    textarea {
+      font-size: 16px;
+    }
   }
 }
 
@@ -65,30 +84,33 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #F1EDF1;
+  background: #F1F5F9;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #D9D2D9;
+  background: #CBD5E1;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #E83E83;
+  background: #F97316;
 }
 
-/* Touch-friendly utility helpers for Indian logistics users */
+/* Touch-friendly primary CTA helpers */
+.btn-orange-primary,
 .btn-pink-primary {
-  background-color: #E83E83;
+  background-color: #F97316;
   color: #FFFFFF;
   font-weight: 700;
-  transition: all 0.15s ease-in-out;
+  transition: background-color 0.15s ease-in-out, transform 0.12s ease-in-out;
 }
 
+.btn-orange-primary:hover,
 .btn-pink-primary:hover {
-  background-color: #D62D72;
+  background-color: #EA580C;
 }
 
+.btn-orange-primary:active,
 .btn-pink-primary:active {
   transform: scale(0.98);
 }

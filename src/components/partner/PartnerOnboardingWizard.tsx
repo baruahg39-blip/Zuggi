@@ -1066,134 +1066,136 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
     ];
 
     return (
-      <div className="min-h-[calc(100dvh-4rem)] w-full max-w-md sm:max-w-3xl mx-auto px-4 py-4 sm:py-8 flex flex-col justify-between">
-        <div className="bg-white border border-[#E6DCE4] rounded-2xl overflow-hidden shadow-sm flex-1 flex flex-col justify-between">
-          <div>
-          {/* Header */}
-          <div className="p-5 sm:p-8 border-b border-slate-100 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-[#171318]">Partner App Setup</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums font-semibold text-[#171318]">{partnerCode}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowPermissionStatusPanel((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E83E83] hover:text-[#c72d6c] cursor-pointer whitespace-nowrap"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>View Permission Status ({grantedCount}/3)</span>
-                {showPermissionStatusPanel ? (
-                  <ChevronUp className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                )}
-              </button>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-[#171318] tracking-tight">
-              Enable Essential Permissions
-            </h1>
-            <p className="text-sm text-slate-600 leading-relaxed max-w-2xl">
-              To match you with nearby freight, verify your KYC documents quickly, and send live trip alerts, Zuggi Partner needs access to three device features.
-            </p>
-          </div>
-
-          {/* Expandable Live Permission Status Summary */}
-          {showPermissionStatusPanel && (
-            <div className="px-6 sm:px-8 py-4 bg-slate-50 border-b border-slate-200 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-semibold text-[#171318]">Live Device Permission Status</div>
-                <div className="text-[11px] text-slate-500 tabular-nums">
-                  {grantedCount} of 3 active on this device
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {permissionItems.map((item) => (
-                  <div
-                    key={item.key}
-                    className="bg-white border border-slate-200 rounded-xl px-3 py-2.5 flex items-center justify-between gap-2"
+      <div className="min-h-[100dvh] w-full bg-[#F8FAFC] flex flex-col">
+        <div className="w-full max-w-xl sm:max-w-3xl mx-auto px-4 py-5 sm:py-8 flex-1 flex flex-col justify-between gap-5">
+          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex-1 flex flex-col justify-between">
+            <div>
+              {/* Deep Navy Brand Strip */}
+              <div className="bg-[#0B1120] text-white px-5 sm:px-7 py-5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-white">Partner App Setup</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums font-bold text-[#F97316]">{partnerCode}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowPermissionStatusPanel((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-orange-300 hover:text-orange-200 cursor-pointer whitespace-nowrap"
                   >
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#171318] truncate">{item.title.split(' ')[0]}</div>
-                      <div className="mt-0.5">{renderPermissionStatusLabel(item.state)}</div>
-                    </div>
-                    {item.state !== 'granted' && item.state !== 'unsupported' && (
-                      <button
-                        type="button"
-                        disabled={requestingPermissions}
-                        onClick={() => void handleSinglePermissionRequest(item.key)}
-                        className="min-h-[36px] px-2.5 py-1 rounded-lg border border-slate-300 hover:border-[#E83E83] text-[11px] font-semibold text-[#171318] cursor-pointer whitespace-nowrap"
-                      >
-                        Allow
-                      </button>
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Permission Status ({grantedCount}/3)</span>
+                    {showPermissionStatusPanel ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
                     )}
-                  </div>
-                ))}
+                  </button>
+                </div>
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+                  Enable Essential Permissions
+                </h1>
+                <p className="text-sm text-slate-300 leading-relaxed max-w-2xl">
+                  To match you with nearby Northeast loads, verify your KYC documents quickly, and send live trip alerts, Zuggi Partner needs access to three device features.
+                </p>
               </div>
-            </div>
-          )}
 
-          {/* 3 Structured Permission Rows */}
-          <div className="divide-y divide-slate-100 px-6 sm:px-8">
-            {permissionItems.map((item, idx) => {
-              const IconComp = item.icon;
-              return (
-                <div
-                  key={item.key}
-                  className="py-5 flex items-start gap-4"
-                >
-                  <div className="w-11 h-11 rounded-xl bg-slate-100 text-[#171318] flex items-center justify-center shrink-0 mt-0.5">
-                    <IconComp className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h2 className="text-sm sm:text-base font-semibold text-[#171318]">
-                        0{idx + 1}. {item.title}
-                      </h2>
-                      {renderPermissionStatusLabel(item.state)}
+              {/* Expandable Live Permission Status Summary */}
+              {showPermissionStatusPanel && (
+                <div className="px-5 sm:px-7 py-4 bg-slate-50 border-b border-slate-200 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-[#0B1120]">Live Device Permission Status</div>
+                    <div className="text-[11px] text-slate-500 tabular-nums">
+                      {grantedCount} of 3 active on this device
                     </div>
-                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                      {item.description}
-                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {permissionItems.map((item) => (
+                      <div
+                        key={item.key}
+                        className="bg-white border border-slate-200 rounded-xl px-3 py-2.5 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#0B1120] truncate">{item.title.split(' ')[0]}</div>
+                          <div className="mt-0.5">{renderPermissionStatusLabel(item.state)}</div>
+                        </div>
+                        {item.state !== 'granted' && item.state !== 'unsupported' && (
+                          <button
+                            type="button"
+                            disabled={requestingPermissions}
+                            onClick={() => void handleSinglePermissionRequest(item.key)}
+                            className="min-h-[36px] px-2.5 py-1 rounded-lg border border-slate-300 hover:border-[#F97316] text-[11px] font-semibold text-[#0B1120] cursor-pointer whitespace-nowrap"
+                          >
+                            Allow
+                          </button>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 </div>
-              );
-            })}
-          </div>
-
-          </div>
-          {/* Primary Action Footer */}
-          <div className="p-5 sm:p-8 bg-slate-50/70 border-t border-slate-100 space-y-3">
-            <button
-              type="button"
-              disabled={requestingPermissions}
-              onClick={() => void handleGrantAllPermissionsAndContinue()}
-              className="w-full min-h-[52px] px-6 py-3.5 rounded-xl bg-[#E83E83] hover:bg-[#d12f72] disabled:opacity-60 text-white text-base font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer"
-            >
-              {requestingPermissions ? (
-                <>
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                  <span>Requesting Permissions...</span>
-                </>
-              ) : (
-                <>
-                  <span>Grant Permissions &amp; Continue</span>
-                  <ArrowRight className="w-5 h-5" />
-                </>
               )}
-            </button>
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500 pt-1">
-              <span>We only use GPS during active dispatch and never share your data with third parties.</span>
+              {/* 3 Large Icon Permission Cards */}
+              <div className="p-5 sm:p-7 space-y-3">
+                {permissionItems.map((item, idx) => {
+                  const IconComp = item.icon;
+                  return (
+                    <div
+                      key={item.key}
+                      className="p-4 rounded-2xl bg-[#F8FAFC] border border-slate-200 flex items-start gap-4"
+                    >
+                      <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 text-[#F97316] flex items-center justify-center shrink-0 shadow-2xs">
+                        <IconComp className="w-6 h-6" />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h2 className="text-base font-bold text-[#0B1120]">
+                            0{idx + 1}. {item.title}
+                          </h2>
+                          {renderPermissionStatusLabel(item.state)}
+                        </div>
+                        <p className="text-sm text-slate-600 leading-relaxed">
+                          {item.description}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Sticky-Style Primary Action Footer */}
+            <div className="p-5 sm:p-7 bg-white border-t border-slate-200 space-y-3">
               <button
                 type="button"
                 disabled={requestingPermissions}
-                onClick={() => void handleContinuePermissionsLater()}
-                className="min-h-[40px] font-semibold text-slate-700 hover:text-[#171318] underline underline-offset-2 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+                onClick={() => void handleGrantAllPermissionsAndContinue()}
+                className="w-full h-14 px-6 rounded-xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.99] disabled:opacity-60 text-white text-base font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer shadow-lg shadow-orange-500/20"
               >
-                Continue to Onboarding
+                {requestingPermissions ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    <span>Requesting Permissions...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Grant Permissions &amp; Continue</span>
+                    <ArrowRight className="w-5 h-5" />
+                  </>
+                )}
               </button>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500 pt-1">
+                <span>We only use GPS during active trips and never share your data with third parties.</span>
+                <button
+                  type="button"
+                  disabled={requestingPermissions}
+                  onClick={() => void handleContinuePermissionsLater()}
+                  className="min-h-[40px] font-semibold text-[#0B1120] hover:text-[#F97316] underline underline-offset-2 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+                >
+                  Continue to Onboarding
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1489,70 +1491,82 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-5 sm:py-8">
-      {/* Top Partner Identity & Progress Header */}
-      <div className="mb-6 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-            <span className="font-semibold text-[#171318]">Partner Onboarding</span>
-            <span aria-hidden="true">·</span>
-            <span>Partner ID</span>
-            <span className="font-mono tabular-nums font-bold text-[#171318]">{partnerCode}</span>
-            <button
-              type="button"
-              onClick={handleCopyPartnerId}
-              className="inline-flex items-center gap-1 text-[#E83E83] hover:text-[#c72d6c] font-semibold cursor-pointer"
-            >
-              {copiedId ? <Check className="w-3.5 h-3.5" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
-              <span>{copiedId ? 'Copied' : 'Copy'}</span>
-            </button>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[#171318] tracking-tight">
-            Complete Verification to Unlock Loads
-          </h1>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setShowPermissionStatusPanel((prev) => !prev)}
-            className="min-h-[40px] px-3 py-2 rounded-lg border border-slate-200 hover:border-slate-300 bg-white text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-[#E83E83]" />
-            <span>View Permission Status</span>
-          </button>
-          <div className="text-right">
-            <div className="text-xs font-semibold text-[#171318] tabular-nums">
-              Step {step} of 6 · {progressPercent}%
+    <div className="min-h-[100dvh] w-full bg-[#F8FAFC] flex flex-col">
+      {/* Sticky Top Progress Header */}
+      <div className="sticky top-14 sm:top-16 z-20 bg-white/95 backdrop-blur border-b border-slate-200">
+        <div className="max-w-5xl mx-auto px-4 py-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                <span className="font-bold text-[#0B1120] tabular-nums">
+                  Step {step} of 6
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums font-bold text-[#F97316]">{partnerCode}</span>
+                <button
+                  type="button"
+                  onClick={handleCopyPartnerId}
+                  className="inline-flex items-center gap-1 text-slate-600 hover:text-[#0B1120] font-semibold cursor-pointer"
+                >
+                  {copiedId ? <Check className="w-3.5 h-3.5 text-[#10B981]" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
+                  <span>{copiedId ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+              <h1 className="text-lg sm:text-xl font-extrabold text-[#0B1120] tracking-tight truncate">
+                {STEP_META[step - 1]?.title || 'Partner Onboarding'}
+              </h1>
             </div>
-            <div className="text-[11px] text-slate-500">Auto-saved after every step</div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="hidden sm:inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981]" />
+                <span>Auto-saved</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowPermissionStatusPanel((prev) => !prev)}
+                className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-200 hover:border-slate-300 bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#F97316]" />
+                <span className="hidden sm:inline">Permissions</span>
+              </button>
+              {liveUser.onboardingCompleted && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditingWizard(false)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                >
+                  Status
+                </button>
+              )}
+            </div>
           </div>
-          {liveUser.onboardingCompleted && (
-            <button
-              type="button"
-              onClick={() => setIsEditingWizard(false)}
-              className="min-h-[40px] px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
-            >
-              Back to Status
-            </button>
-          )}
+
+          {/* Visual Safety Orange Progress Bar */}
+          <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-[#F97316] transition-all duration-300"
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
         </div>
       </div>
 
+      <div className="max-w-5xl w-full mx-auto px-4 py-5 sm:py-7 flex-1">
       {/* Expandable Permission Status Bar inside Wizard */}
       {showPermissionStatusPanel && (
-        <div className="mb-5 p-4 rounded-xl bg-white border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="mb-5 p-4 rounded-2xl bg-white border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-4 text-xs">
             <div className="flex items-center gap-2">
-              <span className="font-semibold text-[#171318]">Location:</span>
+              <span className="font-semibold text-[#0B1120]">Location:</span>
               {renderPermissionStatusLabel(permLocation)}
             </div>
             <div className="flex items-center gap-2">
-              <span className="font-semibold text-[#171318]">Camera:</span>
+              <span className="font-semibold text-[#0B1120]">Camera:</span>
               {renderPermissionStatusLabel(permCamera)}
             </div>
             <div className="flex items-center gap-2">
-              <span className="font-semibold text-[#171318]">Notifications:</span>
+              <span className="font-semibold text-[#0B1120]">Notifications:</span>
               {renderPermissionStatusLabel(permNotifications)}
             </div>
           </div>
@@ -1560,14 +1574,14 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
             <button
               type="button"
               onClick={() => setShowPermissionsGate(true)}
-              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#0B1120] hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
               Manage Permissions
             </button>
             <button
               type="button"
               onClick={() => setShowPermissionStatusPanel(false)}
-              className="min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+              className="min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
             >
               Close
             </button>
@@ -1575,17 +1589,9 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
         </div>
       )}
 
-      {/* Progress Bar */}
-      <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden mb-6">
-        <div
-          className="h-full bg-[#E83E83] transition-all duration-300"
-          style={{ width: `${progressPercent}%` }}
-        />
-      </div>
-
       {/* Rejection Notice inside Wizard when editing after Admin rejection */}
       {isRejected && liveUser.kycRejectionReason && (
-        <div className="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-3">
+        <div className="mb-5 p-4 rounded-2xl bg-rose-50 border border-rose-200 flex items-start gap-3">
           <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
           <div className="text-xs sm:text-sm text-rose-900">
             <span className="font-bold">Admin Rejection Note: </span>
@@ -1595,10 +1601,10 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
       )}
 
       {/* Main Responsive Split: Desktop Step Rail + Active Step Panel */}
-      <div className="grid grid-cols-1 lg:grid-cols-[270px_1fr] gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[270px_1fr] gap-5 items-start">
         {/* Left Step Rail (Desktop) / Compact Horizontal Step Selector (Mobile) */}
-        <aside className="bg-white border border-[#E6DCE4] rounded-2xl p-3 sm:p-4">
-          <div className="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+        <aside className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4">
+          <div className="flex lg:flex-col gap-1.5 overflow-x-auto no-scrollbar pb-1 lg:pb-0">
             {STEP_META.map((item) => {
               const isActive = step === item.num;
               const isCompleted = Number(liveUser.onboardingStep || 1) > item.num || step > item.num;
@@ -1616,16 +1622,16 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
                   }}
                   className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition shrink-0 lg:w-full min-h-[44px] ${
                     isActive
-                      ? 'bg-[#171318] text-white'
+                      ? 'bg-[#0B1120] text-white'
                       : canJump
-                      ? 'hover:bg-slate-50 text-[#171318] cursor-pointer'
+                      ? 'hover:bg-slate-50 text-[#0B1120] cursor-pointer'
                       : 'text-slate-400 cursor-not-allowed'
                   }`}
                 >
                   <span
                     className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 tabular-nums ${
                       isActive
-                        ? 'bg-[#E83E83] text-white'
+                        ? 'bg-[#F97316] text-white'
                         : isCompleted
                         ? 'bg-emerald-100 text-emerald-700'
                         : 'bg-slate-100 text-slate-500'
@@ -2285,8 +2291,8 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
             </div>
           )}
 
-          {/* Footer Navigation Controls */}
-          <div className="pt-5 border-t border-slate-100 flex items-center justify-between gap-3">
+          {/* Sticky Bottom Navigation Controls (h-14 text-base Save & Continue) */}
+          <div className="sticky bottom-0 z-20 -mx-5 sm:-mx-7 -mb-5 sm:-mb-7 px-5 sm:px-7 py-4 bg-white/95 backdrop-blur border-t border-slate-200 flex items-center justify-between gap-3 safe-area-pb rounded-b-2xl">
             {step > 1 ? (
               <button
                 type="button"
@@ -2295,7 +2301,7 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
                   setStepError('');
                   setStep((prev) => Math.max(1, prev - 1));
                 }}
-                className="min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-sm font-semibold text-[#171318] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="h-14 px-4 rounded-xl border border-slate-300 hover:bg-slate-50 text-base font-semibold text-[#0B1120] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Back</span>
@@ -2305,7 +2311,7 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
                 href={supportWhatsAppUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[44px] px-3 py-2 text-xs font-semibold text-emerald-700 hover:text-emerald-800 inline-flex items-center gap-1.5 whitespace-nowrap"
+                className="min-h-[44px] px-2.5 py-2 text-xs sm:text-sm font-semibold text-emerald-700 hover:text-emerald-800 inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <MessageCircle className="w-4 h-4" />
                 <span>Need Help?</span>
@@ -2319,27 +2325,28 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
                 Boolean(uploadingField) ||
                 (step === 6 && (!acceptedTermsAndPrivacy || !acceptedCommissionAndPod))
               }
-              className="min-h-[48px] px-6 py-2.5 rounded-xl bg-[#E83E83] hover:bg-[#d12f72] disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap ml-auto"
+              className="flex-1 sm:flex-none h-14 px-6 rounded-xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.99] disabled:opacity-50 text-white text-base font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap shadow-md shadow-orange-500/20"
             >
               {savingStep ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>{step === 6 ? 'Submitting for Verification...' : 'Saving Progress...'}</span>
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  <span>{step === 6 ? 'Submitting...' : 'Saving...'}</span>
                 </>
               ) : step === 6 ? (
                 <>
-                  <FileCheck2 className="w-4 h-4" />
-                  <span>Accept &amp; Submit for Verification</span>
+                  <FileCheck2 className="w-5 h-5" />
+                  <span>Accept &amp; Submit</span>
                 </>
               ) : (
                 <>
                   <span>Save &amp; Continue</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <ArrowRight className="w-5 h-5" />
                 </>
               )}
             </button>
           </div>
         </form>
+      </div>
       </div>
     </div>
   );

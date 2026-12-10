@@ -1,31 +1,30 @@
 import React, { useState } from 'react';
 import {
   Truck,
-  Building2,
-  ShieldAlert,
   ArrowRight,
+  ArrowLeftRight,
   CheckCircle2,
-  Smartphone,
-  Download,
-  ExternalLink,
-  Phone,
-  Mail,
+  ShieldCheck,
   MapPin,
   Clock,
+  Phone,
+  Mail,
   Send,
-  MessageSquare,
-  AlertCircle
+  AlertCircle,
+  IndianRupee,
+  FileCheck,
+  Navigation,
+  Smartphone,
+  Download,
+  Building2,
+  Package
 } from 'lucide-react';
 import { AppPortalMode } from '../../utils/portalMode';
+import { VehicleCategoryType } from '../../types';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { navigateSpa } from '../../utils/seo';
 import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
-import {
-  INDUSTRY_SEO_LANDING_PAGES,
-  REGIONAL_SEO_LANDING_PAGES,
-  SUPPLY_SEO_LANDING_PAGES
-} from '../../data/seoLandingPages';
 import { SEO_CORRIDORS, SEO_VEHICLE_CATEGORIES } from '../../data/seoCatalog';
 import { SEO_LOCATIONS } from '../../data/seoLocations';
 import { SEO_GUIDES } from '../../data/seoGuides';
@@ -37,944 +36,1095 @@ interface LandingPageProps {
   onOpenAuth: (role: 'customer' | 'driver' | 'admin') => void;
   onOpenInstall?: () => void;
   onSwitchPortal?: (mode: AppPortalMode) => void;
+  onInstantBookLoad?: (prefill: {
+    pickupCity: string;
+    deliveryCity: string;
+    vehicleCategory: VehicleCategoryType;
+  }) => void;
 }
 
-const FLEET_STATS = [
-  {
-    value: '5,000+',
-    label: 'Verified Commercial Vehicles',
-    detail: 'Pickups, 14ft–32ft containers & multi-axle trucks'
-  },
-  {
-    value: '180+',
-    label: 'Cities & Industrial Hubs',
-    detail: 'Assam, Northeast corridors & pan-India routes'
-  },
-  {
-    value: '24/7',
-    label: 'Live GPS & Geofence Desk',
-    detail: 'Real-time vehicle tracking & automated alerts'
-  },
-  {
-    value: '0%',
-    label: 'Hidden Brokerage',
-    detail: 'Direct transporter quotes with escrow protection'
-  }
+const BOOKING_VEHICLE_OPTIONS: {
+  id: string;
+  label: string;
+  category: VehicleCategoryType;
+  capacity: string;
+}[] = [
+  { id: 'tata_ace', label: 'Tata Ace (0.75 – 1 Ton)', category: 'tata_ace', capacity: '0.75 – 1 MT' },
+  { id: 'bolero_pickup', label: 'Bolero Pickup (1.5 – 2 Ton)', category: 'bolero_pickup', capacity: '1.5 – 2 MT' },
+  { id: '14ft', label: '14ft Eicher / LCV (3.5 – 4 Ton)', category: 'eicher_14ft', capacity: '3.5 – 4 MT' },
+  { id: '17ft', label: '17ft Eicher / LCV (5 – 6 Ton)', category: 'eicher_17ft', capacity: '5 – 6 MT' },
+  { id: '6_wheeler', label: '6-Wheeler Truck / 20ft (7 – 9 Ton)', category: 'truck_20ft', capacity: '7 – 9 MT' },
+  { id: '10_wheeler', label: '10-Wheeler / 32ft Container (15 – 18 Ton)', category: 'container_32ft', capacity: '15 – 18 MT' },
+  { id: 'trailer', label: '40ft Multi-Axle Trailer (20 – 35 Ton)', category: 'trailer_40ft', capacity: '20 – 35 MT' }
 ];
 
-const ABOUT_PILLARS = [
-  {
-    number: '01.',
-    title: 'Over 5,000 Verified Commercial Vehicles',
-    description:
-      'Every truck, container, and pickup working with Zuggi goes through Parivahan RC, fitness certificate, commercial permit, and driver license checks before taking loads.'
-  },
-  {
-    number: '02.',
-    title: 'Direct Fleet Pricing Without Middlemen',
-    description:
-      'Book a truck in under a minute and compare transparent quotes directly from verified fleet owners and drivers.'
-  },
-  {
-    number: '03.',
-    title: 'Live Highway GPS & Geofence Alerts',
-    description:
-      'Track every active truck on live maps with automated pickup entry, departure, and delivery arrival notifications along NH-27, NH-37, and interstate highways.'
-  },
-  {
-    number: '04.',
-    title: 'Escrow Protection & GST Documentation',
-    description:
-      'Two-stage escrow settlements (90% pickup advance, 10% after verified electronic POD), GST-ready invoices, and e-Way bill compliance built in.'
-  }
-];
-
-const VEHICLE_FLEET_TIERS = [
-  {
-    name: 'Mini Trucks & Pickups',
-    capacity: '0.75 – 1.7 MT',
-    examples: 'Tata Ace, Mahindra Bolero Pickup, Intra V30',
-    useCase: 'City distribution, agro produce, retail & hardware'
-  },
-  {
-    name: 'Light Commercial Vehicles (14ft – 17ft)',
-    capacity: '3 – 6 MT',
-    examples: 'Eicher Pro 2049, Tata 407, Ashok Leyland Dost+',
-    useCase: 'Inter-district wholesale, FMCG, tea gardens & plywood'
-  },
-  {
-    name: 'Heavy Trucks & Containers (20ft – 32ft)',
-    capacity: '7 – 18 MT',
-    examples: 'Tata 1615, BharatBenz 1917R, 32ft SXL/MXL',
-    useCase: 'Factory dispatches, construction steel, cement & warehousing'
-  },
-  {
-    name: 'Multi-Axle Trailers & Bulk Carriers',
-    capacity: '20 – 35 MT',
-    examples: '40ft High-Bed / Flatbed Trailers, 12-Wheeler & 14-Wheeler',
-    useCase: 'Heavy industrial machinery, infrastructure & long-haul freight'
-  }
-];
-
-const CORRIDORS = [
+const NORTHEAST_CITY_SUGGESTIONS = [
   'Guwahati',
-  'Jorhat',
   'Dibrugarh',
   'Silchar',
-  'Nagaon',
-  'Tezpur',
-  'Tinsukia',
+  'Agartala',
   'Dimapur',
   'Shillong',
-  'Agartala',
-  'Siliguri',
-  'Kolkata'
+  'Kolkata',
+  'Jorhat',
+  'Tinsukia',
+  'Nagaon',
+  'Tezpur',
+  'Siliguri'
+];
+
+const FLAGSHIP_CORRIDORS = [
+  {
+    from: 'Guwahati',
+    to: 'Dibrugarh',
+    distance: '445 km',
+    transitTime: '10 – 12 hrs',
+    highway: 'NH-27 / NH-37',
+    cargo: 'Tea chests, FMCG, industrial spares & oilfield supplies'
+  },
+  {
+    from: 'Guwahati',
+    to: 'Silchar',
+    distance: '330 km',
+    transitTime: '9 – 11 hrs',
+    highway: 'NH-6 Barak Corridor',
+    cargo: 'Cement, wholesale groceries, hardware & agro goods'
+  },
+  {
+    from: 'Guwahati',
+    to: 'Agartala',
+    distance: '550 km',
+    transitTime: '14 – 16 hrs',
+    highway: 'NH-8 Tripura Trunk',
+    cargo: 'Rubber, bamboo, retail distribution & pharma'
+  },
+  {
+    from: 'Guwahati',
+    to: 'Dimapur',
+    distance: '290 km',
+    transitTime: '7 – 9 hrs',
+    highway: 'NH-29 Nagaland Hub',
+    cargo: 'Construction steel, consumer goods & wholesale stock'
+  },
+  {
+    from: 'Guwahati',
+    to: 'Shillong',
+    distance: '100 km',
+    transitTime: '3 – 4 hrs',
+    highway: 'NH-6 Hill Express',
+    cargo: 'Fresh produce, beverages, plywood & building supplies'
+  },
+  {
+    from: 'Guwahati',
+    to: 'Kolkata',
+    distance: '1,020 km',
+    transitTime: '26 – 32 hrs',
+    highway: 'NH-27 / NH-12 Trunk',
+    cargo: 'Factory full-truckloads, containers & eastern port cargo'
+  }
+];
+
+const FLEET_SHOWCASE = [
+  {
+    id: 'tata_ace',
+    name: 'Tata Ace & Mini Trucks',
+    category: 'tata_ace' as VehicleCategoryType,
+    payload: '750 kg – 1 MT',
+    dimensions: '7 ft × 4.8 ft × 5 ft',
+    body: 'Open / Closed Tarpaulin',
+    idealFor: 'Intra-city Guwahati wholesale, hardware & quick retail dispatch'
+  },
+  {
+    id: 'bolero_pickup',
+    name: 'Bolero Pickup & Intra',
+    category: 'bolero_pickup' as VehicleCategoryType,
+    payload: '1.5 – 2 MT',
+    dimensions: '8.5 ft × 5.2 ft × 5 ft',
+    body: 'High-Deck Pickup',
+    idealFor: 'Hill routes to Shillong, mandi produce & district distribution'
+  },
+  {
+    id: 'eicher_14ft',
+    name: '14ft & 17ft LCV Trucks',
+    category: 'eicher_14ft' as VehicleCategoryType,
+    payload: '3.5 – 6 MT',
+    dimensions: '14–17 ft × 6.5 ft × 6.5 ft',
+    body: 'Open / Closed Container',
+    idealFor: 'FMCG distributors, tea gardens, plywood & inter-district loads'
+  },
+  {
+    id: 'truck_20ft',
+    name: '6-Wheeler & 10-Wheeler',
+    category: 'truck_20ft' as VehicleCategoryType,
+    payload: '7 – 16 MT',
+    dimensions: '20–24 ft × 7.5 ft × 7.5 ft',
+    body: 'Open Body / Tarpaulin',
+    idealFor: 'Cement, TMT steel, timber & bulk manufacturing cargo'
+  },
+  {
+    id: 'container_32ft',
+    name: '32ft SXL / MXL Container',
+    category: 'container_32ft' as VehicleCategoryType,
+    payload: '7 – 18 MT',
+    dimensions: '32 ft × 8 ft × 8.5 ft',
+    body: 'Weather-Sealed Steel Box',
+    idealFor: 'E-commerce hubs, electronics, pharma & Guwahati–Kolkata lanes'
+  },
+  {
+    id: 'trailer_40ft',
+    name: '40ft Multi-Axle Trailer',
+    category: 'trailer_40ft' as VehicleCategoryType,
+    payload: '20 – 35 MT',
+    dimensions: '40 ft × 8 ft Flatbed',
+    body: 'High-Bed / Semi Low-Bed',
+    idealFor: 'Heavy machinery, project steel & industrial infrastructure'
+  }
+];
+
+const HOW_ZUGGI_WORKS = [
+  {
+    step: '01',
+    title: 'Enter Route & Truck Type',
+    description:
+      'Pick your pickup hub, destination city, and commercial vehicle size—or send your load directly on WhatsApp in 15 seconds.'
+  },
+  {
+    step: '02',
+    title: 'Receive Verified Fleet Quotes',
+    description:
+      'KYC-verified drivers and fleet owners near your loading point quote directly with zero hidden middlemen markup.'
+  },
+  {
+    step: '03',
+    title: 'Track Live & Verify Delivery OTP',
+    description:
+      'Monitor every pickup, highway transit milestone, electronic POD upload, and 4-digit delivery OTP until unloading completes.'
+  }
+];
+
+const SHIPPER_BENEFITS = [
+  {
+    icon: ShieldCheck,
+    title: 'Verified KYC Fleet',
+    description:
+      'Every partner truck undergoes RC, commercial permit, driving licence, PAN/Aadhaar, and live selfie verification before accessing loads.'
+  },
+  {
+    icon: Navigation,
+    title: 'Live Trip Milestones & Delivery OTP',
+    description:
+      'Real-time dispatch checkpoints from loading to unloading, backed by GPS navigation links, photo POD, and receiver OTP sign-off.'
+  },
+  {
+    icon: IndianRupee,
+    title: 'Transparent Pricing & GST Invoices',
+    description:
+      'Upfront market freight rates across Assam and Northeast corridors with clean GST-compliant lorry receipts and settlement records.'
+  }
 ];
 
 export const LandingPage: React.FC<LandingPageProps> = ({
-  portalMode = 'web',
   onOpenAuth,
   onOpenInstall,
-  onSwitchPortal
+  onSwitchPortal,
+  onInstantBookLoad
 }) => {
   const { isInstallable, isInstalled, install } = usePWAInstall();
 
-  // Image fallback flags (Zero-Broken-Image Policy)
+  // Instant Truck Booking Card State
+  const [pickupCity, setPickupCity] = useState('Guwahati');
+  const [dropCity, setDropCity] = useState('Dibrugarh');
+  const [selectedVehicleId, setSelectedVehicleId] = useState('14ft');
+
+  // Image fallbacks
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [hubImgFailed, setHubImgFailed] = useState(false);
 
-  // Reach Out / Contact Form State
+  // Contact Desk Form State
   const [contactName, setContactName] = useState('');
   const [contactPhone, setContactPhone] = useState('');
   const [contactEmail, setContactEmail] = useState('');
   const [contactTopic, setContactTopic] = useState('Book a Commercial Vehicle');
   const [contactMessage, setContactMessage] = useState('');
-  const [isSubmittingContact, setIsSubmittingContact] = useState(false);
-  const [contactError, setContactError] = useState<string | null>(null);
-  const [contactSuccessRef, setContactSuccessRef] = useState<string | null>(null);
+  const [contactSubmitting, setContactSubmitting] = useState(false);
+  const [contactStatus, setContactStatus] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const activeVehicle =
+    BOOKING_VEHICLE_OPTIONS.find((v) => v.id === selectedVehicleId) || BOOKING_VEHICLE_OPTIONS[2];
+
+  const handleInstantBook = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPickup = pickupCity.trim() || 'Guwahati';
+    const cleanDrop = dropCity.trim() || 'Dibrugarh';
+    if (onInstantBookLoad) {
+      onInstantBookLoad({
+        pickupCity: cleanPickup,
+        deliveryCity: cleanDrop,
+        vehicleCategory: activeVehicle.category
+      });
+    } else {
+      onOpenAuth('customer');
+    }
+  };
+
+  const handleSelectCorridor = (from: string, to: string) => {
+    setPickupCity(from);
+    setDropCity(to);
+    const heroEl = document.getElementById('book-truck');
+    if (heroEl) {
+      heroEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const handleSelectFleetCategory = (vehicleId: string) => {
+    const matched = BOOKING_VEHICLE_OPTIONS.find(
+      (opt) => opt.id === vehicleId || opt.category === vehicleId
+    );
+    if (matched) {
+      setSelectedVehicleId(matched.id);
+    }
+    const heroEl = document.getElementById('book-truck');
+    if (heroEl) {
+      heroEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setContactError(null);
-
-    const trimmedName = contactName.trim();
-    const digitsPhone = contactPhone.replace(/\D/g, '');
-    const trimmedMessage = contactMessage.trim();
-
-    if (trimmedName.length < 2) {
-      setContactError('Please enter your full name.');
-      return;
-    }
-    if (digitsPhone.length < 10) {
-      setContactError('Please enter a valid 10-digit mobile number.');
-      return;
-    }
-    if (contactEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail.trim())) {
-      setContactError('Please enter a valid email address or leave it blank.');
-      return;
-    }
-    if (trimmedMessage.length < 5) {
-      setContactError('Please write a brief message so our team can assist you.');
+    setContactStatus(null);
+    if (!contactName.trim() || !contactPhone.trim() || !contactMessage.trim()) {
+      setContactStatus({
+        type: 'error',
+        text: 'Please enter your name, phone number, and shipment inquiry.'
+      });
       return;
     }
 
-    setIsSubmittingContact(true);
+    setContactSubmitting(true);
     try {
-      const response = await fetch('/api/contact', {
+      const res = await fetch('/api/contact', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: trimmedName,
+          name: contactName.trim(),
           phone: contactPhone.trim(),
           email: contactEmail.trim(),
           topic: contactTopic,
-          message: trimmedMessage
+          message: contactMessage.trim()
         })
       });
-
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.success) {
-        throw new Error(data.message || 'Unable to submit your inquiry right now. Please try again.');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not submit inquiry. Please call or WhatsApp our desk.');
       }
-
-      setContactSuccessRef(data.referenceId || `ZUG-INQ-${Date.now().toString().slice(-6)}`);
+      setContactStatus({
+        type: 'success',
+        text: 'Inquiry received. Our Guwahati freight desk will reach out shortly.'
+      });
       setContactName('');
       setContactPhone('');
       setContactEmail('');
       setContactMessage('');
-    } catch (err: any) {
-      setContactError(err?.message || 'Unable to send inquiry. Please call us directly on +91 96789 44132.');
+    } catch (err) {
+      setContactStatus({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to send message right now.'
+      });
     } finally {
-      setIsSubmittingContact(false);
+      setContactSubmitting(false);
     }
   };
 
-  // ==========================================================
-  // PARTNER MOBILE APP ENTRY (/partner) — DRIVER & FLEET ONLY
-  // ==========================================================
-  if (portalMode === 'partner') {
-    return (
-      <div className="w-full max-w-md mx-auto space-y-5 py-4 sm:py-8 px-2">
-        <div className="bg-[#171318] text-white rounded-3xl p-6 shadow-2xl border border-gray-800 space-y-5 relative overflow-hidden">
-          <div className="flex items-center justify-between text-xs text-gray-400">
-            <span className="font-semibold text-[#FF85B7]">Driver & Fleet Partner App</span>
-            <span className="font-mono text-emerald-400">Mobile Edition</span>
-          </div>
+  const whatsappBookingHref = getCustomerWhatsAppLoadUrl({
+    pickup: pickupCity.trim() || 'Guwahati',
+    drop: dropCity.trim() || 'Dibrugarh',
+    vehicleType: activeVehicle.label
+  });
 
-          <div className="flex items-center gap-3.5">
-            <div className="w-16 h-16 rounded-2xl bg-[#060309] border border-white/15 overflow-hidden flex items-center justify-center shadow-lg shadow-[#E83E83]/25 shrink-0">
-              <img
-                src="/assets/aistudio/Zuggi_Pink_Delivery_Logo_bf3220a3.png"
-                alt="Zuggi Partner App Icon"
-                className="w-full h-full object-contain p-1"
-              />
-            </div>
-            <div>
-              <h1 className="text-2xl font-black tracking-tight text-white">Zuggi Partner</h1>
-              <p className="text-xs text-gray-300 mt-0.5 leading-snug">
-                Direct Loads, Fleet Dispatch & Fast Payouts for Commercial Drivers & Truck Owners
-              </p>
-            </div>
-          </div>
-
-          <ul className="space-y-2.5 pt-2 border-t border-gray-800 text-xs text-gray-200">
-            <li className="flex items-center gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>Join 5,000+ verified commercial vehicles operating on Zuggi</span>
-            </li>
-            <li className="flex items-center gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>Dispatch trucks from your fleet & share live GPS trip links</span>
-            </li>
-            <li className="flex items-center gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>90% pickup advance + 10% delivery payout directly to bank</span>
-            </li>
-          </ul>
-
-          <div className="space-y-2.5 pt-1">
-            <button
-              type="button"
-              onClick={() => onOpenAuth('driver')}
-              className="w-full py-3.5 px-4 rounded-2xl bg-[#E83E83] hover:bg-[#d62e73] active:scale-98 text-white font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-lg shadow-[#E83E83]/30"
-            >
-              <span>Driver / Fleet Owner Sign In</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-
-            {!isInstalled && (
-              <button
-                type="button"
-                onClick={() => (isInstallable ? void install() : onOpenInstall?.())}
-                className="w-full py-3 px-4 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-semibold text-xs flex items-center justify-center gap-2 transition cursor-pointer"
-              >
-                <Download className="w-4 h-4 text-[#FF85B7]" />
-                <span>{isInstallable ? 'Install Partner App on Android' : 'How to Install App / Get APK Guide'}</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 border border-gray-200 shadow-xs flex items-center justify-between gap-3">
-          <div className="text-xs">
-            <p className="font-bold text-[#171318]">Booking a truck to ship goods?</p>
-            <p className="text-[11px] text-[#77717A]">Book a truck or manage dispatch on the Web Portal.</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onSwitchPortal?.('web')}
-            className="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#171318] text-xs font-bold shrink-0 cursor-pointer flex items-center gap-1"
-          >
-            <span>Web Portal</span>
-            <ExternalLink className="w-3 h-3" />
-          </button>
-        </div>
-
-        {/* Google Play Policy Links (Always accessible before login) */}
-        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-[#77717A] pt-1">
-          <a
-            href="/privacy"
-            onClick={(e) => {
-              e.preventDefault();
-              navigateSpa('/privacy');
-            }}
-            className="hover:text-[#E83E83] underline"
-          >
-            Privacy Policy
-          </a>
-          <span>•</span>
-          <a
-            href="/terms"
-            onClick={(e) => {
-              e.preventDefault();
-              navigateSpa('/terms');
-            }}
-            className="hover:text-[#E83E83] underline"
-          >
-            Terms &amp; Conditions
-          </a>
-          <span>•</span>
-          <a
-            href="/delete-account"
-            onClick={(e) => {
-              e.preventDefault();
-              navigateSpa('/delete-account');
-            }}
-            className="hover:text-[#E83E83] underline"
-          >
-            Delete Account
-          </a>
-        </div>
-      </div>
-    );
-  }
-
-  // ==========================================================
-  // MAIN WEBSITE (zuggi.in) — SHIPPER & ADMIN WEB PORTAL
-  // ==========================================================
   return (
-    <div id="top" className="w-full">
-      <div className="w-full max-w-6xl mx-auto space-y-16 sm:space-y-20 py-6 sm:py-12 px-3 sm:px-6">
-        {/* 1. HERO & PORTAL ENTRY */}
-        <section className="space-y-10">
-          <div className="text-center space-y-5 max-w-3xl mx-auto">
-            <p className="text-xs sm:text-sm font-semibold text-[#E83E83] tracking-tight">
-              Zuggi Commercial Freight Network · Assam, Northeast & Pan-India
-            </p>
-
-            <h1
-              className="font-black text-[#171318] tracking-tight leading-[1.1] text-balance"
-              style={{ fontSize: 'clamp(2.1rem, 4.2vw, 3.5rem)' }}
-            >
-              Book Verified Commercial Trucks{' '}
-              <span className="text-[#E83E83]">Across 5,000+ Active Vehicles</span>
-            </h1>
-
-            <p className="text-sm sm:text-base text-[#5E5861] max-w-2xl mx-auto leading-relaxed">
-              Post full-truck or part-load shipments, compare direct quotes from Parivahan-verified fleet owners, pay securely through escrow, and monitor every highway trip live from pickup to delivery.
-            </p>
-
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => onOpenAuth('customer')}
-                className="px-6 py-3.5 rounded-xl bg-[#E83E83] hover:bg-[#D62D72] active:scale-[0.99] text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition cursor-pointer shadow-sm whitespace-nowrap"
-              >
-                <span>Book a Truck Now</span>
-                <ArrowRight className="w-4 h-4 shrink-0" />
-              </button>
-              <a
-                href={getCustomerWhatsAppLoadUrl()}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-6 py-3.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] active:scale-[0.99] text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 transition shadow-sm whitespace-nowrap"
-              >
-                <WhatsAppIcon className="w-5 h-5 shrink-0" />
-                <span>Post Load via WhatsApp (No Login Needed)</span>
-              </a>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-1 text-xs sm:text-sm font-medium text-[#5E5861]">
-              <span>5,000+ Verified Vehicles</span>
-              <span aria-hidden="true" className="text-gray-300">·</span>
-              <span>Zero Brokerage Fees</span>
-              <span aria-hidden="true" className="text-gray-300">·</span>
-              <span>Parivahan VAHAN & SARATHI Verified</span>
-              <span aria-hidden="true" className="text-gray-300">·</span>
-              <span>24/7 Live GPS Tracking</span>
-            </div>
+    <div className="bg-[#F8FAFC] text-[#0B1120] overflow-x-hidden">
+      {/* ===================================================================== */}
+      {/* 1. HERO SECTION + INSTANT TRUCK BOOKING CARD                          */}
+      {/* ===================================================================== */}
+      <section
+        id="book-truck"
+        className="relative bg-[#0B1120] text-white overflow-hidden border-b border-slate-800"
+      >
+        {/* Subtle Editorial Highway Backdrop */}
+        {!heroImgFailed && (
+          <div className="absolute inset-0 pointer-events-none">
+            <img
+              src={highwayFleetImg}
+              alt=""
+              aria-hidden="true"
+              onError={() => setHeroImgFailed(true)}
+              className="w-full h-full object-cover opacity-20"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0B1120] via-[#0B1120]/95 to-[#0B1120]/80" />
           </div>
+        )}
 
-          {/* Primary Portal Cards: Shippers & Drivers/Fleets (Admin login hidden on dedicated /admin route) */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto items-stretch">
-            {/* Card 1: Book a Truck */}
-            <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 hover:border-[#E83E83]/50 transition-colors flex flex-col justify-between shadow-sm">
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="w-12 h-12 rounded-2xl bg-[#FFF0F6] text-[#E83E83] flex items-center justify-center">
-                    <Building2 className="w-6 h-6" />
-                  </div>
-                  <span className="text-xs font-semibold text-[#5E5861]">Instant Truck Booking</span>
-                </div>
-
-                <div>
-                  <h2 className="text-xl font-extrabold text-[#171318]">Book a Truck</h2>
-                  <p className="text-sm text-[#5E5861] mt-2 leading-relaxed">
-                    Post commercial loads in 30 seconds, compare competitive fleet quotes, track live truck GPS &amp; geofence arrivals, and download GST invoices.
-                  </p>
-                </div>
-
-                <ul className="space-y-2 pt-3 border-t border-gray-100 text-xs sm:text-sm text-[#4A454D]">
-                  <li>Direct access to 5,000+ verified trucks &amp; pickups</li>
-                  <li>0% hidden charges &amp; direct driver payment on POD</li>
-                  <li>Real-time live GPS route &amp; delivery OTP verification</li>
-                </ul>
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 lg:py-20">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+            {/* Left Copy Column */}
+            <div className="lg:col-span-7 space-y-6">
+              <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[#F97316]">
+                <Truck className="w-4 h-4 shrink-0" />
+                <span>Assam &amp; Northeast Commercial Freight Network</span>
               </div>
 
-              <div className="pt-6 space-y-2.5">
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-[1.12]">
+                Reliable Commercial Truck Booking Across Assam &amp; Northeast India
+              </h1>
+
+              <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-2xl">
+                Book KYC-verified Tata Ace, Bolero Pickups, 14ft–32ft containers, and multi-axle trailers directly from fleet owners. Live trip milestones, delivery OTP, and transparent freight rates with zero brokerage surprises.
+              </p>
+
+              {/* High-Trust Commercial Metrics Strip */}
+              <div className="grid grid-cols-3 gap-4 sm:gap-6 pt-3 border-t border-slate-800 max-w-xl">
+                <div>
+                  <div className="text-2xl sm:text-3xl font-extrabold text-white tabular-nums">5,000+</div>
+                  <div className="text-xs sm:text-sm text-slate-400 mt-0.5">Verified Trucks</div>
+                </div>
+                <div>
+                  <div className="text-2xl sm:text-3xl font-extrabold text-white tabular-nums">180+</div>
+                  <div className="text-xs sm:text-sm text-slate-400 mt-0.5">Northeast Hubs</div>
+                </div>
+                <div>
+                  <div className="text-2xl sm:text-3xl font-extrabold text-[#10B981] tabular-nums">24×7</div>
+                  <div className="text-xs sm:text-sm text-slate-400 mt-0.5">Dispatch Desk</div>
+                </div>
+              </div>
+
+              {/* Secondary Quick Actions */}
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={() => onOpenAuth('customer')}
-                  className="w-full py-3.5 px-5 rounded-xl bg-[#E83E83] hover:bg-[#D62D72] active:scale-[0.99] text-white font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
+                  onClick={() =>
+                    onSwitchPortal ? onSwitchPortal('partner') : navigateSpa('/partner')
+                  }
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-sm font-semibold text-white transition cursor-pointer"
                 >
-                  <span>Book a Truck Now</span>
-                  <ArrowRight className="w-4 h-4 shrink-0" />
+                  <Smartphone className="w-4 h-4 text-[#F97316]" />
+                  <span>Own a Truck? Open Partner App</span>
                 </button>
                 <a
-                  href={getCustomerWhatsAppLoadUrl()}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full py-3 px-4 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] active:scale-[0.99] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition whitespace-nowrap"
+                  href="/tools/freight-calculator"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateSpa('/tools/freight-calculator');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-semibold text-slate-300 hover:text-white transition"
                 >
-                  <WhatsAppIcon className="w-4 h-4 shrink-0" />
-                  <span>Post Load via WhatsApp (No Login Needed)</span>
+                  <span>Estimate Freight Rate</span>
+                  <ArrowRight className="w-4 h-4" />
                 </a>
               </div>
             </div>
 
-            {/* Card 2: Attach Truck / Driver & Fleet Partner */}
-            <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 hover:border-[#171318]/40 transition-colors flex flex-col justify-between shadow-sm">
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="w-12 h-12 rounded-2xl bg-[#171318] text-white flex items-center justify-center">
-                    <Truck className="w-6 h-6" />
+            {/* Right Elevated Instant Truck Booking Card */}
+            <div className="lg:col-span-5">
+              <div className="bg-white text-[#0B1120] rounded-2xl border border-slate-200 shadow-2xl p-5 sm:p-6 lg:p-7">
+                <div className="flex items-center justify-between gap-2 pb-4 border-b border-slate-100">
+                  <div>
+                    <h2 className="text-lg sm:text-xl font-extrabold text-[#0B1120]">
+                      Instant Truck Booking
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                      Get direct verified truck availability in minutes
+                    </p>
                   </div>
-                  <span className="text-xs font-semibold text-[#5E5861]">Daily Verified Loads</span>
+                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                    No Brokerage
+                  </span>
                 </div>
 
+                <form onSubmit={handleInstantBook} className="mt-5 space-y-4">
+                  <datalist id="zuggi-ne-cities">
+                    {NORTHEAST_CITY_SUGGESTIONS.map((city) => (
+                      <option key={city} value={city} />
+                    ))}
+                  </datalist>
+
+                  {/* Pickup City */}
+                  <div>
+                    <label
+                      htmlFor="hero-pickup-city"
+                      className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+                    >
+                      Pickup City / Hub
+                    </label>
+                    <div className="relative">
+                      <MapPin className="w-4 h-4 text-[#10B981] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="hero-pickup-city"
+                        type="text"
+                        list="zuggi-ne-cities"
+                        value={pickupCity}
+                        onChange={(e) => setPickupCity(e.target.value)}
+                        placeholder="e.g. Guwahati, Beltola"
+                        required
+                        className="w-full h-12 pl-10 pr-3 rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white focus:border-[#0B1120] focus:ring-2 focus:ring-[#0B1120]/10 outline-none text-base font-semibold text-[#0B1120] transition"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Drop City */}
+                  <div>
+                    <label
+                      htmlFor="hero-drop-city"
+                      className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+                    >
+                      Drop City / Destination
+                    </label>
+                    <div className="relative">
+                      <MapPin className="w-4 h-4 text-[#F97316] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="hero-drop-city"
+                        type="text"
+                        list="zuggi-ne-cities"
+                        value={dropCity}
+                        onChange={(e) => setDropCity(e.target.value)}
+                        placeholder="e.g. Dibrugarh, Silchar, Agartala"
+                        required
+                        className="w-full h-12 pl-10 pr-3 rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white focus:border-[#0B1120] focus:ring-2 focus:ring-[#0B1120]/10 outline-none text-base font-semibold text-[#0B1120] transition"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Vehicle Type */}
+                  <div>
+                    <label
+                      htmlFor="hero-vehicle-type"
+                      className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+                    >
+                      Vehicle Type
+                    </label>
+                    <div className="relative">
+                      <Truck className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <select
+                        id="hero-vehicle-type"
+                        value={selectedVehicleId}
+                        onChange={(e) => setSelectedVehicleId(e.target.value)}
+                        className="w-full h-12 pl-10 pr-8 rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white focus:border-[#0B1120] focus:ring-2 focus:ring-[#0B1120]/10 outline-none text-base font-semibold text-[#0B1120] transition cursor-pointer"
+                      >
+                        {BOOKING_VEHICLE_OPTIONS.map((option) => (
+                          <option key={option.id} value={option.id}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Primary & WhatsApp CTAs */}
+                  <div className="pt-1 space-y-2.5">
+                    <button
+                      type="submit"
+                      className="w-full h-14 rounded-xl bg-[#F97316] hover:bg-orange-600 active:scale-[0.99] text-white text-base font-extrabold shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2 transition cursor-pointer"
+                    >
+                      <span>Book Now</span>
+                      <ArrowRight className="w-5 h-5" />
+                    </button>
+
+                    <a
+                      href={whatsappBookingHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full h-12 rounded-xl border-2 border-emerald-600 bg-emerald-50/70 hover:bg-emerald-600 text-emerald-800 hover:text-white text-base font-bold flex items-center justify-center gap-2 transition"
+                    >
+                      <WhatsAppIcon className="w-5 h-5 shrink-0" />
+                      <span>Send on WhatsApp</span>
+                    </a>
+                  </div>
+
+                  <p className="text-[11px] text-slate-500 text-center">
+                    No login required for WhatsApp booking · Instant GST Bilty &amp; Live Dispatch Desk
+                  </p>
+                </form>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ===================================================================== */}
+      {/* 2. NORTHEAST FREIGHT CORRIDORS SHOWCASE                               */}
+      {/* ===================================================================== */}
+      <section id="corridors" className="py-14 sm:py-20 bg-[#F8FAFC]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+            <div className="max-w-2xl">
+              <p className="text-xs font-bold uppercase tracking-widest text-[#F97316]">
+                Daily Scheduled &amp; On-Demand Lanes
+              </p>
+              <h2 className="mt-2 text-2xl sm:text-3xl font-extrabold text-[#0B1120] tracking-tight">
+                Northeast Freight Corridors
+              </h2>
+              <p className="mt-2 text-sm sm:text-base text-slate-600">
+                Dedicated highway fleets running daily between Guwahati and Assam, Meghalaya, Nagaland, Tripura, and West Bengal commercial hubs.
+              </p>
+            </div>
+            <a
+              href="/corridors"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateSpa('/corridors');
+              }}
+              className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0B1120] hover:text-[#F97316] transition whitespace-nowrap"
+            >
+              <span>View All {SEO_CORRIDORS.length} Corridors</span>
+              <ArrowRight className="w-4 h-4" />
+            </a>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {FLAGSHIP_CORRIDORS.map((lane) => (
+              <div
+                key={`${lane.from}-${lane.to}`}
+                className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs hover:shadow-md hover:border-slate-300 transition flex flex-col justify-between"
+              >
                 <div>
-                  <h2 className="text-xl font-extrabold text-[#171318]">Attach Your Truck</h2>
-                  <p className="text-sm text-[#5E5861] mt-2 leading-relaxed">
-                    Join 5,000+ drivers and fleet owners across Guwahati, Assam &amp; Northeast India. Bid directly on shipper loads with zero middleman cuts.
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      {lane.highway}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-lg tabular-nums">
+                      <Clock className="w-3 h-3" />
+                      {lane.transitTime}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-lg font-extrabold text-[#0B1120]">
+                    <span>{lane.from}</span>
+                    <ArrowLeftRight className="w-4 h-4 text-[#F97316] shrink-0" />
+                    <span>{lane.to}</span>
+                  </div>
+
+                  <div className="mt-2 text-xs font-semibold text-slate-500 tabular-nums">
+                    Approx. Distance: <span className="text-[#0B1120] font-bold">{lane.distance}</span>
+                  </div>
+
+                  <p className="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                    {lane.cargo}
                   </p>
                 </div>
 
-                <ul className="space-y-2 pt-3 border-t border-gray-100 text-xs sm:text-sm text-[#4A454D]">
-                  <li>Direct shipper payment on Proof of Delivery (POD)</li>
-                  <li>Instant load push alerts across all NE corridors</li>
-                  <li>Tata Ace, Bolero Pickup, Eicher 14ft–17ft &amp; 32ft</li>
-                </ul>
+                <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectCorridor(lane.from, lane.to)}
+                    className="inline-flex items-center gap-1.5 text-sm font-bold text-[#F97316] hover:text-orange-700 transition cursor-pointer"
+                  >
+                    <span>Book This Lane</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                  <a
+                    href={getCustomerWhatsAppLoadUrl({
+                      pickup: lane.from,
+                      drop: lane.to,
+                      vehicleType: '14ft / 17ft / Truck'
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-semibold text-emerald-700 hover:underline"
+                  >
+                    WhatsApp Rate
+                  </a>
+                </div>
               </div>
+            ))}
+          </div>
+        </div>
+      </section>
 
-              <div className="pt-6">
-                <button
-                  type="button"
-                  onClick={() => onSwitchPortal?.('partner')}
-                  className="w-full py-3.5 px-5 rounded-xl bg-[#171318] hover:bg-black active:scale-[0.99] text-white font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
-                >
-                  <span>Open Driver &amp; Fleet Portal</span>
-                  <ArrowRight className="w-4 h-4 shrink-0" />
-                </button>
-              </div>
+      {/* ===================================================================== */}
+      {/* 3. VERIFIED FLEET SHOWCASE                                            */}
+      {/* ===================================================================== */}
+      <section id="fleet" className="py-14 sm:py-20 bg-white border-y border-slate-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+            <div className="max-w-2xl">
+              <p className="text-xs font-bold uppercase tracking-widest text-[#F97316]">
+                Commercial Fleet Categories
+              </p>
+              <h2 className="mt-2 text-2xl sm:text-3xl font-extrabold text-[#0B1120] tracking-tight">
+                Verified Trucks for Every Payload Size
+              </h2>
+              <p className="mt-2 text-sm sm:text-base text-slate-600">
+                From nimble 750 kg pickups for urban wholesale markets to 35-tonne multi-axle trailers for factory cargo.
+              </p>
             </div>
+            <a
+              href="/fleet"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateSpa('/fleet');
+              }}
+              className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0B1120] hover:text-[#F97316] transition whitespace-nowrap"
+            >
+              <span>Full Fleet Specifications</span>
+              <ArrowRight className="w-4 h-4" />
+            </a>
           </div>
 
-          {/* Dedicated Driver & Fleet Partner Strip */}
-          <div className="max-w-4xl mx-auto bg-[#171318] text-white rounded-3xl p-5 sm:p-6 border border-gray-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="flex items-start sm:items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-[#E83E83] flex items-center justify-center shrink-0">
-                <Truck className="w-6 h-6 text-white" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-white">Are you a Driver or Fleet Owner?</h3>
-                <p className="text-xs sm:text-sm text-gray-300 mt-1">
-                  Attach your truck to our 5,000+ vehicle network on the Zuggi Partner App for direct loads and fast bank payouts.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto shrink-0">
-              {onOpenInstall && (
-                <button
-                  type="button"
-                  onClick={onOpenInstall}
-                  className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
-                >
-                  <Download className="w-3.5 h-3.5 text-[#FF85B7] shrink-0" />
-                  <span>Install App</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => onSwitchPortal?.('partner')}
-                className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-[#E83E83] hover:bg-[#D62D72] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {FLEET_SHOWCASE.map((truck) => (
+              <div
+                key={truck.id}
+                className="bg-[#F8FAFC] rounded-2xl border border-slate-200 p-5 flex flex-col justify-between hover:border-[#0B1120]/40 transition"
               >
-                <span>Open Partner App</span>
-                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* 2. SCALE & FLEET NETWORK PROOF STRIP */}
-        <section id="fleet-network" className="scroll-mt-24">
-          <div className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-8">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8 divide-y sm:divide-y-0 sm:divide-x divide-gray-100">
-              {FLEET_STATS.map((stat, idx) => (
-                <div
-                  key={stat.label}
-                  className={`${idx > 0 ? 'pt-5 sm:pt-0 sm:pl-6 lg:pl-8' : ''} space-y-1.5`}
-                >
-                  <div className="text-3xl sm:text-4xl font-black tracking-tight text-[#171318] font-mono tabular-nums">
-                    {stat.value}
+                <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="w-11 h-11 rounded-xl bg-[#0B1120] text-white flex items-center justify-center shrink-0">
+                      <Truck className="w-5 h-5 text-[#F97316]" />
+                    </div>
+                    <span className="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[#0B1120] tabular-nums">
+                      {truck.payload}
+                    </span>
                   </div>
-                  <div className="text-sm font-bold text-[#171318]">{stat.label}</div>
-                  <p className="text-xs text-[#6B656E] leading-relaxed">{stat.detail}</p>
+
+                  <h3 className="mt-4 text-lg font-extrabold text-[#0B1120]">{truck.name}</h3>
+
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-xs bg-white rounded-xl border border-slate-200/80 p-3">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Dimensions (L×W×H)
+                      </div>
+                      <div className="font-bold text-[#0B1120] mt-0.5 tabular-nums">
+                        {truck.dimensions}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Body Type
+                      </div>
+                      <div className="font-bold text-[#0B1120] mt-0.5">{truck.body}</div>
+                    </div>
+                  </div>
+
+                  <p className="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                    {truck.idealFor}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectFleetCategory(truck.category)}
+                  className="mt-5 w-full min-h-[44px] rounded-xl bg-white hover:bg-[#0B1120] text-[#0B1120] hover:text-white border border-slate-300 hover:border-[#0B1120] text-sm font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                >
+                  <span>Select &amp; Book</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ===================================================================== */}
+      {/* 4. ENTERPRISE TRUST: HOW ZUGGI WORKS + SHIPPER BENEFITS               */}
+      {/* ===================================================================== */}
+      <section className="py-14 sm:py-20 bg-[#F8FAFC]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
+          {/* 3-Step How Zuggi Works */}
+          <div>
+            <div className="text-center max-w-2xl mx-auto mb-10">
+              <p className="text-xs font-bold uppercase tracking-widest text-[#F97316]">
+                Simple 3-Step Dispatch
+              </p>
+              <h2 className="mt-2 text-2xl sm:text-3xl font-extrabold text-[#0B1120] tracking-tight">
+                How Zuggi Works
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {HOW_ZUGGI_WORKS.map((item) => (
+                <div
+                  key={item.step}
+                  className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-orange-50 border border-orange-200 text-[#F97316] font-extrabold text-sm flex items-center justify-center tabular-nums">
+                    {item.step}
+                  </div>
+                  <h3 className="mt-4 text-lg font-extrabold text-[#0B1120]">{item.title}</h3>
+                  <p className="mt-2 text-sm text-slate-600 leading-relaxed">{item.description}</p>
                 </div>
               ))}
             </div>
           </div>
-        </section>
 
-        {/* 3. KNOW ABOUT US */}
-        <section id="about-us" className="scroll-mt-24 space-y-8">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
-            {/* Editorial Highway Fleet Visual */}
-            <div className="lg:col-span-6 flex flex-col">
-              <div className="relative flex-1 min-h-[280px] sm:min-h-[360px] rounded-3xl overflow-hidden border border-gray-200 bg-[#171318]">
-                {!heroImgFailed ? (
-                  <img
-                    src={highwayFleetImg}
-                    alt="Zuggi commercial cargo trucks operating on Northeast Indian national highways"
-                    referrerPolicy="no-referrer"
-                    onError={() => setHeroImgFailed(true)}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-white bg-gradient-to-br from-[#171318] to-[#2c1f29]">
-                    <Truck className="w-12 h-12 text-[#E83E83] mb-3" />
-                    <p className="text-lg font-bold">Zuggi Commercial Highway Fleet</p>
-                    <p className="text-xs text-gray-300 mt-1">5,000+ Verified Vehicles Across India</p>
-                  </div>
-                )}
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-5 sm:p-6">
-                  <p className="text-xs font-mono text-gray-300">NH-27 & NH-37 Freight Corridors</p>
-                  <p className="text-sm sm:text-base font-bold text-white mt-1">
-                    Over 5,000 commercial vehicles active across Assam, Northeast India & national industrial lanes
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Company Story & Operational Commitments */}
-            <div className="lg:col-span-6 flex flex-col justify-between space-y-6">
-              <div className="space-y-3">
-                <p className="text-xs font-bold text-[#E83E83]">Know About Us</p>
-                <h2 className="text-2xl sm:text-3xl font-black text-[#171318] tracking-tight text-balance">
-                  Built for reliable, transparent commercial freight across India
+          {/* Shipper Benefits + Control Tower Split */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-7 space-y-5">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-widest text-[#F97316]">
+                  Built for Commercial Shippers
+                </p>
+                <h2 className="mt-2 text-2xl sm:text-3xl font-extrabold text-[#0B1120] tracking-tight">
+                  Zero Commission Leakage. Full Dispatch Accountability.
                 </h2>
-                <p className="text-sm sm:text-base text-[#5E5861] leading-relaxed">
-                  Zuggi is a commercial goods transportation exchange headquartered in Guwahati, Assam. We bridge the gap between manufacturers, tea estates, wholesalers, construction suppliers, and independent truck owners by bringing over 5,000 verified vehicles onto one direct platform.
-                </p>
-                <p className="text-sm text-[#5E5861] leading-relaxed">
-                  Instead of calling dozens of brokers or guessing where your cargo is, Zuggi lets you book verified vehicles at fair market rates, secure payments in escrow, and watch every kilometer on live GPS maps with automated geofence alerts.
-                </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-4 border-t border-gray-200">
-                {ABOUT_PILLARS.map((pillar) => (
-                  <div key={pillar.number} className="space-y-1.5">
-                    <h3 className="text-sm font-bold text-[#171318]">
-                      <span className="text-[#E83E83] font-mono mr-1.5">{pillar.number}</span>
-                      {pillar.title}
-                    </h3>
-                    <p className="text-xs text-[#6B656E] leading-relaxed">{pillar.description}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 4. VEHICLE TYPES & HOW IT WORKS */}
-        <section id="how-it-works" className="scroll-mt-24 space-y-8">
-          <div className="max-w-2xl space-y-2">
-            <p className="text-xs font-bold text-[#E83E83]">Our 5,000+ Vehicle Network</p>
-            <h2 className="text-2xl sm:text-3xl font-black text-[#171318] tracking-tight text-balance">
-              Every commercial vehicle category, ready when your cargo is
-            </h2>
-            <p className="text-sm text-[#5E5861] leading-relaxed">
-              From local intra-city pickups to 32-foot closed containers and multi-axle highway trailers, book the exact load capacity your shipment requires.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-            {/* Vehicle Fleet Tiers */}
-            <div className="lg:col-span-7 bg-white rounded-3xl border border-gray-200 p-6 sm:p-8 flex flex-col justify-between space-y-6">
-              <div className="divide-y divide-gray-100">
-                {VEHICLE_FLEET_TIERS.map((tier) => (
-                  <div
-                    key={tier.name}
-                    className="py-4 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-start justify-between gap-2"
-                  >
-                    <div className="space-y-1">
-                      <h3 className="text-sm sm:text-base font-bold text-[#171318]">{tier.name}</h3>
-                      <p className="text-xs text-[#6B656E]">{tier.examples}</p>
-                      <p className="text-xs text-[#5E5861]">Ideal for: {tier.useCase}</p>
+              <div className="space-y-4">
+                {SHIPPER_BENEFITS.map((benefit) => {
+                  const Icon = benefit.icon;
+                  return (
+                    <div
+                      key={benefit.title}
+                      className="bg-white rounded-2xl border border-slate-200 p-5 flex items-start gap-4"
+                    >
+                      <div className="w-11 h-11 rounded-xl bg-[#0B1120] text-[#10B981] flex items-center justify-center shrink-0">
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h3 className="text-base font-extrabold text-[#0B1120]">{benefit.title}</h3>
+                        <p className="mt-1 text-sm text-slate-600 leading-relaxed">
+                          {benefit.description}
+                        </p>
+                      </div>
                     </div>
-                    <div className="text-xs sm:text-sm font-mono font-bold text-[#E83E83] whitespace-nowrap shrink-0 tabular-nums">
-                      {tier.capacity}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="pt-5 border-t border-gray-200 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => onOpenAuth('customer')}
-                  className="px-5 py-3 rounded-xl bg-[#E83E83] hover:bg-[#D62D72] text-white text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
-                >
-                  <span>Post a Load Now</span>
-                  <ArrowRight className="w-4 h-4 shrink-0" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSwitchPortal?.('partner')}
-                  className="px-5 py-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#171318] text-xs sm:text-sm font-bold transition cursor-pointer whitespace-nowrap"
-                >
-                  Attach Your Vehicle
-                </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Logistics Yard Visual & Key Cities */}
-            <div className="lg:col-span-5 flex flex-col gap-5">
-              <div className="relative flex-1 min-h-[230px] rounded-3xl overflow-hidden border border-gray-200 bg-[#171318]">
+            {/* Right Visual + Partner App Callout */}
+            <div className="lg:col-span-5 space-y-5">
+              <div className="rounded-2xl overflow-hidden border border-slate-200 bg-[#0B1120] shadow-lg">
                 {!hubImgFailed ? (
                   <img
                     src={operationsHubImg}
-                    alt="Zuggi commercial transport yard and logistics hub with pickup trucks and containers"
-                    referrerPolicy="no-referrer"
+                    alt="Zuggi Guwahati Commercial Freight Control Desk"
                     onError={() => setHubImgFailed(true)}
-                    className="w-full h-full object-cover"
+                    className="w-full h-56 sm:h-64 object-cover"
                   />
                 ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center text-white">
-                    <Building2 className="w-10 h-10 text-[#E83E83] mb-2" />
-                    <p className="text-sm font-bold">Zuggi Regional Freight Hubs</p>
+                  <div className="h-56 bg-[#0B1120] flex flex-col items-center justify-center text-white p-6 text-center">
+                    <Building2 className="w-10 h-10 text-[#F97316] mb-2" />
+                    <p className="font-bold text-base">Guwahati 24×7 Freight Control Desk</p>
                   </div>
                 )}
-              </div>
-
-              <div className="bg-white rounded-3xl border border-gray-200 p-5 sm:p-6 space-y-3">
-                <h3 className="text-sm font-bold text-[#171318]">Major Dispatch Hubs & Daily Corridors</h3>
-                <p className="text-xs text-[#5E5861] leading-relaxed">
-                  {CORRIDORS.join(' · ')}
-                </p>
-                <p className="text-xs text-[#77717A]">
-                  Need dedicated monthly vehicles or inter-state contract rates? Reach out to our commercial desk below.
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 5. REACH OUT TO US (CONTACT SECTION + REAL FORM) */}
-        <section id="reach-out" className="scroll-mt-24">
-          <div className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-10">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
-              {/* Left: Direct Contact Details */}
-              <div className="lg:col-span-5 space-y-6">
-                <div className="space-y-2">
-                  <p className="text-xs font-bold text-[#E83E83]">Reach Out to Us</p>
-                  <h2 className="text-2xl sm:text-3xl font-black text-[#171318] tracking-tight text-balance">
-                    Talk to the Zuggi Freight Desk
-                  </h2>
-                  <p className="text-sm text-[#5E5861] leading-relaxed">
-                    Whether you want to book a truck for your factory, arrange recurring business freight, or register your commercial fleet on Zuggi, our team is ready to help.
+                <div className="p-5 text-white space-y-3">
+                  <div className="flex items-center justify-between text-xs font-bold text-emerald-400">
+                    <span className="inline-flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4" />
+                      Active Across Assam &amp; 7 Sister States
+                    </span>
+                  </div>
+                  <h3 className="text-lg font-extrabold text-white">
+                    Own Commercial Trucks or a Transport Fleet?
+                  </h3>
+                  <p className="text-sm text-slate-300 leading-relaxed">
+                    Join Zuggi Partner to receive direct verified loads across Guwahati, Dibrugarh, Silchar, Agartala, and Dimapur with fast UPI/Bank payouts.
                   </p>
-                </div>
-
-                <div className="space-y-4 pt-2 text-sm">
-                  <a
-                    href="tel:+919678944132"
-                    className="flex items-start gap-3.5 text-[#171318] hover:text-[#E83E83] transition-colors group"
-                  >
-                    <Phone className="w-5 h-5 text-[#E83E83] shrink-0 mt-0.5" />
-                    <div>
-                      <div className="font-bold font-mono tabular-nums">+91 96789 44132</div>
-                      <div className="text-xs text-[#6B656E]">Booking & Fleet Helpline (Call or WhatsApp)</div>
-                    </div>
-                  </a>
-
-                  <a
-                    href="mailto:support@zuggi.in"
-                    className="flex items-start gap-3.5 text-[#171318] hover:text-[#E83E83] transition-colors"
-                  >
-                    <Mail className="w-5 h-5 text-[#E83E83] shrink-0 mt-0.5" />
-                    <div>
-                      <div className="font-bold">support@zuggi.in</div>
-                      <div className="text-xs text-[#6B656E]">Business quotes, partnerships & grievance desk</div>
-                    </div>
-                  </a>
-
-                  <div className="flex items-start gap-3.5 text-[#171318]">
-                    <MapPin className="w-5 h-5 text-[#E83E83] shrink-0 mt-0.5" />
-                    <div>
-                      <div className="font-bold">Guwahati Head Office</div>
-                      <div className="text-xs text-[#6B656E]">
-                        GS Road Commercial Corridor, Guwahati, Assam — 781005
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-start gap-3.5 text-[#171318]">
-                    <Clock className="w-5 h-5 text-[#E83E83] shrink-0 mt-0.5" />
-                    <div>
-                      <div className="font-bold">24/7 Highway Operations Support</div>
-                      <div className="text-xs text-[#6B656E]">
-                        Live trip monitoring & dispatch assistance all 7 days
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-2">
-                  <a
-                    href="https://wa.me/919678944132?text=Hello%20Zuggi%20Team%2C%20I%20would%20like%20to%20inquire%20about%20booking%20a%20commercial%20vehicle."
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition whitespace-nowrap"
-                  >
-                    <MessageSquare className="w-4 h-4 shrink-0" />
-                    <span>Chat on WhatsApp</span>
-                  </a>
-                </div>
-              </div>
-
-              {/* Right: Interactive Contact / Callback Form */}
-              <div className="lg:col-span-7">
-                {contactSuccessRef ? (
-                  <div className="h-full rounded-2xl bg-emerald-50 border border-emerald-200 p-6 sm:p-8 flex flex-col justify-center space-y-4">
-                    <div className="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center">
-                      <CheckCircle2 className="w-6 h-6" />
-                    </div>
-                    <div className="space-y-1.5">
-                      <h3 className="text-lg font-extrabold text-[#171318]">
-                        We have received your message
-                      </h3>
-                      <p className="text-sm text-[#4A454D] leading-relaxed">
-                        Our Zuggi operations desk will call you back shortly. Your inquiry reference number is{' '}
-                        <span className="font-mono font-bold text-emerald-800">{contactSuccessRef}</span>.
-                      </p>
-                    </div>
-                    <div>
+                  <div className="flex flex-wrap gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSwitchPortal ? onSwitchPortal('partner') : navigateSpa('/partner')
+                      }
+                      className="flex-1 min-h-[46px] px-4 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-sm font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                    >
+                      <span>Open Partner App</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                    {!isInstalled && (
                       <button
                         type="button"
-                        onClick={() => setContactSuccessRef(null)}
-                        className="px-4 py-2.5 rounded-xl bg-[#171318] hover:bg-black text-white text-xs font-bold transition cursor-pointer"
+                        onClick={() => (isInstallable ? void install() : onOpenInstall?.())}
+                        className="min-h-[46px] px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                       >
-                        Send Another Inquiry
+                        <Download className="w-4 h-4" />
+                        <span>Install App</span>
                       </button>
-                    </div>
-                  </div>
-                ) : (
-                  <form onSubmit={handleContactSubmit} className="space-y-4" noValidate>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="space-y-1.5">
-                        <label htmlFor="contact-name" className="block text-xs font-bold text-[#171318]">
-                          Full Name *
-                        </label>
-                        <input
-                          id="contact-name"
-                          type="text"
-                          required
-                          value={contactName}
-                          onChange={(e) => setContactName(e.target.value)}
-                          placeholder="Enter your name"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 bg-white text-sm text-[#171318] placeholder:text-gray-400 focus:outline-none focus:border-[#E83E83] focus:ring-2 focus:ring-[#E83E83]/20"
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label htmlFor="contact-phone" className="block text-xs font-bold text-[#171318]">
-                          Mobile Number *
-                        </label>
-                        <input
-                          id="contact-phone"
-                          type="tel"
-                          required
-                          value={contactPhone}
-                          onChange={(e) => setContactPhone(e.target.value)}
-                          placeholder="+91 98765 43210"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 bg-white text-sm text-[#171318] placeholder:text-gray-400 focus:outline-none focus:border-[#E83E83] focus:ring-2 focus:ring-[#E83E83]/20"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="space-y-1.5">
-                        <label htmlFor="contact-email" className="block text-xs font-bold text-[#171318]">
-                          Email Address (Optional)
-                        </label>
-                        <input
-                          id="contact-email"
-                          type="email"
-                          value={contactEmail}
-                          onChange={(e) => setContactEmail(e.target.value)}
-                          placeholder="name@company.com"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 bg-white text-sm text-[#171318] placeholder:text-gray-400 focus:outline-none focus:border-[#E83E83] focus:ring-2 focus:ring-[#E83E83]/20"
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label htmlFor="contact-topic" className="block text-xs font-bold text-[#171318]">
-                          How Can We Help?
-                        </label>
-                        <select
-                          id="contact-topic"
-                          value={contactTopic}
-                          onChange={(e) => setContactTopic(e.target.value)}
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 bg-white text-sm text-[#171318] focus:outline-none focus:border-[#E83E83] focus:ring-2 focus:ring-[#E83E83]/20"
-                        >
-                          <option value="Book a Commercial Vehicle">Book a Commercial Vehicle</option>
-                          <option value="Enterprise / Monthly Freight Contract">Enterprise / Monthly Freight Contract</option>
-                          <option value="Attach My Truck / Fleet Partner">Attach My Truck / Fleet Partner</option>
-                          <option value="Support & Tracking Help">Support & Tracking Help</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="contact-message" className="block text-xs font-bold text-[#171318]">
-                        Route, Load Details or Message *
-                      </label>
-                      <textarea
-                        id="contact-message"
-                        rows={4}
-                        required
-                        value={contactMessage}
-                        onChange={(e) => setContactMessage(e.target.value)}
-                        placeholder="Example: Need a 14ft truck from Guwahati to Dibrugarh for 4 MT cargo..."
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 bg-white text-sm text-[#171318] placeholder:text-gray-400 focus:outline-none focus:border-[#E83E83] focus:ring-2 focus:ring-[#E83E83]/20 resize-y"
-                      />
-                    </div>
-
-                    {contactError && (
-                      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2">
-                        <AlertCircle className="w-4 h-4 shrink-0" />
-                        <span>{contactError}</span>
-                      </div>
                     )}
-
-                    <button
-                      type="submit"
-                      disabled={isSubmittingContact}
-                      className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-[#E83E83] hover:bg-[#D62D72] disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
-                    >
-                      <Send className="w-4 h-4 shrink-0" />
-                      <span>{isSubmittingContact ? 'Sending Inquiry...' : 'Request Callback'}</span>
-                    </button>
-                  </form>
-                )}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
 
-      {/* 6. QUIET PROFESSIONAL WEBSITE FOOTER */}
-      <footer className="mt-12 bg-[#171318] text-gray-300 border-t border-gray-800">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 space-y-10">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-8">
-            {/* Brand Column */}
-            <div className="space-y-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-[#060309] border border-white/10 overflow-hidden flex items-center justify-center shrink-0">
-                  <img
-                    src="/assets/aistudio/Zuggi_Pink_Delivery_Logo_bf3220a3.png"
-                    alt="Zuggi Logo"
-                    className="w-full h-full object-contain p-0.5"
+      {/* ===================================================================== */}
+      {/* 5. FREE LOGISTICS TOOLS + CONTACT DESK                                */}
+      {/* ===================================================================== */}
+      <section id="contact" className="py-14 sm:py-20 bg-white border-t border-slate-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          {/* Free B2B Tools Strip */}
+          <div className="mb-14 grid grid-cols-1 md:grid-cols-3 gap-4">
+            <a
+              href="/tools/free-bilty-maker"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateSpa('/tools/free-bilty-maker');
+              }}
+              className="p-5 rounded-2xl bg-[#F8FAFC] border border-slate-200 hover:border-[#F97316] transition group"
+            >
+              <FileCheck className="w-6 h-6 text-[#F97316]" />
+              <h3 className="mt-3 text-base font-extrabold text-[#0B1120] group-hover:text-[#F97316] transition">
+                Free Online Bilty / LR Maker
+              </h3>
+              <p className="mt-1 text-xs sm:text-sm text-slate-600">
+                Generate printable GST Lorry Receipts in PDF for Assam &amp; Northeast shipments.
+              </p>
+            </a>
+            <a
+              href="/tools/freight-calculator"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateSpa('/tools/freight-calculator');
+              }}
+              className="p-5 rounded-2xl bg-[#F8FAFC] border border-slate-200 hover:border-[#F97316] transition group"
+            >
+              <Package className="w-6 h-6 text-[#F97316]" />
+              <h3 className="mt-3 text-base font-extrabold text-[#0B1120] group-hover:text-[#F97316] transition">
+                Truck Freight Rate Calculator
+              </h3>
+              <p className="mt-1 text-xs sm:text-sm text-slate-600">
+                Estimate optimal truck capacity and corridor fare across 180+ regional towns.
+              </p>
+            </a>
+            <a
+              href="/tools/gst-freight-invoice"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateSpa('/tools/gst-freight-invoice');
+              }}
+              className="p-5 rounded-2xl bg-[#F8FAFC] border border-slate-200 hover:border-[#F97316] transition group"
+            >
+              <IndianRupee className="w-6 h-6 text-[#F97316]" />
+              <h3 className="mt-3 text-base font-extrabold text-[#0B1120] group-hover:text-[#F97316] transition">
+                GST Freight Invoice Generator
+              </h3>
+              <p className="mt-1 text-xs sm:text-sm text-slate-600">
+                Create RCM 5% or FCM 5%/12% GTA transport tax invoices instantly.
+              </p>
+            </a>
+          </div>
+
+          {/* Contact & Dispatch Desk */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div className="lg:col-span-5 space-y-5">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-widest text-[#F97316]">
+                  24×7 Guwahati Dispatch HQ
+                </p>
+                <h2 className="mt-2 text-2xl sm:text-3xl font-extrabold text-[#0B1120] tracking-tight">
+                  Talk to Our Commercial Freight Desk
+                </h2>
+                <p className="mt-2 text-sm sm:text-base text-slate-600 leading-relaxed">
+                  Need dedicated monthly trucks, factory contract lanes, or urgent same-day dispatch? Reach our operations team directly.
+                </p>
+              </div>
+
+              <div className="space-y-3 text-sm">
+                <div className="flex items-start gap-3 p-4 rounded-xl bg-[#F8FAFC] border border-slate-200">
+                  <MapPin className="w-5 h-5 text-[#F97316] shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-bold text-[#0B1120]">Guwahati Headquarters</div>
+                    <div className="text-slate-600 text-xs sm:text-sm mt-0.5">
+                      Beltola Wholesale Logistics Hub, GS Road, Guwahati, Assam 781028
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 p-4 rounded-xl bg-[#F8FAFC] border border-slate-200">
+                  <Phone className="w-5 h-5 text-[#10B981] shrink-0" />
+                  <div>
+                    <div className="font-bold text-[#0B1120]">24×7 Booking &amp; Partner Helpline</div>
+                    <a
+                      href="tel:+919678944132"
+                      className="text-slate-700 font-semibold hover:text-[#F97316] tabular-nums"
+                    >
+                      +91 96789 44132
+                    </a>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 p-4 rounded-xl bg-[#F8FAFC] border border-slate-200">
+                  <Mail className="w-5 h-5 text-[#0B1120] shrink-0" />
+                  <div>
+                    <div className="font-bold text-[#0B1120]">Enterprise &amp; Billing Desk</div>
+                    <a
+                      href="mailto:support@zuggi.in"
+                      className="text-slate-700 font-semibold hover:text-[#F97316]"
+                    >
+                      support@zuggi.in
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="lg:col-span-7 bg-[#F8FAFC] rounded-2xl border border-slate-200 p-5 sm:p-7">
+              <h3 className="text-lg font-extrabold text-[#0B1120]">Send a Dispatch Inquiry</h3>
+              <p className="text-xs sm:text-sm text-slate-500 mt-1">
+                Our Guwahati team responds promptly during business and night-dispatch hours.
+              </p>
+
+              <form onSubmit={handleContactSubmit} className="mt-5 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                      Full Name *
+                    </label>
+                    <input
+                      type="text"
+                      value={contactName}
+                      onChange={(e) => setContactName(e.target.value)}
+                      placeholder="Your name or business"
+                      required
+                      className="w-full h-12 px-3.5 rounded-xl border border-slate-300 bg-white text-base text-[#0B1120] outline-none focus:border-[#0B1120]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                      Mobile Number *
+                    </label>
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      value={contactPhone}
+                      onChange={(e) => setContactPhone(e.target.value)}
+                      placeholder="+91 98XXX XXXXX"
+                      required
+                      className="w-full h-12 px-3.5 rounded-xl border border-slate-300 bg-white text-base text-[#0B1120] outline-none focus:border-[#0B1120]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                      Email (Optional)
+                    </label>
+                    <input
+                      type="email"
+                      value={contactEmail}
+                      onChange={(e) => setContactEmail(e.target.value)}
+                      placeholder="company@example.com"
+                      className="w-full h-12 px-3.5 rounded-xl border border-slate-300 bg-white text-base text-[#0B1120] outline-none focus:border-[#0B1120]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                      Inquiry Type
+                    </label>
+                    <select
+                      value={contactTopic}
+                      onChange={(e) => setContactTopic(e.target.value)}
+                      className="w-full h-12 px-3.5 rounded-xl border border-slate-300 bg-white text-base text-[#0B1120] outline-none focus:border-[#0B1120] cursor-pointer"
+                    >
+                      <option>Book a Commercial Vehicle</option>
+                      <option>Enterprise / Monthly Contract Fleet</option>
+                      <option>Attach Truck / Fleet Partner</option>
+                      <option>Billing, GST &amp; POD Support</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                    Route, Material &amp; Truck Requirement *
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={contactMessage}
+                    onChange={(e) => setContactMessage(e.target.value)}
+                    placeholder="Example: Need 17ft truck from Guwahati Beltola to Dibrugarh tomorrow morning, 5 MT FMCG boxes."
+                    required
+                    className="w-full p-3.5 rounded-xl border border-slate-300 bg-white text-base text-[#0B1120] outline-none focus:border-[#0B1120]"
                   />
                 </div>
-                <span className="text-lg font-extrabold text-white tracking-tight">Zuggi</span>
+
+                {contactStatus && (
+                  <div
+                    className={`p-3.5 rounded-xl text-sm font-semibold flex items-center gap-2 ${
+                      contactStatus.type === 'success'
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        : 'bg-red-50 text-red-800 border border-red-200'
+                    }`}
+                  >
+                    {contactStatus.type === 'success' ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>{contactStatus.text}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={contactSubmitting}
+                  className="w-full sm:w-auto min-h-[48px] px-7 rounded-xl bg-[#0B1120] hover:bg-slate-800 text-white text-base font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
+                >
+                  <Send className="w-4 h-4" />
+                  <span>{contactSubmitting ? 'Sending Inquiry...' : 'Submit Inquiry'}</span>
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ===================================================================== */}
+      {/* 6. COMMERCIAL FOOTER (GUWAHATI HQ, CORRIDORS, FLEET & LEGAL)          */}
+      {/* ===================================================================== */}
+      <footer className="bg-[#0B1120] text-slate-300 border-t border-slate-800">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
+          {/* Top Columns */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+            <div className="space-y-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#F97316] flex items-center justify-center text-white">
+                  <Truck className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-lg font-extrabold text-white leading-none">Zuggi</div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Northeast Freight Network
+                  </div>
+                </div>
               </div>
-              <p className="text-xs text-gray-400 leading-relaxed">
-                Commercial goods transportation marketplace connecting shippers directly with truck owners, drivers, and fleet operators across Assam, Northeast India, and Pan-India corridors.
+              <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                Commercial truck booking, KYC-verified fleet dispatch, and live freight visibility built for Assam and Northeast India.
               </p>
+              <div className="text-xs text-slate-400 space-y-1 pt-1">
+                <p className="text-slate-200 font-semibold">Guwahati HQ</p>
+                <p>Beltola Wholesale Logistics Hub, GS Road, Guwahati, Assam 781028</p>
+                <p>+91 96789 44132 · support@zuggi.in</p>
+              </div>
             </div>
 
-            {/* Regional & Supply Freight SEO Guides */}
-            <div className="space-y-3">
-              <h3 className="text-xs font-bold text-white uppercase tracking-wider">Freight &amp; Routes</h3>
-              <ul className="space-y-2 text-xs text-gray-400">
-                {[...REGIONAL_SEO_LANDING_PAGES, ...SUPPLY_SEO_LANDING_PAGES].map((page) => (
-                  <li key={page.slug}>
-                    <a
-                      href={page.slug}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        navigateSpa(page.slug);
-                      }}
-                      className="hover:text-white transition-colors"
-                    >
-                      {page.shortLabel}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* B2B Industries We Serve (5 Dedicated Industry Landing Pages) */}
-            <div className="space-y-3">
-              <h3 className="text-xs font-bold text-white uppercase tracking-wider">Industries We Serve</h3>
-              <ul className="space-y-2 text-xs text-gray-400">
-                {INDUSTRY_SEO_LANDING_PAGES.map((page) => (
-                  <li key={page.slug}>
-                    <a
-                      href={page.slug}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        navigateSpa(page.slug);
-                      }}
-                      className="hover:text-white transition-colors"
-                    >
-                      {page.shortLabel}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Free Logistics Tools & Company Links */}
-            <div className="space-y-3">
-              <h3 className="text-xs font-bold text-white uppercase tracking-wider">Free Logistics Tools</h3>
-              <ul className="space-y-2 text-xs text-gray-400">
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-white mb-3">
+                Platform &amp; Portals
+              </h4>
+              <ul className="space-y-2 text-xs sm:text-sm text-slate-400">
                 <li>
-                  <a
-                    href="/tools/free-bilty-maker"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      navigateSpa('/tools/free-bilty-maker');
-                    }}
-                    className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
+                  <button
+                    type="button"
+                    onClick={() => onOpenAuth('customer')}
+                    className="hover:text-white transition cursor-pointer"
                   >
-                    Free Online Bilty / LR Maker (PDF)
-                  </a>
+                    Shipper Sign In / Post Load
+                  </button>
                 </li>
                 <li>
                   <a
-                    href="/tools/freight-calculator"
+                    href="/partner"
                     onClick={(e) => {
                       e.preventDefault();
-                      navigateSpa('/tools/freight-calculator');
+                      navigateSpa('/partner');
                     }}
-                    className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
+                    className="hover:text-white transition"
                   >
-                    Truck Load &amp; Freight Calculator
-                  </a>
-                </li>
-                <li>
-                  <a
-                    href="/tools/gst-freight-invoice"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      navigateSpa('/tools/gst-freight-invoice');
-                    }}
-                    className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
-                  >
-                    GST Freight Invoice Generator (PDF)
+                    Zuggi Partner App (Drivers &amp; Fleet)
                   </a>
                 </li>
                 <li>
@@ -984,9 +1134,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       e.preventDefault();
                       navigateSpa('/corridors');
                     }}
-                    className="hover:text-white transition-colors"
+                    className="hover:text-white transition"
                   >
-                    All {SEO_CORRIDORS.length} Freight Corridors
+                    Northeast Freight Corridors
                   </a>
                 </li>
                 <li>
@@ -996,281 +1146,186 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       e.preventDefault();
                       navigateSpa('/fleet');
                     }}
-                    className="hover:text-white transition-colors"
+                    className="hover:text-white transition"
                   >
-                    Commercial Fleet Network
+                    Commercial Fleet Directory
                   </a>
                 </li>
                 <li>
                   <a
-                    href="/about"
+                    href="/truck-loads"
                     onClick={(e) => {
                       e.preventDefault();
-                      navigateSpa('/about');
+                      navigateSpa('/truck-loads');
                     }}
-                    className="hover:text-white transition-colors"
+                    className="hover:text-white transition"
                   >
-                    Know About Us
+                    Daily Truck Loads Board
+                  </a>
+                </li>
+              </ul>
+            </div>
+
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-white mb-3">
+                Free Logistics Tools
+              </h4>
+              <ul className="space-y-2 text-xs sm:text-sm text-slate-400">
+                <li>
+                  <a
+                    href="/tools/free-bilty-maker"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateSpa('/tools/free-bilty-maker');
+                    }}
+                    className="hover:text-white transition"
+                  >
+                    Online Bilty / LR Maker (PDF)
                   </a>
                 </li>
                 <li>
                   <a
-                    href="/contact"
+                    href="/tools/freight-calculator"
                     onClick={(e) => {
                       e.preventDefault();
-                      navigateSpa('/contact');
+                      navigateSpa('/tools/freight-calculator');
                     }}
-                    className="hover:text-white transition-colors"
+                    className="hover:text-white transition"
                   >
-                    Reach Out to Us
+                    Truck Freight Rate Calculator
                   </a>
                 </li>
-              </ul>
-            </div>
-
-            {/* Platform Portals */}
-            <div className="space-y-3">
-              <h3 className="text-xs font-bold text-white uppercase tracking-wider">Portals</h3>
-              <ul className="space-y-2 text-xs text-gray-400">
                 <li>
-                  <button
-                    type="button"
-                    onClick={() => onOpenAuth('customer')}
-                    className="hover:text-white transition-colors cursor-pointer"
+                  <a
+                    href="/tools/gst-freight-invoice"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateSpa('/tools/gst-freight-invoice');
+                    }}
+                    className="hover:text-white transition"
                   >
-                    Book a Truck
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => onSwitchPortal?.('partner')}
-                    className="hover:text-white transition-colors cursor-pointer"
-                  >
-                    Zuggi Partner App (Drivers & Fleets)
-                  </button>
-                </li>
-                {onOpenInstall && (
-                  <li>
-                    <button
-                      type="button"
-                      onClick={onOpenInstall}
-                      className="hover:text-white transition-colors cursor-pointer"
-                    >
-                      Install Mobile App
-                    </button>
-                  </li>
-                )}
-              </ul>
-            </div>
-
-            {/* Contact Info */}
-            <div className="space-y-3">
-              <h3 className="text-xs font-bold text-white uppercase tracking-wider">Contact</h3>
-              <ul className="space-y-2 text-xs text-gray-400">
-                <li>
-                  <a href="tel:+919678944132" className="hover:text-white transition-colors font-mono">
-                    +91 96789 44132
+                    GST Freight Invoice Generator
                   </a>
                 </li>
                 <li>
-                  <a href="mailto:support@zuggi.in" className="hover:text-white transition-colors">
-                    support@zuggi.in
-                  </a>
-                </li>
-                <li>
-                  <a href="mailto:nodal.officer@zuggi.in" className="hover:text-white transition-colors">
-                    nodal.officer@zuggi.in
-                  </a>
-                </li>
-                <li>Guwahati, Assam — 781005</li>
-              </ul>
-            </div>
-          </div>
-
-          {/* Popular Truck Routes & Fleet — Direct crawlable links to all 32 /corridors/* & 10 /fleet/* pages */}
-          <div className="pt-8 border-t border-gray-800 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-bold text-white uppercase tracking-wider">Popular Truck Routes &amp; Fleet</h3>
-              <div className="flex flex-wrap items-center gap-4 text-xs">
-                <a
-                  href="/tools/free-bilty-maker"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigateSpa('/tools/free-bilty-maker');
-                  }}
-                  className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
-                >
-                  Free Bilty Maker →
-                </a>
-                <a
-                  href="/tools/freight-calculator"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigateSpa('/tools/freight-calculator');
-                  }}
-                  className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
-                >
-                  Freight Rate Calculator →
-                </a>
-                <a
-                  href="/tools/gst-freight-invoice"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigateSpa('/tools/gst-freight-invoice');
-                  }}
-                  className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
-                >
-                  GST Freight Invoice →
-                </a>
-                <a
-                  href="/corridors"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigateSpa('/corridors');
-                  }}
-                  className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
-                >
-                  All {SEO_CORRIDORS.length} Corridors →
-                </a>
-                <a
-                  href="/fleet"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigateSpa('/fleet');
-                  }}
-                  className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
-                >
-                  All Fleet Categories →
-                </a>
-              </div>
-            </div>
-
-            <div className="space-y-6">
-              <div className="space-y-2.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                  Northeast City Transport Hubs (Assam, Meghalaya, Nagaland &amp; Tripura)
-                </p>
-                <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-4 gap-y-2 text-xs text-gray-400">
-                  <li>
-                    <a
-                      href="/truck-booking-guwahati"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        navigateSpa('/truck-booking-guwahati');
-                      }}
-                      className="text-[#f4a7c5] hover:text-white transition-colors font-semibold"
-                    >
-                      Guwahati Truck Booking
-                    </a>
-                  </li>
-                  {SEO_LOCATIONS.map((hub) => (
-                    <li key={hub.slug}>
-                      <a
-                        href={hub.path}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          navigateSpa(hub.path);
-                        }}
-                        className="hover:text-white transition-colors"
-                      >
-                        Truck Booking in {hub.city}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                    Logistics Guides &amp; B2B Knowledge Hub
-                  </p>
                   <a
                     href="/guides"
                     onClick={(e) => {
                       e.preventDefault();
                       navigateSpa('/guides');
                     }}
-                    className="text-xs text-[#f4a7c5] hover:text-white transition-colors font-semibold"
+                    className="hover:text-white transition"
                   >
-                    Visit Logistics Knowledge Hub →
+                    Logistics Guides &amp; Knowledge Hub
                   </a>
-                </div>
-                <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-2 text-xs text-gray-400">
-                  {SEO_GUIDES.map((guide) => (
-                    <li key={guide.slug}>
-                      <a
-                        href={guide.path}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          navigateSpa(guide.path);
-                        }}
-                        className="hover:text-white transition-colors"
-                      >
-                        {guide.shortTitle}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+                </li>
+              </ul>
+            </div>
 
-              <div className="space-y-2.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                  Popular Freight Corridors ({SEO_CORRIDORS.length} Routes Across Assam &amp; Northeast India)
-                </p>
-                <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-2 text-xs text-gray-400">
-                  {SEO_CORRIDORS.map((corridor) => (
-                    <li key={corridor.slug}>
-                      <a
-                        href={`/corridors/${corridor.slug}`}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          navigateSpa(`/corridors/${corridor.slug}`);
-                        }}
-                        className="hover:text-white transition-colors"
-                      >
-                        {corridor.originCity} to {corridor.destinationCity}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-white mb-3">
+                Northeast City Hubs
+              </h4>
+              <ul className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs text-slate-400">
+                <li>
+                  <a
+                    href="/truck-booking-guwahati"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateSpa('/truck-booking-guwahati');
+                    }}
+                    className="text-orange-300 hover:text-white transition font-semibold"
+                  >
+                    Guwahati
+                  </a>
+                </li>
+                {SEO_LOCATIONS.slice(0, 9).map((hub) => (
+                  <li key={hub.slug}>
+                    <a
+                      href={hub.path}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigateSpa(hub.path);
+                      }}
+                      className="hover:text-white transition"
+                    >
+                      {hub.city}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
 
-              <div className="space-y-2.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                  Commercial Truck Fleet ({SEO_VEHICLE_CATEGORIES.length} Vehicle Categories)
-                </p>
-                <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-4 gap-y-2 text-xs text-gray-400">
-                  {SEO_VEHICLE_CATEGORIES.map((vehicle) => (
-                    <li key={vehicle.id}>
-                      <a
-                        href={`/fleet/${vehicle.id}`}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          navigateSpa(`/fleet/${vehicle.id}`);
-                        }}
-                        className="hover:text-white transition-colors"
-                      >
-                        {vehicle.name} ({vehicle.capacityTonnes}T)
-                      </a>
-                    </li>
-                  ))}
-                </ul>
+          {/* Compact SEO Corridors & Fleet Index */}
+          <div className="pt-8 border-t border-slate-800/90 space-y-5">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                Popular Freight Corridors ({SEO_CORRIDORS.length} Routes)
+              </p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-400">
+                {SEO_CORRIDORS.slice(0, 12).map((corridor) => (
+                  <a
+                    key={corridor.slug}
+                    href={`/corridors/${corridor.slug}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateSpa(`/corridors/${corridor.slug}`);
+                    }}
+                    className="hover:text-white transition"
+                  >
+                    {corridor.originCity} to {corridor.destinationCity}
+                  </a>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                Commercial Fleet &amp; B2B Guides
+              </p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-400">
+                {SEO_VEHICLE_CATEGORIES.map((vehicle) => (
+                  <a
+                    key={vehicle.id}
+                    href={`/fleet/${vehicle.id}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateSpa(`/fleet/${vehicle.id}`);
+                    }}
+                    className="hover:text-white transition"
+                  >
+                    {vehicle.name} ({vehicle.capacityTonnes}T)
+                  </a>
+                ))}
+                {SEO_GUIDES.slice(0, 4).map((guide) => (
+                  <a
+                    key={guide.slug}
+                    href={guide.path}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateSpa(guide.path);
+                    }}
+                    className="hover:text-white transition"
+                  >
+                    {guide.shortTitle}
+                  </a>
+                ))}
               </div>
             </div>
           </div>
 
-          <div className="pt-6 border-t border-gray-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-500">
+          {/* Bottom Copyright & Legal Bar */}
+          <div className="pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
             <p>© {new Date().getFullYear()} Zuggi Freight. All rights reserved.</p>
-            <div className="flex flex-wrap items-center justify-center gap-4 text-gray-400">
+            <div className="flex flex-wrap items-center justify-center gap-4 text-slate-400">
               <a
                 href="/privacy-policy"
                 onClick={(e) => {
                   e.preventDefault();
                   navigateSpa('/privacy-policy');
                 }}
-                className="hover:text-white transition-colors"
+                className="hover:text-white transition"
               >
                 Privacy Policy
               </a>
@@ -1280,7 +1335,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   e.preventDefault();
                   navigateSpa('/account-deletion');
                 }}
-                className="hover:text-white transition-colors"
+                className="hover:text-white transition"
               >
                 Account Deletion
               </a>
@@ -1290,7 +1345,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   e.preventDefault();
                   navigateSpa('/terms');
                 }}
-                className="hover:text-white transition-colors"
+                className="hover:text-white transition"
               >
                 Terms &amp; Conditions
               </a>
@@ -1300,12 +1355,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   e.preventDefault();
                   navigateSpa('/refund-policy');
                 }}
-                className="hover:text-white transition-colors"
+                className="hover:text-white transition"
               >
                 Cancellation &amp; Refund Policy
               </a>
             </div>
-            <p>Parivahan Verified · Escrow Protected · GST Compliant</p>
+            <p>Verified KYC Fleet · Delivery OTP · GST Compliant</p>
           </div>
         </div>
       </footer>

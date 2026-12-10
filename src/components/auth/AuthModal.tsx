@@ -37,6 +37,8 @@ interface AuthModalProps {
   initialRole?: 'customer' | 'driver' | 'admin';
   initialLoginMethod?: 'passcode' | 'otp';
   initialAdminMode?: 'staff' | 'owner';
+  initialPhone?: string;
+  autoSendOtp?: boolean;
   portalMode?: AppPortalMode;
 }
 
@@ -47,6 +49,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   initialRole = 'customer',
   initialLoginMethod = 'passcode',
   initialAdminMode = 'staff',
+  initialPhone = '',
+  autoSendOtp = false,
   portalMode = 'web'
 }) => {
   // Target Portal: 'customer' | 'driver' | 'admin'
@@ -159,15 +163,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setSelectedRole(activeRole === 'admin' ? 'customer' : activeRole);
       setErrorMessage('');
       setInfoMessage('');
-      setPhone('');
+      const cleanInitPhone = String(initialPhone || '').replace(/\D/g, '').slice(-10);
+      setPhone(cleanInitPhone);
       setLoginPasscode('');
       setNewPasscode('');
       setConfirmPasscode('');
       setOtpDigits(['', '', '', '', '', '']);
       setIsOtpSent(false);
       setOtpRequestId('');
+      autoOtpTriggeredRef.current = false;
     }
-  }, [isOpen, initialRole, initialLoginMethod, portalMode]);
+  }, [isOpen, initialRole, initialLoginMethod, initialPhone, portalMode]);
+
+  const autoOtpTriggeredRef = React.useRef(false);
+  useEffect(() => {
+    if (!isOpen || !autoSendOtp || autoOtpTriggeredRef.current) return;
+    const clean = phone.replace(/\D/g, '').slice(-10);
+    if (clean.length === 10 && loginMethod === 'otp' && !isOtpSent && !isSending) {
+      autoOtpTriggeredRef.current = true;
+      void handleRequestOtp();
+    }
+  }, [isOpen, autoSendOtp, phone, loginMethod, isOtpSent, isSending]);
 
   // Auto-detect whether a 10-digit phone already has a Passcode configured
   useEffect(() => {

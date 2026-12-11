@@ -53,6 +53,8 @@ export interface LiveTelemetryFallbackMapProps {
   flyToTarget?: { lat: number; lng: number; zoom?: number; seq: number } | null;
   fitBoundsSeq?: number;
   autoFollowVehicle?: boolean;
+  /** When true, omits the live vehicle marker (e.g. unassigned load with no GPS yet) */
+  hideVehicleMarker?: boolean;
 }
 
 function escapeHtml(text: string): string {
@@ -140,7 +142,8 @@ export const LiveTelemetryFallbackMap: React.FC<LiveTelemetryFallbackMapProps> =
   onCenterChange,
   flyToTarget,
   fitBoundsSeq = 0,
-  autoFollowVehicle = false
+  autoFollowVehicle = false,
+  hideVehicleMarker = false
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -479,8 +482,8 @@ export const LiveTelemetryFallbackMap: React.FC<LiveTelemetryFallbackMapProps> =
       }
     }
 
-    // Live vehicle marker (in tracking mode)
-    if (!pickerMode) {
+    // Live vehicle marker (in tracking mode when a vehicle is assigned / GPS active)
+    if (!pickerMode && !hideVehicleMarker) {
       L.marker([activeLocation.lat, activeLocation.lng], {
         icon: makeTruckIcon(vehicleNumber, speedKmh, heading),
         zIndexOffset: 500
@@ -524,7 +527,8 @@ export const LiveTelemetryFallbackMap: React.FC<LiveTelemetryFallbackMapProps> =
     insideDelivery,
     effectiveRouteCoords,
     pickerMode,
-    draggablePins
+    draggablePins,
+    hideVehicleMarker
   ]);
 
   const handleZoomIn = () => mapRef.current?.zoomIn();

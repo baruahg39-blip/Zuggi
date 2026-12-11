@@ -59,11 +59,9 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Zuggi" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-    <link rel="icon" href="/favicon.ico" sizes="any" />
-    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
-    <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="icon" type="image/png" href="/zuggi-logo.png" />
+    <link rel="shortcut icon" type="image/png" href="/zuggi-logo.png" />
+    <link rel="apple-touch-icon" href="/zuggi-logo.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -85,9 +83,9 @@
             "url": "https://zuggi.in/",
             "logo": {
               "@type": "ImageObject",
-              "url": "https://zuggi.in/pwa-512x512.png",
-              "width": 512,
-              "height": 512
+              "url": "https://zuggi.in/zuggi-logo.png",
+              "width": 1024,
+              "height": 1024
             },
             "image": "https://zuggi.in/og-banner.png",
             "description": "Direct truck booking and verified fleet marketplace connecting Guwahati with Dibrugarh, Jorhat, Silchar, Agartala, Dimapur, Shillong, and Kolkata across Assam, Northeast India, and West Bengal.",
@@ -167,14 +165,17 @@
         gap: 12px;
       }
       .z-splash-emblem {
-        width: 44px;
-        height: 44px;
+        width: 48px;
+        height: 48px;
         border-radius: 12px;
-        background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+        background: #060309;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        overflow: hidden;
+        padding: 2px;
         display: flex;
         align-items: center;
         justify-content: center;
-        box-shadow: 0 10px 28px -6px rgba(249, 115, 22, 0.45);
+        box-shadow: 0 10px 28px -6px rgba(232, 62, 131, 0.35);
       }
       .z-splash-wordmark {
         font-size: 26px;
@@ -284,9 +285,7 @@
       <div class="z-splash" role="status" aria-label="Loading Zuggi">
         <div class="z-splash-mark">
           <div class="z-splash-emblem" aria-hidden="true">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M5 6.5H19L8.5 17.5H19" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
+            <img src="/zuggi-logo.png" alt="Zuggi" style="width:100%;height:100%;object-fit:contain;" />
           </div>
           <div class="z-splash-wordmark">Zuggi<span>.in</span></div>
         </div>

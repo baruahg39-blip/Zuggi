@@ -2320,13 +2320,15 @@ export function resolveRouteSeo(
     };
   }
 
-  // 10d. Operations Admin Panel (/admin)
-  if (pathname === '/admin') {
+  // 10d. Operations Admin Panel (/admin, /admin-login, /admin/map/:loadId)
+  if (pathname === '/admin' || pathname === '/admin-login' || pathname.startsWith('/admin/map/')) {
     return {
-      title: 'Operations Admin Panel | Zuggi Freight',
+      title: pathname.startsWith('/admin/map/')
+        ? 'Live Load Map — Zuggi Admin Control Tower'
+        : 'Operations Admin Panel | Zuggi Freight',
       description:
         'Zuggi Operations Admin Panel for live GPS monitoring, geofence override, KYC & fleet approvals, commission settlements, and influencer program controls.',
-      canonicalUrl: `${cleanBase}/admin`,
+      canonicalUrl: `${cleanBase}${pathname}`,
       ogType: 'website',
       ogImage: defaultImage,
       robots: 'noindex, nofollow',

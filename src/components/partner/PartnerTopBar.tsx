@@ -4,7 +4,6 @@ import {
   ClipboardCopy,
   Check,
   Headphones,
-  Truck,
   Radio
 } from 'lucide-react';
 import type { CommercialVehicle, User } from '../../types';
@@ -91,7 +90,7 @@ export const PartnerTopBar: React.FC<PartnerTopBarProps> = ({
     <div className="mb-4 rounded-2xl bg-[#0B1120] text-white px-4 py-3 shadow-md border border-slate-800 flex items-center justify-between gap-2.5">
       {/* Left: Partner ID + Truck summary */}
       <div className="min-w-0 flex items-center gap-2.5">
-        <div className="w-10 h-10 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center shrink-0 overflow-hidden">
+        <div className="w-10 h-10 rounded-xl bg-[#060309] border border-white/15 flex items-center justify-center shrink-0 overflow-hidden">
           {currentUser.selfieUrl || currentUser.avatarUrl ? (
             <img
               src={currentUser.selfieUrl || currentUser.avatarUrl}
@@ -100,7 +99,11 @@ export const PartnerTopBar: React.FC<PartnerTopBarProps> = ({
               referrerPolicy="no-referrer"
             />
           ) : (
-            <Truck className="w-5 h-5 text-[#F97316]" />
+            <img
+              src="/zuggi-logo.png"
+              alt="Zuggi Partner"
+              className="w-full h-full object-contain p-0.5"
+            />
           )}
         </div>
         <div className="min-w-0">

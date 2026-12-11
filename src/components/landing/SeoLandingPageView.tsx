@@ -545,7 +545,16 @@ export const SeoLandingPageView: React.FC<SeoLandingPageViewProps> = ({
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-8">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-8 text-xs">
             <div className="space-y-2.5">
-              <p className="text-base font-extrabold text-white">Zuggi</p>
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#060309] border border-white/15 overflow-hidden flex items-center justify-center shrink-0">
+                  <img
+                    src="/zuggi-logo.png"
+                    alt="Zuggi Logo"
+                    className="w-full h-full object-contain p-0.5"
+                  />
+                </div>
+                <p className="text-base font-extrabold text-white">Zuggi</p>
+              </div>
               <p className="text-gray-400 leading-relaxed">
                 Commercial freight marketplace connecting shippers directly with truck owners, drivers, and fleet operators across Assam, Northeast India, and Pan-India corridors.
               </p>

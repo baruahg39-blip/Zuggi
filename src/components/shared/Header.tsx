@@ -107,8 +107,12 @@ export const Header: React.FC<HeaderProps> = ({
               }}
               className="flex items-center gap-2.5 shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316] rounded-xl"
             >
-              <div className="w-10 h-10 rounded-xl bg-[#F97316] flex items-center justify-center shrink-0 shadow-md shadow-orange-500/20">
-                <Truck className="w-5 h-5 text-white" />
+              <div className="w-10 h-10 rounded-xl bg-[#060309] border border-white/15 overflow-hidden flex items-center justify-center shrink-0 shadow-md">
+                <img
+                  src="/zuggi-logo.png"
+                  alt="Zuggi Logo"
+                  className="w-full h-full object-contain p-0.5"
+                />
               </div>
               <div className="flex flex-col leading-none">
                 <span className="text-lg font-extrabold tracking-tight text-white whitespace-nowrap">
@@ -121,8 +125,12 @@ export const Header: React.FC<HeaderProps> = ({
             </a>
           ) : (
             <div className="flex items-center gap-2.5 shrink-0">
-              <div className="w-10 h-10 rounded-xl bg-[#F97316] flex items-center justify-center shadow-md shadow-orange-500/20 shrink-0">
-                <Truck className="w-5 h-5 text-white" />
+              <div className="w-10 h-10 rounded-xl bg-[#060309] border border-white/15 overflow-hidden flex items-center justify-center shadow-md shrink-0">
+                <img
+                  src="/zuggi-logo.png"
+                  alt={portalMode === 'partner' ? 'Zuggi Partner Logo' : 'Zuggi Logo'}
+                  className="w-full h-full object-contain p-0.5"
+                />
               </div>
               <div>
                 <div className="flex items-center gap-1.5">

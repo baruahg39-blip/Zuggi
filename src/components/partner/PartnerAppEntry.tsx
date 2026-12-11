@@ -79,11 +79,11 @@ export const PartnerAppEntry: React.FC<PartnerAppEntryProps> = ({
           {/* Compact Single Top Bar: Zuggi Partner + 24x7 Helpline */}
           <header className="relative z-10 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-slate-900 border border-[#F97316]/40 overflow-hidden flex items-center justify-center shrink-0 shadow-sm">
+              <div className="w-10 h-10 rounded-xl bg-[#060309] border border-white/15 overflow-hidden flex items-center justify-center shrink-0 shadow-sm">
                 <img
-                  src="/pwa-192x192.png"
+                  src="/zuggi-logo.png"
                   alt="Zuggi Partner"
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-contain p-0.5"
                 />
               </div>
               <div className="min-w-0">

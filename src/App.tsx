@@ -24,6 +24,7 @@ import { DriverFleetManagement } from './components/driver/DriverFleetManagement
 import { DriverEarnings } from './components/driver/DriverEarnings';
 import { DriverTripHistory } from './components/driver/DriverTripHistory';
 import { AdminDashboard } from './components/admin/AdminDashboard';
+import { AdminSingleLoadMapPage } from './components/admin/AdminSingleLoadMapPage';
 import { CreatorPortal } from './components/creator/CreatorPortal';
 import { VehicleOwnerDashboard } from './components/owner/VehicleOwnerDashboard';
 import { FleetPartnerDashboard } from './components/fleet/FleetPartnerDashboard';
@@ -79,7 +80,27 @@ function isCreatorRoute(pathname: string): boolean {
 
 function isAdminRoute(pathname: string): boolean {
   const clean = (pathname || '/').replace(/\/+$/, '').toLowerCase();
-  return clean === '/admin' || clean === '/admin-login';
+  return clean === '/admin' || clean === '/admin-login' || clean.startsWith('/admin/map/');
+}
+
+function extractAdminMapLoadId(pathname: string, search = ''): string | null {
+  const clean = (pathname || '/').replace(/\/+$/, '');
+  const match = clean.match(/^\/admin\/map\/([^/]+)$/i);
+  if (match && match[1]) {
+    try {
+      return decodeURIComponent(match[1]).trim() || null;
+    } catch {
+      return match[1].trim() || null;
+    }
+  }
+  if (clean.toLowerCase() === '/track' && search) {
+    const sp = new URLSearchParams(search);
+    if (sp.get('mode')?.toLowerCase() === 'admin') {
+      const id = (sp.get('id') || sp.get('loadId') || '').trim();
+      if (id) return id;
+    }
+  }
+  return null;
 }
 
 function isPublicCatalogRoute(pathname: string): boolean {
@@ -509,6 +530,20 @@ export default function App() {
     return (
       <>
         <CreatorPortal onBackHome={() => navigateSpa('/')} />
+        <ToastContainer />
+      </>
+    );
+  }
+
+  // Standalone Full-Screen Single-Load Admin Live Map (/admin/map/:loadId or /track?id=<loadId>&mode=admin)
+  const adminMapLoadId = extractAdminMapLoadId(
+    currentPath,
+    typeof window !== 'undefined' ? window.location.search : ''
+  );
+  if (adminMapLoadId && currentUser && isAuthorizedAdmin) {
+    return (
+      <>
+        <AdminSingleLoadMapPage loadId={adminMapLoadId} currentUser={currentUser} />
         <ToastContainer />
       </>
     );

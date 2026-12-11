@@ -12,6 +12,7 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
+          'zuggi-logo.png',
           'favicon.ico',
           'favicon.png',
           'favicon-48x48.png',

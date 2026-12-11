@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
@@ -68,6 +68,7 @@ import { formatIstDateTime } from '../../utils/dateTime';
 import { showToast } from '../shared/Toast';
 import { DocumentLightboxModal } from './DocumentLightboxModal';
 import { CommissionReceiptModal, type CommissionReceiptData } from '../shared/CommissionReceiptModal';
+import { AdminTablePagination } from './AdminTablePagination';
 
 // ============================================================================
 // MODULE 4 — ZUGGI FINANCE (Commission Ledger & Settlements)
@@ -118,6 +119,8 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
 }) => {
   const [filter, setFilter] = useState<'all' | 'verify' | 'pending' | 'settled'>(initialFilter);
   const [search, setSearch] = useState('');
+  const [financePage, setFinancePage] = useState(1);
+  const [financePageSize, setFinancePageSize] = useState(10);
   const [settlingId, setSettlingId] = useState<string | null>(null);
   const [settleModalRow, setSettleModalRow] = useState<FinanceLedgerRow | null>(null);
   const [modalUtr, setModalUtr] = useState('');
@@ -344,6 +347,19 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
       );
     });
   }, [ledgerRows, filter, search]);
+
+  useEffect(() => {
+    setFinancePage(1);
+  }, [filter, search, financePageSize]);
+
+  const safeFinancePage = Math.min(
+    financePage,
+    Math.max(1, Math.ceil(filteredRows.length / Math.max(1, financePageSize)))
+  );
+  const paginatedRows = useMemo(() => {
+    const start = (safeFinancePage - 1) * financePageSize;
+    return filteredRows.slice(start, start + financePageSize);
+  }, [filteredRows, safeFinancePage, financePageSize]);
 
   const totals = useMemo(() => {
     const verifyRows = ledgerRows.filter((r) => r.status === 'verifying_utr');
@@ -656,14 +672,14 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredRows.length === 0 ? (
+              {paginatedRows.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-10 text-center text-slate-500">
                     No commission ledger records match the current filter.
                   </td>
                 </tr>
               ) : (
-                filteredRows.map((row) => {
+                paginatedRows.map((row) => {
                   const reminderUrl = buildCommissionReminderWhatsAppUrl({
                     partnerPhone: row.partnerPhone,
                     partnerName: row.partnerName,
@@ -850,6 +866,14 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
             </tbody>
           </table>
         </div>
+        <AdminTablePagination
+          totalItems={filteredRows.length}
+          currentPage={safeFinancePage}
+          pageSize={financePageSize}
+          onPageChange={setFinancePage}
+          onPageSizeChange={setFinancePageSize}
+          itemLabel="records"
+        />
       </div>
 
       {/* Approve & Mark Paid Modal */}

@@ -661,6 +661,16 @@ export const AdminLoadControlDrawer: React.FC<AdminLoadControlDrawerProps> = ({
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <a
+              href={`/admin/map/${encodeURIComponent(load.id)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-2.5 py-1.5 rounded-lg bg-[#E83E83] hover:bg-[#d12f72] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs"
+              title={`Open full-screen single-load live map for ${trackingCode} in a new tab`}
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              <span>Live Map</span>
+            </a>
+            <a
               href={buildShipperTrackingWhatsAppUrl(load)}
               target="_blank"
               rel="noopener noreferrer"

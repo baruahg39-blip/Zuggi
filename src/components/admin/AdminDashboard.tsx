@@ -9,6 +9,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LifeBuoy,
+  MapPin,
   Megaphone,
   Menu,
   Plus,
@@ -80,6 +81,7 @@ import {
 } from './AdminControlTowerModules';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 import { showToast } from '../shared/Toast';
+import { AdminTablePagination } from './AdminTablePagination';
 
 interface AdminDashboardProps {
   currentUser: User;
@@ -361,19 +363,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [appSettings, setAppSettings] = useState<ZuggiAppSettings | null>(null);
   const [staffDirectory, setStaffDirectory] = useState<User[]>([]);
 
-  // Module 1 (Zuggi Dashboard) filters & controls
+  // Module 1 (Zuggi Dashboard) filters, pagination & controls
   const [loadSearch, setLoadSearch] = useState('');
   const [loadStatusFilter, setLoadStatusFilter] = useState<'all' | ControlTowerLoadStatus>('all');
   const [showRadarMap, setShowRadarMap] = useState(false);
+  const [loadsPage, setLoadsPage] = useState(1);
+  const [loadsPageSize, setLoadsPageSize] = useState(10);
 
-  // Module 2 (Zuggi Partners) filters
+  // Module 2 (Zuggi Partners) filters & pagination
   const [partnerSearch, setPartnerSearch] = useState('');
   const [partnerStatusFilter, setPartnerStatusFilter] = useState<
     'all' | 'pending' | 'verified' | 'commission_hold' | 'blocked_rejected'
   >('all');
+  const [partnersPage, setPartnersPage] = useState(1);
+  const [partnersPageSize, setPartnersPageSize] = useState(10);
 
-  // Module 3 (Zuggi Customers) filters
+  // Module 3 (Zuggi Customers) filters & pagination
   const [customerSearch, setCustomerSearch] = useState('');
+  const [customersPage, setCustomersPage] = useState(1);
+  const [customersPageSize, setCustomersPageSize] = useState(10);
 
   // Cross-module click-to-filter keys for Finance & Supports
   const [financeInitialFilter, setFinanceInitialFilter] = useState<'all' | 'pending' | 'settled'>('all');
@@ -800,6 +808,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       });
   }, [customers, normalizedLoads, customerSearch]);
 
+  // Reset pagination to page 1 whenever filters, search queries, or page sizes change
+  useEffect(() => {
+    setLoadsPage(1);
+  }, [loadSearch, loadStatusFilter, loadsPageSize]);
+
+  useEffect(() => {
+    setPartnersPage(1);
+  }, [partnerSearch, partnerStatusFilter, partnersPageSize]);
+
+  useEffect(() => {
+    setCustomersPage(1);
+  }, [customerSearch, customersPageSize]);
+
+  // Paginated slices for Loads, Partners, and Customers
+  const safeLoadsPage = Math.min(
+    loadsPage,
+    Math.max(1, Math.ceil(filteredLoads.length / Math.max(1, loadsPageSize)))
+  );
+  const paginatedLoads = useMemo(() => {
+    const start = (safeLoadsPage - 1) * loadsPageSize;
+    return filteredLoads.slice(start, start + loadsPageSize);
+  }, [filteredLoads, safeLoadsPage, loadsPageSize]);
+
+  const safePartnersPage = Math.min(
+    partnersPage,
+    Math.max(1, Math.ceil(filteredPartners.length / Math.max(1, partnersPageSize)))
+  );
+  const paginatedPartners = useMemo(() => {
+    const start = (safePartnersPage - 1) * partnersPageSize;
+    return filteredPartners.slice(start, start + partnersPageSize);
+  }, [filteredPartners, safePartnersPage, partnersPageSize]);
+
+  const safeCustomersPage = Math.min(
+    customersPage,
+    Math.max(1, Math.ceil(customerRows.length / Math.max(1, customersPageSize)))
+  );
+  const paginatedCustomers = useMemo(() => {
+    const start = (safeCustomersPage - 1) * customersPageSize;
+    return customerRows.slice(start, start + customersPageSize);
+  }, [customerRows, safeCustomersPage, customersPageSize]);
+
   // Active drawer objects (live-synced so updates reflect immediately)
   const editingLoad = useMemo(
     () => (editingLoadId ? loads.find((l) => l.id === editingLoadId) || null : null),
@@ -882,10 +931,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* Sidebar Header */}
       <div className="px-4 py-4 border-b border-slate-800 flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="w-7 h-7 rounded-md bg-[#E83E83] text-white font-black text-sm flex items-center justify-center shrink-0">
-              Z
-            </span>
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-lg bg-[#060309] border border-white/15 overflow-hidden flex items-center justify-center shrink-0 shadow-sm">
+              <img
+                src="/zuggi-logo.png"
+                alt="Zuggi Admin Logo"
+                className="w-full h-full object-contain p-0.5"
+              />
+            </div>
             <div className="min-w-0">
               <div className="text-sm font-bold text-white tracking-tight truncate">Zuggi Admin</div>
               <div className="text-[11px] text-slate-400 truncate">Freight Control Tower</div>
@@ -1197,14 +1250,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowRadarMap((prev) => !prev)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors ${
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                         showRadarMap
                           ? 'bg-slate-900 text-white border-slate-900'
                           : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                       }`}
                     >
                       <Radar className="w-3.5 h-3.5" />
-                      {showRadarMap ? 'Hide Live Radar' : 'Live Radar Map'}
+                      {showRadarMap ? 'Hide Fleet Radar' : 'All Fleet Radar'}
                     </button>
                   </div>
                 </div>
@@ -1269,32 +1322,43 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               {/* Live Dispatch Spreadsheet-Grade Table */}
               <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
+                  <table className="w-full min-w-[1040px] table-fixed text-left border-collapse">
+                    <colgroup>
+                      <col className="w-[13%]" />
+                      <col className="w-[12%]" />
+                      <col className="w-[17%]" />
+                      <col className="w-[13%]" />
+                      <col className="w-[13%]" />
+                      <col className="w-[10%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[14%]" />
+                    </colgroup>
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
-                        <th className="py-2.5 px-3 whitespace-nowrap">Tracking ID &amp; Date</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">Shipper Name &amp; Mobile</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">Route &amp; Distance</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap text-right">Vehicle &amp; Freight (₹)</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">Assigned Partner &amp; Truck</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">Handover PINs</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap text-right">Actions</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Tracking ID &amp; Date</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Shipper</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Route &amp; Distance</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Vehicle &amp; Freight (₹)</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Assigned Partner</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Handover PINs</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Status</th>
+                        <th className="py-3 px-3 whitespace-nowrap text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-xs">
-                      {filteredLoads.length === 0 ? (
+                      {paginatedLoads.length === 0 ? (
                         <tr>
                           <td colSpan={8} className="py-10 text-center text-slate-500">
                             No loads match the current search or status filter.
                           </td>
                         </tr>
                       ) : (
-                        filteredLoads.map((nl) => {
+                        paginatedLoads.map((nl) => {
                           const load = nl.raw;
                           const overdue = isUnassignedOver30Mins(nl.createdAt, nl.controlStatus);
                           const pickupPinKey = `p:${nl.id}`;
                           const deliveryPinKey = `d:${nl.id}`;
+                          const singleLoadMapHref = `/admin/map/${encodeURIComponent(nl.id)}`;
 
                           return (
                             <tr
@@ -1304,18 +1368,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               }`}
                             >
                               {/* Tracking ID & Date */}
-                              <td className="py-2.5 px-3 align-top whitespace-nowrap">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="font-mono font-bold text-[#0B1120] bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded">
+                              <td className="py-3 px-3 align-top">
+                                <div className="flex items-center gap-1 flex-wrap">
+                                  <span
+                                    className="font-mono font-bold text-[#0B1120] bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded text-[11px] truncate max-w-full"
+                                    title={nl.trackingCode}
+                                  >
                                     {nl.trackingCode}
                                   </span>
                                   {load.postedByAdmin && (
-                                    <span className="text-[10px] font-semibold px-1 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    <span className="text-[10px] font-semibold px-1 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
                                       WA
                                     </span>
                                   )}
                                 </div>
-                                <div className="font-mono text-[11px] text-slate-600 tabular-nums mt-1">
+                                <div className="font-mono text-[11px] text-slate-500 tabular-nums mt-1 truncate">
                                   {formatIstDateTime(nl.createdAt)}
                                 </div>
                                 {overdue && (
@@ -1326,58 +1393,73 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               </td>
 
                               {/* Shipper Name & Mobile */}
-                              <td className="py-2.5 px-3 align-top">
-                                <div className="font-semibold text-slate-900 whitespace-nowrap">
+                              <td className="py-3 px-3 align-top">
+                                <div
+                                  className="font-semibold text-slate-900 truncate"
+                                  title={nl.shipperName}
+                                >
                                   {nl.shipperName}
                                 </div>
-                                <div className="text-[11px] font-mono text-slate-600 whitespace-nowrap mt-0.5">
+                                <div className="text-[11px] font-mono text-slate-600 truncate mt-0.5">
                                   {nl.shipperMobile || '—'}
                                 </div>
                               </td>
 
                               {/* Pickup -> Drop Route & Distance */}
-                              <td className="py-2.5 px-3 align-top">
-                                <div className="font-semibold text-slate-900 whitespace-nowrap">
+                              <td className="py-3 px-3 align-top">
+                                <div
+                                  className="font-semibold text-slate-900 truncate"
+                                  title={`${nl.pickupCity} → ${nl.dropCity}`}
+                                >
                                   {nl.pickupCity} → {nl.dropCity}
                                 </div>
-                                <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5 whitespace-nowrap">
+                                <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5 truncate">
                                   {nl.distanceKm > 0
                                     ? `${Math.round(nl.distanceKm).toLocaleString('en-IN')} km`
                                     : '—'}{' '}
                                   · ETA {nl.etaText}
                                 </div>
-                                <div className="text-[10px] text-slate-500 truncate max-w-[200px] mt-0.5">
+                                <div
+                                  className="text-[10px] text-slate-500 truncate mt-0.5"
+                                  title={nl.goodsDescription}
+                                >
                                   {nl.goodsDescription}
                                 </div>
                               </td>
 
-                              {/* Vehicle & Freight (₹) */}
-                              <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
+                              {/* Vehicle & Freight (₹) — Left-aligned directly adjacent to Route & Distance */}
+                              <td className="py-3 px-3 align-top">
                                 <div className="font-mono font-bold text-slate-900 tabular-nums">
                                   {nl.freightAmountInr > 0
                                     ? `₹${Math.round(nl.freightAmountInr).toLocaleString('en-IN')}`
                                     : '—'}
                                 </div>
-                                <div className="text-[11px] text-slate-600 mt-0.5">
+                                <div
+                                  className="text-[11px] text-slate-600 mt-0.5 truncate"
+                                  title={`${nl.vehicleType || nl.requiredVehicleCategory}${nl.weightTons > 0 ? ` · ${nl.weightTons}T` : ''}`}
+                                >
                                   {nl.vehicleType || nl.requiredVehicleCategory}
                                   {nl.weightTons > 0 ? ` · ${nl.weightTons}T` : ''}
                                 </div>
                               </td>
 
                               {/* Assigned Partner & Truck */}
-                              <td className="py-2.5 px-3 align-top">
+                              <td className="py-3 px-3 align-top">
                                 {nl.isAssigned ? (
                                   <div>
-                                    <div className="font-semibold text-slate-900 whitespace-nowrap">
+                                    <div
+                                      className="font-semibold text-slate-900 truncate"
+                                      title={nl.partnerName || 'Assigned Partner'}
+                                    >
                                       {nl.partnerName || 'Assigned Partner'}
                                     </div>
                                     {nl.partnerMobile && (
-                                      <div className="text-[11px] font-mono text-slate-600 whitespace-nowrap">
+                                      <div className="text-[11px] font-mono text-slate-600 truncate">
                                         {nl.partnerMobile}
                                       </div>
                                     )}
                                     {nl.vehicleNumber && (
-                                      <div className="text-[11px] font-mono font-semibold text-slate-700 whitespace-nowrap">
+                                      <div className="text-[11px] font-mono font-semibold text-slate-700 truncate">
                                         {nl.vehicleNumber}
                                       </div>
                                     )}
@@ -1388,29 +1470,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               </td>
 
                               {/* Handover PINs (Pickup / Delivery) */}
-                              <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                              <td className="py-3 px-3 align-top">
                                 {nl.isCancelled ? (
                                   <span className="text-[11px] font-medium text-rose-700">
                                     PINs Disabled
                                   </span>
                                 ) : (
-                                  <div className="flex flex-col gap-1">
+                                  <div className="flex flex-col gap-1 max-w-[96px]">
                                     <button
                                       type="button"
                                       onClick={() =>
                                         void handleCopyAdminPin(pickupPinKey, nl.pickupOtp, 'Pickup PIN')
                                       }
                                       title={`Click to copy 4-digit Pickup PIN (${nl.pickupOtp})`}
-                                      className="inline-flex items-center justify-between gap-1.5 px-2 py-0.5 rounded border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 font-mono text-[11px] font-bold transition-colors cursor-pointer"
+                                      className="inline-flex items-center justify-between gap-1 px-1.5 py-0.5 rounded border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 font-mono text-[11px] font-bold transition-colors cursor-pointer"
                                     >
-                                      <span className="inline-flex items-center gap-1">
-                                        <KeyRound className="w-2.5 h-2.5 text-sky-600" />
-                                        <span>P: {nl.pickupOtp}</span>
+                                      <span className="inline-flex items-center gap-0.5">
+                                        <KeyRound className="w-2.5 h-2.5 text-sky-600 shrink-0" />
+                                        <span>P:{nl.pickupOtp}</span>
                                       </span>
                                       {copiedAdminPinKey === pickupPinKey ? (
-                                        <Check className="w-3 h-3 text-emerald-600" />
+                                        <Check className="w-3 h-3 text-emerald-600 shrink-0" />
                                       ) : (
-                                        <Copy className="w-2.5 h-2.5 text-sky-500" />
+                                        <Copy className="w-2.5 h-2.5 text-sky-500 shrink-0" />
                                       )}
                                     </button>
                                     <button
@@ -1423,16 +1505,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                         )
                                       }
                                       title={`Click to copy 4-digit Delivery PIN (${nl.deliveryOtp})`}
-                                      className="inline-flex items-center justify-between gap-1.5 px-2 py-0.5 rounded border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-900 font-mono text-[11px] font-bold transition-colors cursor-pointer"
+                                      className="inline-flex items-center justify-between gap-1 px-1.5 py-0.5 rounded border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-900 font-mono text-[11px] font-bold transition-colors cursor-pointer"
                                     >
-                                      <span className="inline-flex items-center gap-1">
-                                        <KeyRound className="w-2.5 h-2.5 text-orange-600" />
-                                        <span>D: {nl.deliveryOtp}</span>
+                                      <span className="inline-flex items-center gap-0.5">
+                                        <KeyRound className="w-2.5 h-2.5 text-orange-600 shrink-0" />
+                                        <span>D:{nl.deliveryOtp}</span>
                                       </span>
                                       {copiedAdminPinKey === deliveryPinKey ? (
-                                        <Check className="w-3 h-3 text-emerald-600" />
+                                        <Check className="w-3 h-3 text-emerald-600 shrink-0" />
                                       ) : (
-                                        <Copy className="w-2.5 h-2.5 text-orange-500" />
+                                        <Copy className="w-2.5 h-2.5 text-orange-500 shrink-0" />
                                       )}
                                     </button>
                                   </div>
@@ -1440,36 +1522,46 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               </td>
 
                               {/* Live Status Badge */}
-                              <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                              <td className="py-3 px-3 align-top">
                                 <LoadStatusBadge status={nl.controlStatus} />
                                 {nl.podUrl && (
-                                  <div className="text-[10px] font-semibold text-emerald-700 mt-1">
+                                  <div className="text-[10px] font-semibold text-emerald-700 mt-1 truncate">
                                     e-POD Attached
                                   </div>
                                 )}
                               </td>
 
-                              {/* 1-Click Row Actions */}
-                              <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
-                                <div className="inline-flex items-center gap-1.5">
+                              {/* 1-Click Row Actions: Live Map (New Tab), Manage, WhatsApp Track */}
+                              <td className="py-3 px-3 align-top text-right">
+                                <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                                  <a
+                                    href={singleLoadMapHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={`Open full-screen live map for ${nl.trackingCode} in a new tab`}
+                                    className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md bg-slate-900 hover:bg-[#E83E83] text-white text-[11px] font-semibold transition-colors whitespace-nowrap"
+                                  >
+                                    <MapPin className="w-3 h-3 shrink-0" />
+                                    <span>Live Map</span>
+                                  </a>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingLoadId(nl.id)}
+                                    className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-300 bg-white hover:border-[#E83E83] hover:text-[#E83E83] text-slate-800 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                                  >
+                                    <Edit3 className="w-3 h-3 shrink-0" />
+                                    <span>{canEdit('dashboard') ? 'Manage' : 'Inspect'}</span>
+                                  </button>
                                   <a
                                     href={buildShipperTrackingWhatsAppUrl(load)}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     title={`Send ${nl.trackingCode} live tracking link to shipper on WhatsApp`}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-emerald-300 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors"
+                                    aria-label={`Send ${nl.trackingCode} live tracking link on WhatsApp`}
+                                    className="inline-flex items-center justify-center p-1.5 rounded-md border border-emerald-300 bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
                                   >
-                                    <WhatsAppIcon className="w-3 h-3 shrink-0" />
-                                    <span>WhatsApp Track Link</span>
+                                    <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
                                   </a>
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingLoadId(nl.id)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:border-[#E83E83] hover:text-[#E83E83] text-slate-800 text-xs font-semibold transition-colors cursor-pointer"
-                                  >
-                                    <Edit3 className="w-3 h-3" />
-                                    <span>{canEdit('dashboard') ? 'Manage' : 'Inspect'}</span>
-                                  </button>
                                 </div>
                               </td>
                             </tr>
@@ -1479,6 +1571,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </tbody>
                   </table>
                 </div>
+                <AdminTablePagination
+                  totalItems={filteredLoads.length}
+                  currentPage={safeLoadsPage}
+                  pageSize={loadsPageSize}
+                  onPageChange={setLoadsPage}
+                  onPageSizeChange={setLoadsPageSize}
+                  itemLabel="loads"
+                />
               </div>
             </div>
           )}
@@ -1554,14 +1654,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-xs">
-                      {filteredPartners.length === 0 ? (
+                      {paginatedPartners.length === 0 ? (
                         <tr>
                           <td colSpan={13} className="py-10 text-center text-slate-500">
                             No partners match the current filter.
                           </td>
                         </tr>
                       ) : (
-                        filteredPartners.map((np) => {
+                        paginatedPartners.map((np) => {
                           const partner = np.raw;
                           const metrics = partnerMetricsMap.get(np.id) || {
                             pendingCommission: 0,
@@ -1708,6 +1808,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </tbody>
                   </table>
                 </div>
+                <AdminTablePagination
+                  totalItems={filteredPartners.length}
+                  currentPage={safePartnersPage}
+                  pageSize={partnersPageSize}
+                  onPageChange={setPartnersPage}
+                  onPageSizeChange={setPartnersPageSize}
+                  itemLabel="partners"
+                />
               </div>
             </div>
           )}
@@ -1748,14 +1856,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-xs">
-                      {customerRows.length === 0 ? (
+                      {paginatedCustomers.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="py-10 text-center text-slate-500">
                             No shippers match your search.
                           </td>
                         </tr>
                       ) : (
-                        customerRows.map(({ customer, totalLoads, activeCount, totalFreightInr }) => (
+                        paginatedCustomers.map(({ customer, totalLoads, activeCount, totalFreightInr }) => (
                           <tr key={customer.id} className="hover:bg-slate-50/80 transition-colors">
                             <td className="py-2.5 px-3 align-top">
                               <div className="font-semibold text-slate-900 whitespace-nowrap">
@@ -1822,6 +1930,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </tbody>
                   </table>
                 </div>
+                <AdminTablePagination
+                  totalItems={customerRows.length}
+                  currentPage={safeCustomersPage}
+                  pageSize={customersPageSize}
+                  onPageChange={setCustomersPage}
+                  onPageSizeChange={setCustomersPageSize}
+                  itemLabel="customers"
+                />
               </div>
             </div>
           )}

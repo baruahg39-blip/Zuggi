@@ -1133,7 +1133,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-[#060309] border border-white/15 overflow-hidden flex items-center justify-center shadow-md shadow-[#E83E83]/25 shrink-0">
               <img
-                src="/assets/aistudio/Zuggi_Pink_Delivery_Logo_bf3220a3.png"
+                src="/zuggi-logo.png"
                 alt="Zuggi Logo"
                 className="w-full h-full object-contain p-0.5"
               />

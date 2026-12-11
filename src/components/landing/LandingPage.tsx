@@ -1492,8 +1492,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
             <div className="space-y-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#F97316] flex items-center justify-center text-white">
-                  <Truck className="w-5 h-5" />
+                <div className="w-10 h-10 rounded-xl bg-[#060309] border border-white/15 overflow-hidden flex items-center justify-center shrink-0 shadow-sm">
+                  <img
+                    src="/zuggi-logo.png"
+                    alt="Zuggi Logo"
+                    className="w-full h-full object-contain p-0.5"
+                  />
                 </div>
                 <div>
                   <div className="text-lg font-extrabold text-white leading-none">Zuggi</div>

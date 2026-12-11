@@ -160,7 +160,7 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
       applyClientSeo({
         title: 'Live Freight Listings & Truck Loads | Zuggi India',
         description:
-          'Browse active commercial truck loads across Assam, Northeast India & Pan-India. Verified transporters bid directly with zero brokerage & escrow protection.',
+          'Browse active commercial truck loads across Assam, Northeast India & Pan-India. Verified transporters bid directly with transparent direct freight settlement.',
         canonicalPath: '/freight',
         ogType: 'website',
         robots: 'index, follow',
@@ -418,7 +418,7 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
             <div className="flex flex-wrap items-center gap-3 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
               <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
               <span>
-                <strong>Verified Commercial Consignment:</strong> Protected by Zuggi two-stage escrow (90% pickup advance, 10% after verified e-POD), GST invoicing, and live GPS tracking. Shipper contact details unlock immediately upon bid acceptance.
+                <strong>Verified Commercial Consignment:</strong> Transparent Direct Settlement / To-Pay on Delivery with 4-digit Pickup &amp; Delivery PINs, GST documentation, and live GPS tracking. Shipper contact details unlock immediately upon bid acceptance.
               </span>
             </div>
 

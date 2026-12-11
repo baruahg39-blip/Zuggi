@@ -28,8 +28,6 @@ export const RaiseDisputeModal: React.FC<RaiseDisputeModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  const heldAmount = booking.driverFinalPayoutInr || Math.round(booking.netDriverPayableInr * 0.10);
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!description.trim()) {
@@ -67,7 +65,7 @@ export const RaiseDisputeModal: React.FC<RaiseDisputeModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-white">Raise Cargo Dispute</h3>
-              <p className="text-[11px] text-rose-300/80">Freeze Driver Final Escrow Payout</p>
+              <p className="text-[11px] text-rose-300/80">Priority Zuggi Dispatch Desk Resolution</p>
             </div>
           </div>
           <button
@@ -87,16 +85,14 @@ export const RaiseDisputeModal: React.FC<RaiseDisputeModalProps> = ({
             </div>
           )}
 
-          {/* Escrow Lock Banner */}
+          {/* Resolution Notice Banner */}
           <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 space-y-1">
             <div className="flex items-center gap-1.5 font-bold text-amber-400">
               <Lock className="w-4 h-4" />
-              <span>Automatic Payout Freeze Protection</span>
+              <span>Direct Operations Review</span>
             </div>
             <p className="text-[10px] text-slate-300">
-              Submitting this dispute immediately locks the transporter&apos;s final payout of{' '}
-              <strong className="text-emerald-400 font-mono">₹{heldAmount.toLocaleString('en-IN')}</strong> in Cashfree
-              escrow until Zuggi Admin investigates and resolves it.
+              Submitting this dispute alerts Zuggi Guwahati Operations Desk immediately to review cargo condition, POD documentation, and direct settlement for booking #{booking.id}.
             </p>
           </div>
 

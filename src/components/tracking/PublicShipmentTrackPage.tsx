@@ -990,6 +990,17 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
                   </span>
                   <span>Booked {formatIstDateTime(shipment.createdAt)}</span>
                 </div>
+                {shipment.agreedAmountInr > 0 && (
+                  <div className="pt-2 flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-extrabold text-[#0B1120] font-mono tabular-nums">
+                      Total Agreed Freight: ₹{Math.round(shipment.agreedAmountInr).toLocaleString('en-IN')}
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Direct Settlement / To-Pay on Delivery</span>
+                    </span>
+                  </div>
+                )}
               </div>
 
               <button

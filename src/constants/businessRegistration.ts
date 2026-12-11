@@ -16,3 +16,9 @@ export const ZUGGI_BUSINESS_INFO = {
   registeredEntityLine:
     'Zuggi • GSTIN: 18DJPPP8976P1ZM • Udyam: UDYAM-AS-03-0106806 • Guwahati, Assam',
 } as const;
+
+export const ZUGGI_OFFICIAL_UPI_ID: string =
+  (import.meta as any).env?.VITE_ZUGGI_UPI_ID || '9678944132@upi';
+
+export const ZUGGI_UPI_PAYEE_NAME = 'Zuggi';
+

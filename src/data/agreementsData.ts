@@ -47,8 +47,8 @@ export const PARTNER_AGREEMENTS: Record<PartnerAgreementType, AgreementDocument>
         content: 'Upon accepting a transport quotation or assignment via the Zuggi marketplace, the Owner undertakes to carry the designated cargo safely, diligently, and expeditiously from the origin to destination without unauthorized transshipment or deviation from designated highway corridors.'
       },
       {
-        heading: '4. Platform Commission, GST & Payout Settlement',
-        content: 'The Owner agrees to a fixed platform facilitation fee of 5% on gross agreed freight. Payouts are executed via RBI-regulated Cashfree marketplace escrow in two stages: 90% released immediately upon OTP-verified cargo pickup, and 10% released upon clean Proof of Delivery (POD) upload and consignee confirmation. TDS under Section 194C of the Income Tax Act will be deducted where statutory thresholds apply.'
+        heading: '4. Platform Commission, GST & Direct Freight Settlement',
+        content: 'The Owner collects the Total Agreed Freight directly from the shipper/consignee upon safe delivery and e-POD confirmation (Direct Settlement / To-Pay on Delivery), and agrees to settle the fixed Zuggi platform facilitation commission via official Zuggi UPI upon trip completion. Official GST Commission Receipts are issued for every verified commission settlement.'
       },
       {
         heading: '5. Damage, Shortage, Theft & Insurance Responsibilities',
@@ -121,8 +121,8 @@ export const PARTNER_AGREEMENTS: Record<PartnerAgreementType, AgreementDocument>
         content: 'Only vehicles and drivers registered, vetted, and approved under the Fleet Partner account may be assigned to accepted shipments. Third-party brokering or unauthorized re-assignment of booked loads to unverified outside trucks is strictly prohibited and constitutes grounds for immediate account suspension.'
       },
       {
-        heading: '4. Enterprise Settlements & Automated Split Payouts',
-        content: 'Payouts for completed trips across all fleet vehicles are routed directly to the verified corporate bank account of the Fleet Partner. The Fleet Partner assumes sole statutory responsibility for wages, incentives, employee provident fund, and statutory benefits payable to their assigned drivers.'
+        heading: '4. Enterprise Freight Settlements & Platform Commission',
+        content: 'Total Trip Freight is settled directly between the shipper and the Fleet Partner, and applicable Zuggi Platform Commission is remitted via Zuggi UPI against verified GST Commission Receipts. The Fleet Partner assumes sole statutory responsibility for wages, incentives, employee provident fund, and statutory benefits payable to their assigned drivers.'
       },
       {
         heading: '5. Cargo Loss Liability & Indemnity',
@@ -151,7 +151,7 @@ export const PARTNER_AGREEMENTS: Record<PartnerAgreementType, AgreementDocument>
       },
       {
         heading: '2. Purpose of Document Processing & Statutory Verification',
-        content: 'Partner documents are processed strictly for: (a) regulatory compliance under the Carriage by Road Act and Motor Vehicles Act; (b) Parivahan Vahan & Sarathi API cross-verification; (c) Cashfree penny-drop bank account validation; and (d) generating legal Goods Consignment Notes (LRs) and e-Way Bills.'
+        content: 'Partner documents are processed strictly for: (a) regulatory compliance under the Carriage by Road Act and Motor Vehicles Act; (b) Parivahan Vahan & Sarathi verification; (c) partner settlement & UPI account validation; and (d) generating legal Goods Consignment Notes (LRs) and e-Way Bills.'
       },
       {
         heading: '3. Data Security, Access Control & Storage',

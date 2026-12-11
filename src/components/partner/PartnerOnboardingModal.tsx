@@ -504,7 +504,7 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
                   )}
                 </div>
                 <p className="text-xs text-slate-400">
-                  Parivahan RC, Sarathi Commercial DL, Cashfree Penny Drop & Legal Agreement Sign-off
+                  Parivahan RC, Sarathi Commercial DL, Partner KYC &amp; Legal Agreement Sign-off
                 </p>
               </div>
             </div>
@@ -808,9 +808,9 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
                 <div className="p-4 rounded-2xl bg-indigo-950/30 border border-indigo-800/50 flex items-start gap-3 text-xs text-indigo-300">
                   <Building2 className="w-5 h-5 text-indigo-400 shrink-0 mt-0.5" />
                   <div>
-                    <span className="font-bold text-white block">Cashfree Easy Split Marketplace Payouts:</span>
+                    <span className="font-bold text-white block">Direct Partner Settlement Account:</span>
                     <p className="text-[11px] text-indigo-200 mt-0.5 leading-relaxed">
-                      All net freight earnings (90% at pickup, 10% post-delivery clearance) are credited directly to this verified beneficiary account. Section 194C TDS certificate will be issued to this PAN.
+                      Used for direct freight remittances, GST commission receipts, and partner billing records. Zuggi Platform Commission is settled via official Zuggi UPI after trip completion.
                     </p>
                   </div>
                 </div>

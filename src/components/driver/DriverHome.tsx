@@ -29,7 +29,7 @@ import { PartnerOnboardingModal } from '../partner/PartnerOnboardingModal';
 import { CommissionLockBanner } from './CommissionLockBanner';
 import { NortheastHighwayAlerts } from './NortheastHighwayAlerts';
 import { PartnerPerformanceSection } from '../trust/PartnerPerformanceSection';
-import { TransporterCommissionPanel } from '../commission/TransporterCommissionPanel';
+import { PartnerCommissionWallet } from './PartnerCommissionWallet';
 import { CommissionTermsModal } from '../commission/CommissionTermsModal';
 import { commissionClient, type CommissionAccessStatus } from '../../services/commissionClient';
 import { PartnerVerificationDocumentsPanel } from '../kyc/PartnerVerificationDocumentsPanel';
@@ -553,7 +553,7 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
             }`}
           >
             <IndianRupee className="w-4 h-4" />
-            <span>8. Zuggi Commission &amp; Payments</span>
+            <span>8. Commission &amp; Wallet</span>
           </button>
 
           <button
@@ -1070,7 +1070,7 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-xl font-bold text-[#171318]">Update Trip Progress</h2>
-              <p className="text-xs text-[#77717A]">Tap each step when you complete it to update customer and trigger escrow release</p>
+              <p className="text-xs text-[#77717A]">Tap each step when you complete it to update the shipper live</p>
             </div>
             <button
               onClick={() => setActiveDriverTab('trips')}
@@ -1143,13 +1143,13 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
               </div>
               <h3 className="font-bold text-base text-[#171318]">Delivery Completed (POD)</h3>
               <p className="text-xs text-[#77717A]">
-                Unloading completed and receiver signed. Releases ₹{(activeBooking?.netDriverPayableInr || 24225).toLocaleString('en-IN')} payout into your bank.
+                Unloading completed and receiver signed. Collect Total Trip Freight ₹{(activeBooking?.totalAgreedAmountInr || 0).toLocaleString('en-IN')} directly and settle Zuggi commission via UPI.
               </p>
               <button
                 onClick={() => handleUpdateTripStatus('completed')}
                 className="w-full py-3 bg-[#16A36A] hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-md transition cursor-pointer"
               >
-                Confirm Delivered & Get Payment
+                Confirm Delivered (e-POD)
               </button>
             </div>
           </div>
@@ -1197,7 +1197,7 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
                   <span className="font-black text-sm">Operations & Payment Desk</span>
                 </div>
                 <p className="text-xs text-gray-700">
-                  Questions regarding escrow disbursement, POD verification, or customer contact.
+                  Questions regarding commission receipts, POD verification, or shipper contact.
                 </p>
                 <button
                   onClick={() => onOpenSupport && onOpenSupport(activeBooking?.id)}
@@ -1242,9 +1242,9 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
         <PartnerPerformanceSection user={currentUser} />
       )}
 
-      {/* SECTION 8: ZUGGI COMMISSION & PAYMENTS */}
+      {/* SECTION 8: COMMISSION & WALLET */}
       {activeDriverTab === 'commissions' && (
-        <TransporterCommissionPanel transporterId={currentUser.id} />
+        <PartnerCommissionWallet currentUser={liveUser} />
       )}
 
       {/* SECTION 9: VERIFICATION & DOCUMENTS */}

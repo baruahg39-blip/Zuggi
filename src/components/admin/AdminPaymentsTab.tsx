@@ -578,7 +578,7 @@ export const AdminPaymentsTab: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-xs font-bold text-white">#{item.booking.id}</span>
                         <span className="text-xs text-slate-300 font-semibold">
-                          {item.stage === 'advance_90' ? 'Step 1: 90% Advance' : 'Step 2: 10% Final Balance'}
+                          {item.stage === 'advance_90' ? 'Freight Payment (Booking)' : 'Freight Payment (Delivery)'}
                         </span>
                         <span className="text-xs text-slate-500">
                           · {item.booking.pickup.city} → {item.booking.delivery.city}
@@ -681,7 +681,7 @@ export const AdminPaymentsTab: React.FC = () => {
                 ? `upi://pay?pa=${encodeURIComponent(item.upiId)}&pn=${encodeURIComponent(
                     item.driverName
                   )}&am=${item.amountInr}&cu=INR&tn=${encodeURIComponent(
-                    `Zuggi Payout ${item.booking.id} ${item.stage === 'stage1' ? '90%' : '10%'}`
+                    `Zuggi Settlement ${item.booking.id}`
                   )}`
                 : '';
 
@@ -692,7 +692,7 @@ export const AdminPaymentsTab: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-xs font-bold text-white">#{item.booking.id}</span>
                         <span className="text-xs font-semibold text-sky-300">
-                          {item.stage === 'stage1' ? '90% Pickup Payout' : '10% Final Delivery Payout'}
+                          {item.stage === 'stage1' ? 'Partner Freight Settlement' : 'Final Partner Settlement'}
                         </span>
                         <span className="text-xs text-slate-500">
                           · Trip Status: {item.booking.status.replace(/_/g, ' ')}

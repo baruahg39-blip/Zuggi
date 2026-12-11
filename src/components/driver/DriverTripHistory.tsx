@@ -25,12 +25,16 @@ import {
   Calendar,
   Layers,
   Award,
-  PhoneCall
+  PhoneCall,
+  QrCode
 } from 'lucide-react';
 import { Booking, Settlement, TripFeedback, User } from '../../types';
 import { logisticsStore } from '../../services/store';
 import { exportTripHistoryToCsv } from '../../utils/csvExport';
 import { formatIstDateTime } from '../../utils/dateTime';
+import { PayCommissionModal, type CommissionPayItem } from './PayCommissionModal';
+import { CommissionReceiptModal, type CommissionReceiptData } from '../shared/CommissionReceiptModal';
+import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 
 interface DriverTripHistoryProps {
   currentUser: User;
@@ -58,6 +62,8 @@ export const DriverTripHistory: React.FC<DriverTripHistoryProps> = ({
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [previewPodUrl, setPreviewPodUrl] = useState<string | null>(null);
+  const [payCommissionItem, setPayCommissionItem] = useState<CommissionPayItem | null>(null);
+  const [commissionReceipt, setCommissionReceipt] = useState<CommissionReceiptData | null>(null);
 
   useEffect(() => {
     const update = () => {
@@ -199,7 +205,7 @@ export const DriverTripHistory: React.FC<DriverTripHistoryProps> = ({
                 </span>
               </h1>
               <p className="text-xs text-slate-400">
-                Audit record of verified consignments, Proof of Delivery (POD) documents, and 2-stage Cashfree settlements.
+                Audit record of verified consignments, Proof of Delivery (POD) documents, and Zuggi platform commission ledger.
               </p>
             </div>
           </div>
@@ -346,9 +352,9 @@ export const DriverTripHistory: React.FC<DriverTripHistoryProps> = ({
                 onChange={(e) => setPayoutFilter(e.target.value as any)}
                 className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-amber-500 cursor-pointer"
               >
-                <option value="all">All Payout States</option>
-                <option value="settled">Fully Settled (100%)</option>
-                <option value="stage1_only">Stage 1 Only (90%)</option>
+                <option value="all">All Commission States</option>
+                <option value="settled">Commission Paid</option>
+                <option value="stage1_only">Pending Settlement</option>
                 <option value="held">Dispute On Hold</option>
               </select>
             </div>
@@ -447,7 +453,7 @@ export const DriverTripHistory: React.FC<DriverTripHistoryProps> = ({
                       </span>
 
                       <span className="px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 text-[10px] font-mono font-semibold border border-indigo-500/30">
-                        Cashfree Easy Split
+                        Direct Settlement
                       </span>
                     </div>
                   </div>
@@ -519,48 +525,49 @@ export const DriverTripHistory: React.FC<DriverTripHistoryProps> = ({
                       </div>
                     </div>
 
-                    {/* Payout & Earnings Summary Box */}
+                    {/* Freight & Platform Commission Summary Box */}
                     <div className="space-y-2 md:col-span-1 bg-slate-950/70 p-3.5 rounded-xl border border-slate-800/90 flex flex-col justify-between">
-                      <div>
-                        <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
-                          <span>Gross Booking Fare</span>
-                          <span className="font-mono text-white font-semibold">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-slate-400 font-semibold">Total Trip Freight</span>
+                          <span className="text-base font-black text-white font-mono tabular-nums">
                             ₹{(booking.totalAgreedAmountInr ?? 0).toLocaleString('en-IN')}
                           </span>
                         </div>
 
-                        <div className="flex items-center justify-between text-[11px] text-slate-500 mb-2">
-                          <span>Less: 5% Platform Fee</span>
-                          <span className="font-mono text-amber-400">
-                            -₹{(booking.platformCommissionInr ?? Math.round((booking.totalAgreedAmountInr || 0) * 0.05)).toLocaleString('en-IN')}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center justify-between pt-1 border-t border-slate-800">
-                          <span className="font-bold text-slate-300 text-xs">Net Driver Earnings (95%)</span>
-                          <span className="text-base font-black text-emerald-400 font-mono">
-                            ₹{(booking.netDriverPayableInr ?? Math.round((booking.totalAgreedAmountInr || 0) * 0.95)).toLocaleString('en-IN')}
+                        <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-800">
+                          <span className="text-slate-400 font-semibold">Zuggi Platform Commission</span>
+                          <span className="text-sm font-black text-amber-400 font-mono tabular-nums">
+                            ₹{(booking.partnerCommissionAmount ?? booking.platformCommissionInr ?? Math.round((booking.totalAgreedAmountInr || 0) * 0.05)).toLocaleString('en-IN')}
                           </span>
                         </div>
                       </div>
 
-                      {/* Cashfree 2-Stage Split Status Indicator */}
-                      <div className="grid grid-cols-2 gap-1.5 pt-2 text-[10px] border-t border-slate-800/80">
-                        <div className="bg-slate-900 p-1.5 rounded border border-slate-800 text-center">
-                          <span className="text-slate-400 block">Stage 1 (90%)</span>
-                          <span className="font-mono font-bold text-white">
-                            ₹{(booking.driverFirstPayoutInr ?? Math.round(((booking.netDriverPayableInr || (booking.totalAgreedAmountInr * 0.95)) || 0) * 0.9)).toLocaleString('en-IN')}
-                          </span>
-                          <span className="text-emerald-400 font-semibold block text-[9px]">✓ Disbursed</span>
-                        </div>
-
-                        <div className="bg-slate-900 p-1.5 rounded border border-slate-800 text-center">
-                          <span className="text-slate-400 block">Stage 2 (10%)</span>
-                          <span className="font-mono font-bold text-white">
-                            ₹{(booking.driverFinalPayoutInr ?? Math.round(((booking.netDriverPayableInr || (booking.totalAgreedAmountInr * 0.95)) || 0) * 0.1)).toLocaleString('en-IN')}
-                          </span>
-                          <span className="text-emerald-400 font-semibold block text-[9px]">✓ Disbursed</span>
-                        </div>
+                      <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-[11px]">
+                        <span className="text-slate-400">Commission Status</span>
+                        <span
+                          className={`font-bold uppercase tracking-wider px-2 py-0.5 rounded text-[10px] ${
+                            booking.commissionStatus === 'PAID' ||
+                            booking.partnerCommissionSettled ||
+                            booking.driverCommissionStatus === 'paid'
+                              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                              : booking.commissionStatus === 'VERIFICATION_PENDING' ||
+                                  booking.driverCommissionStatus === 'verifying_utr' ||
+                                  Boolean(booking.commissionUtr)
+                                ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                                : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                          }`}
+                        >
+                          {booking.commissionStatus === 'PAID' ||
+                          booking.partnerCommissionSettled ||
+                          booking.driverCommissionStatus === 'paid'
+                            ? 'PAID'
+                            : booking.commissionStatus === 'VERIFICATION_PENDING' ||
+                                booking.driverCommissionStatus === 'verifying_utr' ||
+                                Boolean(booking.commissionUtr)
+                              ? 'VERIFICATION PENDING'
+                              : 'PENDING'}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -598,7 +605,86 @@ export const DriverTripHistory: React.FC<DriverTripHistoryProps> = ({
 
                   {/* Action Buttons Row */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(() => {
+                        const tripLoad = logisticsStore.getLoadById(booking.loadId);
+                        const tripCode =
+                          tripLoad?.trackingCode ||
+                          `ZUG-LD-${String(booking.id).replace(/\D/g, '').slice(-4) || String(booking.id).slice(-4).toUpperCase()}`;
+                        const commAmt = Number(
+                          booking.commissionAmountInr ??
+                            booking.partnerCommissionAmount ??
+                            booking.platformCommissionInr ??
+                            Math.round((Number(booking.totalAgreedAmountInr) || 0) * 0.05)
+                        );
+                        const isPaid =
+                          booking.commissionStatus === 'PAID' ||
+                          booking.partnerCommissionSettled ||
+                          booking.driverCommissionStatus === 'paid';
+                        const isVerifying =
+                          !isPaid &&
+                          (booking.commissionStatus === 'VERIFICATION_PENDING' ||
+                            booking.driverCommissionStatus === 'verifying_utr');
+
+                        if (isPaid) {
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCommissionReceipt({
+                                  bookingId: booking.id,
+                                  loadId: booking.loadId,
+                                  trackingCode: tripCode,
+                                  route: `${booking.pickup.city} → ${booking.delivery.city}`,
+                                  tripDate: booking.completedAt || booking.createdAt,
+                                  paidAt: booking.commissionPaidAt || booking.commissionSettledAt,
+                                  partnerName: currentUser.name || 'Zuggi Partner',
+                                  partnerPhone: currentUser.phone,
+                                  partnerCode: resolveDisplayPartnerId(currentUser),
+                                  totalFreightInr: Number(booking.totalAgreedAmountInr || 0),
+                                  commissionAmountInr: commAmt,
+                                  commissionUtr: booking.commissionUtr || booking.driverCommissionUtr
+                                })
+                              }
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 text-xs font-bold border border-emerald-500/40 transition cursor-pointer"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              <span>Download GST Receipt</span>
+                            </button>
+                          );
+                        }
+                        if (isVerifying) {
+                          return (
+                            <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-300 text-xs font-bold border border-amber-500/30">
+                              <Clock className="w-3.5 h-3.5" />
+                              <span>Commission Verifying</span>
+                            </span>
+                          );
+                        }
+                        return (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPayCommissionItem({
+                                bookingId: booking.id,
+                                loadId: booking.loadId,
+                                trackingCode: tripCode,
+                                route: `${booking.pickup.city} → ${booking.delivery.city}`,
+                                totalFreightInr: Number(booking.totalAgreedAmountInr || 0),
+                                commissionAmountInr: commAmt,
+                                existingUtr: booking.commissionUtr || booking.driverCommissionUtr,
+                                existingReceiptUrl: booking.commissionReceiptUrl,
+                                rejectionReason: booking.commissionRejectionReason || booking.driverCommissionRejectionNote
+                              })
+                            }
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-extrabold transition cursor-pointer shadow-xs"
+                          >
+                            <QrCode className="w-3.5 h-3.5" />
+                            <span>Pay Commission (₹{Math.round(commAmt).toLocaleString('en-IN')})</span>
+                          </button>
+                        );
+                      })()}
+
                       {booking.podDocumentUrl && (
                         <button
                           onClick={() => setPreviewPodUrl(booking.podDocumentUrl || null)}
@@ -652,7 +738,7 @@ export const DriverTripHistory: React.FC<DriverTripHistoryProps> = ({
                   Goods Consignment & Driver Settlement Voucher
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Zuggi Indian GTA Commercial Freight & Cashfree Easy Split Settlement Record
+                  Zuggi Commercial Freight &amp; Platform Commission Record
                 </p>
               </div>
 
@@ -732,67 +818,36 @@ export const DriverTripHistory: React.FC<DriverTripHistoryProps> = ({
               <div className="flex items-center justify-between pb-2 border-b border-slate-800">
                 <span className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
                   <IndianRupee className="w-4 h-4" />
-                  <span>Settlement & Net Earnings Statement</span>
+                  <span>Trip Freight &amp; Platform Commission Statement</span>
                 </span>
                 <span className="text-[11px] font-mono text-emerald-400 font-bold">
-                  Status: 100% Fully Settled
+                  Direct Settlement / To-Pay
                 </span>
               </div>
 
-              <div className="space-y-2 text-xs divide-y divide-slate-800/60">
+              <div className="space-y-2.5 text-xs divide-y divide-slate-800/60">
                 <div className="flex items-center justify-between pt-1">
-                  <span className="text-slate-400">Total Agreed Booking Fare (Gross)</span>
-                  <span className="font-mono text-white font-bold text-sm">
+                  <span className="text-slate-400">Total Trip Freight</span>
+                  <span className="font-mono text-white font-black text-base tabular-nums">
                     ₹{(selectedBooking.totalAgreedAmountInr ?? 0).toLocaleString('en-IN')}
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between pt-2">
-                  <span className="text-slate-400">Zuggi Platform Commission (5%)</span>
-                  <span className="font-mono text-amber-400 font-semibold">
-                    -₹{(selectedBooking.platformCommissionInr ?? Math.round((selectedBooking.totalAgreedAmountInr || 0) * 0.05)).toLocaleString('en-IN')}
+                <div className="flex items-center justify-between pt-2.5">
+                  <span className="text-slate-400">Zuggi Platform Commission</span>
+                  <span className="font-mono text-amber-400 font-black text-base tabular-nums">
+                    ₹{(selectedBooking.partnerCommissionAmount ?? selectedBooking.platformCommissionInr ?? Math.round((selectedBooking.totalAgreedAmountInr || 0) * 0.05)).toLocaleString('en-IN')}
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between pt-2">
-                  <span className="font-bold text-white text-sm">Final Net Driver Earnings (95%)</span>
-                  <span className="font-mono text-emerald-400 font-black text-lg">
-                    ₹{(selectedBooking.netDriverPayableInr ?? Math.round((selectedBooking.totalAgreedAmountInr || 0) * 0.95)).toLocaleString('en-IN')}
-                  </span>
-                </div>
-              </div>
-
-              {/* 2-Stage Cashfree Payout Lifecycle Details */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-800">
-                <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-200">First Payout (90%)</span>
+                {selectedBooking.commissionUtr && (
+                  <div className="flex items-center justify-between pt-2.5">
+                    <span className="text-slate-400">Commission UPI UTR</span>
                     <span className="font-mono text-emerald-400 font-bold">
-                      ₹{(selectedBooking.driverFirstPayoutInr ?? Math.round(((selectedBooking.netDriverPayableInr || (selectedBooking.totalAgreedAmountInr * 0.95)) || 0) * 0.9)).toLocaleString('en-IN')}
+                      {selectedBooking.commissionUtr}
                     </span>
                   </div>
-                  <p className="text-[10px] text-slate-400">
-                    Disbursed instantly upon verified cargo pickup at origin warehouse.
-                  </p>
-                  <div className="text-[10px] font-mono text-slate-500 pt-0.5">
-                    Split ID: {selectedBooking.cashfreeStage1SplitId || 'CF_SPLIT1_98124'}
-                  </div>
-                </div>
-
-                <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-200">Final Payout (10%)</span>
-                    <span className="font-mono text-emerald-400 font-bold">
-                      ₹{(selectedBooking.driverFinalPayoutInr ?? Math.round(((selectedBooking.netDriverPayableInr || (selectedBooking.totalAgreedAmountInr * 0.95)) || 0) * 0.1)).toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-slate-400">
-                    Disbursed post-delivery verification and consignee OTP clearance.
-                  </p>
-                  <div className="text-[10px] font-mono text-slate-500 pt-0.5">
-                    Split ID: {selectedBooking.cashfreeStage2SplitId || 'CF_SPLIT2_98124'}
-                  </div>
-                </div>
+                )}
               </div>
             </div>
 
@@ -898,6 +953,16 @@ export const DriverTripHistory: React.FC<DriverTripHistoryProps> = ({
           </div>
         </div>
       )}
+      <PayCommissionModal
+        isOpen={Boolean(payCommissionItem)}
+        items={payCommissionItem ? [payCommissionItem] : []}
+        onClose={() => setPayCommissionItem(null)}
+      />
+
+      <CommissionReceiptModal
+        receipt={commissionReceipt}
+        onClose={() => setCommissionReceipt(null)}
+      />
     </div>
   );
 };

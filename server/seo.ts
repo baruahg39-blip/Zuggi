@@ -2196,16 +2196,16 @@ export function resolveRouteSeo(
   if (pathname === '/terms') {
     const bodyHtml = `<article style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;line-height:1.7;">
       <h2>1. Commercial Freight Marketplace</h2>
-      <p>Zuggi connects commercial shippers with Parivahan-verified truck owners, drivers, and fleet operators across Assam, Northeast India, and pan-India routes with direct quotations, live GPS tracking, GST invoicing, and two-stage escrow protection.</p>
+      <p>Zuggi connects commercial shippers with Parivahan-verified truck owners, drivers, and fleet operators across Assam, Northeast India, and pan-India routes with direct quotations, live GPS tracking, GST invoicing, and transparent Direct Settlement / To-Pay on Delivery.</p>
       <h2>2. KYC, Permits &amp; Prohibited Cargo</h2>
       <p>Users must complete one-time OTP verification and valid KYC/vehicle compliance checks. Shippers must provide valid GST e-Way bills where applicable. Explosives, narcotics, contraband, and undeclared hazardous materials are strictly prohibited.</p>
-      <h2>3. Escrow Settlement &amp; Jurisdiction</h2>
-      <p>Escrow bookings settle 90% pickup advance upon verified loading and 10% balance upon Delivery OTP and e-POD confirmation. Governed by the laws of India with exclusive jurisdiction in the courts of Guwahati, Assam.</p>
+      <h2>3. Direct Freight Settlement &amp; Jurisdiction</h2>
+      <p>Shippers settle the Total Agreed Freight directly with the assigned partner via Direct Settlement / To-Pay on Delivery upon verified Pickup PIN, Delivery PIN, and e-POD confirmation. Partners remit Zuggi's platform commission via verified UPI settlement. Governed by the laws of India with exclusive jurisdiction in the courts of Guwahati, Assam.</p>
     </article>`;
     return {
       title: 'Terms & Conditions | Zuggi Commercial Goods Transport',
       description:
-        'Terms of service for shippers, fleet owners, and drivers using zuggi.in and Zuggi Partner App: bookings, KYC, e-Way bills, escrow settlements, and liability.',
+        'Terms of service for shippers, fleet owners, and drivers using zuggi.in and Zuggi Partner App: bookings, KYC, e-Way bills, direct freight settlement, and liability.',
       canonicalUrl: `${cleanBase}/terms`,
       ogType: 'website',
       ogImage: defaultImage,
@@ -2213,7 +2213,7 @@ export function resolveRouteSeo(
       jsonLd: null,
       prerenderHtml: renderPrerenderShell(
         'Zuggi Freight — Terms & Conditions',
-        'Commercial platform terms governing freight bookings, vehicle compliance, e-Way bills, and escrow settlements on zuggi.in.',
+        'Commercial platform terms governing freight bookings, vehicle compliance, e-Way bills, and direct settlements on zuggi.in.',
         bodyHtml,
         cleanBase
       )
@@ -2223,16 +2223,16 @@ export function resolveRouteSeo(
   if (pathname === '/refund-policy') {
     const bodyHtml = `<article style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;line-height:1.7;">
       <h2>1. Cancellation Rules</h2>
-      <p>100% free cancellation before vehicle assignment. Free cancellation within 30 minutes of assignment before driver dispatch. If cancelled after dispatch, a transparent empty-run compensation may apply and the remaining escrow balance is refunded.</p>
-      <h2>2. Refund Timeline (5–7 Business Days)</h2>
-      <p>All approved refunds are credited back to the original payment source (UPI, Bank Account, or Card via Cashfree Payments) within 5 to 7 business days. Duplicate or failed payment debits reverse automatically within 3 to 5 business days.</p>
+      <p>100% free cancellation before vehicle assignment. Free cancellation within 30 minutes of assignment before driver dispatch. If cancelled after dispatch, a transparent empty-run compensation may apply as reviewed by Zuggi Operations.</p>
+      <h2>2. Direct Settlement &amp; Adjustment Timeline</h2>
+      <p>Shippers settle freight directly with the assigned transporter via Direct Settlement / To-Pay on Delivery. Any verified platform commission adjustment or approved refund is processed within 5 to 7 business days to the original UPI or bank account.</p>
       <h2>3. Disputes &amp; Support</h2>
-      <p>Escrow disputes are reviewed using GPS telemetry and e-POD evidence within 48 business hours. Contact <a href="mailto:support@zuggi.in">support@zuggi.in</a> or <a href="tel:+919678944132">+91 96789 44132</a>.</p>
+      <p>Shipment disputes are reviewed using GPS telemetry, Pickup/Delivery PIN logs, and e-POD evidence within 48 business hours. Contact <a href="mailto:support@zuggi.in">support@zuggi.in</a> or <a href="tel:+919678944132">+91 96789 44132</a>.</p>
     </article>`;
     return {
-      title: 'Cancellation & Refund Policy | Zuggi Freight Escrow',
+      title: 'Cancellation & Refund Policy | Zuggi Commercial Freight',
       description:
-        'Zuggi Freight cancellation rules, two-stage escrow settlements, dispute review, and 5–7 business day refund timelines via Cashfree Payments.',
+        'Zuggi Freight cancellation rules, direct freight settlement terms, dispute review, and verified adjustment timelines.',
       canonicalUrl: `${cleanBase}/refund-policy`,
       ogType: 'website',
       ogImage: defaultImage,
@@ -2240,7 +2240,7 @@ export function resolveRouteSeo(
       jsonLd: null,
       prerenderHtml: renderPrerenderShell(
         'Zuggi Freight — Cancellation & Refund Policy',
-        'Clear shipper cancellation rules, transporter no-show protection, and 5–7 business day Cashfree refund timelines.',
+        'Clear shipper cancellation rules, transporter no-show protection, and dispute review timelines.',
         bodyHtml,
         cleanBase
       )

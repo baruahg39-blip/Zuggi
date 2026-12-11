@@ -497,7 +497,7 @@ export const AdminPartnerVerificationTab: React.FC<AdminPartnerVerificationTabPr
 
                 <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
                   <span className="text-slate-500 text-[10px] font-bold uppercase tracking-wider block">
-                    CASHFREE EASY SPLIT BENEFICIARY
+                    PARTNER BANK &amp; UPI ACCOUNT
                   </span>
                   <div className="space-y-1 font-mono text-[11px]">
                     <div>Holder: <strong className="text-white">{selectedApp.bankDetails?.accountHolderName}</strong></div>

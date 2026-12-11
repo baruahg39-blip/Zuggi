@@ -81,8 +81,8 @@ const DEFAULT_APP_SETTINGS: ZuggiAppSettingsPayload = {
   platform_commission: { percent: 5 },
   referral_program: { active: true, commission_rate: 0.01, payout_cycle_days: 15 },
   upi_settlement: {
-    upi_id: 'zuggi.logistics@hdfcbank',
-    merchant_name: 'Zuggi Freight Logistics',
+    upi_id: process.env.VITE_ZUGGI_UPI_ID || '9678944132@upi',
+    merchant_name: 'Zuggi',
     support_phone: '+91 96789 44132'
   }
 };
@@ -821,6 +821,8 @@ zuggiOpsRouter.post('/ops/bookings/:bookingId/complete-pod', async (req, res) =>
       podVerified: true,
       partnerCommissionAmount: commissionAmount,
       platformCommissionInr: commissionAmount,
+      commissionAmountInr: commissionAmount,
+      commissionStatus: booking.partnerCommissionSettled ? 'PAID' : (booking.commissionStatus || 'PENDING'),
       partnerCommissionSettled: Boolean(booking.partnerCommissionSettled),
       completedAt: now
     };
@@ -836,6 +838,10 @@ zuggiOpsRouter.post('/ops/bookings/:bookingId/complete-pod', async (req, res) =>
         podPhotoUrl,
         podDocumentUrl: podPhotoUrl,
         podVerified: true,
+        agreedAmountInr: totalAgreed || Number(loadRow.data.agreedAmountInr || loadRow.data.estimatedPriceInr || 0),
+        commissionAmountInr: commissionAmount,
+        commissionStatus: booking.partnerCommissionSettled ? 'PAID' : (loadRow.data.commissionStatus || 'PENDING'),
+        partnerCommissionSettled: Boolean(booking.partnerCommissionSettled),
         completedAt: now
       };
       await upsertSupabaseRecords('zuggi_loads', [updatedLoadWithPod], { isAdmin: true });
@@ -877,8 +883,96 @@ zuggiOpsRouter.post('/ops/bookings/:bookingId/complete-pod', async (req, res) =>
 });
 
 // ============================================================================
-// 6. PARTNER COMMISSION UTR SUBMISSION
+// 6. PARTNER COMMISSION PROOF & UTR SUBMISSION (SINGLE + BATCH)
 // ============================================================================
+
+async function applyCommissionProofToTarget(params: {
+  bookingId?: string;
+  loadId?: string;
+  utr: string;
+  receiptUrl: string;
+  now: string;
+  isAdmin: boolean;
+  callerUserId?: string;
+}): Promise<{ ok: boolean; status?: number; message?: string; booking?: any; load?: any }> {
+  const { bookingId, loadId, utr, receiptUrl, now, isAdmin, callerUserId } = params;
+  let booking = bookingId ? await findSupabaseBookingById(bookingId) : null;
+  let loadRow = loadId ? await findSupabaseLoadById(loadId) : null;
+
+  if (!booking && loadId) {
+    const allBookings = await listSupabaseTableData('zuggi_bookings', 1000);
+    booking = allBookings.find((b: any) => String(b.loadId) === loadId) || null;
+  }
+  if (!loadRow && booking?.loadId) {
+    loadRow = await findSupabaseLoadById(String(booking.loadId));
+  }
+  if (!booking && !loadRow && bookingId) {
+    // Support callers passing a loadId in the :bookingId slot
+    loadRow = await findSupabaseLoadById(bookingId);
+  }
+
+  if (!isAdmin && callerUserId) {
+    const ownsBooking =
+      booking &&
+      (String(booking.driverId) === callerUserId ||
+        String(booking.transporterId) === callerUserId);
+    const l = loadRow?.data;
+    const ownsLoad =
+      l &&
+      (String(l.partnerId) === callerUserId ||
+        String(l.assignedPartnerId) === callerUserId ||
+        String(l.driverId) === callerUserId ||
+        String(l.transporterId) === callerUserId);
+    if ((booking || l) && !ownsBooking && !ownsLoad) {
+      return {
+        ok: false,
+        status: 403,
+        message: 'Forbidden: You can only submit commission payment proof for your own trips.'
+      };
+    }
+  }
+
+  let updatedBooking: any = null;
+  if (booking) {
+    const agreed = Number(booking.totalAgreedAmountInr || 0);
+    const comm = Number(booking.commissionAmountInr || booking.partnerCommissionAmount || booking.platformCommissionInr || Math.round(agreed * 0.05));
+    updatedBooking = {
+      ...booking,
+      commissionAmountInr: comm,
+      partnerCommissionAmount: comm,
+      commissionStatus: 'VERIFICATION_PENDING',
+      commissionUtr: utr,
+      driverCommissionUtr: utr,
+      driverCommissionStatus: 'verifying_utr',
+      commissionReceiptUrl: receiptUrl || booking.commissionReceiptUrl || '',
+      commissionSubmittedAt: now,
+      commissionRejectionReason: '',
+      driverCommissionRejectionNote: ''
+    };
+    await upsertSupabaseRecords('zuggi_bookings', [updatedBooking], { isAdmin: true });
+  }
+
+  let updatedLoad: any = null;
+  if (loadRow?.data) {
+    const l = loadRow.data;
+    const agreed = Number(l.agreedAmountInr || booking?.totalAgreedAmountInr || l.estimatedPriceInr || 0);
+    const comm = Number(l.commissionAmountInr || booking?.partnerCommissionAmount || booking?.platformCommissionInr || Math.round(agreed * 0.05));
+    updatedLoad = {
+      ...l,
+      agreedAmountInr: agreed,
+      commissionAmountInr: comm,
+      commissionStatus: 'VERIFICATION_PENDING',
+      commissionUtr: utr,
+      commissionReceiptUrl: receiptUrl || l.commissionReceiptUrl || '',
+      commissionSubmittedAt: now,
+      commissionRejectionReason: ''
+    };
+    await upsertSupabaseRecords('zuggi_loads', [updatedLoad], { isAdmin: true });
+    memoryPublicLoads.set(String(updatedLoad.id), updatedLoad);
+  }
+
+  return { ok: true, booking: updatedBooking, load: updatedLoad };
+}
 
 zuggiOpsRouter.post('/ops/bookings/:bookingId/submit-commission-utr', async (req, res) => {
   if (!isCsrfSafeMutation(req)) {
@@ -891,36 +985,108 @@ zuggiOpsRouter.post('/ops/bookings/:bookingId/submit-commission-utr', async (req
   }
 
   const bookingId = sanitizeText(req.params.bookingId, 80);
-  const utr = sanitizeText(req.body?.utr, 40).toUpperCase();
+  const loadId = sanitizeText(req.body?.loadId, 80);
+  const utr = sanitizeText(req.body?.utr, 40).toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  const receiptUrl = sanitizeText(req.body?.receiptUrl || req.body?.commissionReceiptUrl, 2000);
   if (!utr || utr.length < 6) {
     return res.status(400).json({ success: false, message: 'Please enter a valid UPI UTR / Reference Number (min 6 characters).' });
   }
 
-  const booking = await findSupabaseBookingById(bookingId);
-  if (!booking) {
-    return res.json({
-      success: true,
-      utr,
-      message: 'UPI UTR submitted for Admin verification.'
-    });
+  const now = new Date().toISOString();
+  const result = await applyCommissionProofToTarget({
+    bookingId,
+    loadId: loadId || undefined,
+    utr,
+    receiptUrl,
+    now,
+    isAdmin,
+    callerUserId: caller?.userId
+  });
+  if (!result.ok) {
+    return res.status(result.status || 400).json({ success: false, message: result.message });
   }
-
-  if (!isAdmin && caller && booking.driverId !== caller.userId && booking.transporterId !== caller.userId) {
-    return res.status(403).json({ success: false, message: 'Forbidden: You can only submit UTR for your own bookings.' });
-  }
-
-  const updatedBooking = {
-    ...booking,
-    commissionUtr: utr,
-    driverCommissionUtr: utr,
-    driverCommissionStatus: 'verifying_utr'
-  };
-  await upsertSupabaseRecords('zuggi_bookings', [updatedBooking], { isAdmin: true });
 
   return res.json({
     success: true,
-    booking: updatedBooking,
-    message: `UTR ${utr} submitted! Zuggi Admin will verify and unlock your load access shortly.`
+    utr,
+    receiptUrl,
+    booking: result.booking,
+    load: result.load,
+    message: `Payment proof submitted (UTR ${utr})! Zuggi Admin will verify and mark your commission paid shortly.`
+  });
+});
+
+zuggiOpsRouter.post('/ops/partner/submit-commission-proof', async (req, res) => {
+  if (!isCsrfSafeMutation(req)) {
+    return res.status(403).json({ success: false, message: 'Cross-site request blocked.' });
+  }
+  const isAdmin = verifyAdminTokenFromReq(req);
+  const caller = !isAdmin ? verifyUserTokenFromReq(req) : null;
+  if (!isAdmin && !caller) {
+    return res.status(401).json({ success: false, message: 'Authentication required.' });
+  }
+
+  const utr = sanitizeText(req.body?.utr, 40).toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  const receiptUrl = sanitizeText(req.body?.receiptUrl || req.body?.commissionReceiptUrl, 2000);
+  const rawItems: Array<{ bookingId?: string; loadId?: string }> = Array.isArray(req.body?.items)
+    ? req.body.items
+    : [
+        {
+          bookingId: req.body?.bookingId,
+          loadId: req.body?.loadId
+        }
+      ];
+
+  if (!utr || utr.length < 10) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please enter a valid 12-digit UPI Reference / UTR Number (at least 10 characters).'
+    });
+  }
+
+  const validItems = rawItems
+    .map((it) => ({
+      bookingId: sanitizeText(it?.bookingId, 80) || undefined,
+      loadId: sanitizeText(it?.loadId, 80) || undefined
+    }))
+    .filter((it) => it.bookingId || it.loadId);
+
+  if (validItems.length === 0) {
+    return res.status(400).json({ success: false, message: 'No trip selected for commission proof submission.' });
+  }
+
+  const now = new Date().toISOString();
+  const updatedBookings: any[] = [];
+  const updatedLoads: any[] = [];
+
+  for (const item of validItems) {
+    const resItem = await applyCommissionProofToTarget({
+      bookingId: item.bookingId,
+      loadId: item.loadId,
+      utr,
+      receiptUrl,
+      now,
+      isAdmin,
+      callerUserId: caller?.userId
+    });
+    if (!resItem.ok) {
+      return res.status(resItem.status || 400).json({ success: false, message: resItem.message });
+    }
+    if (resItem.booking) updatedBookings.push(resItem.booking);
+    if (resItem.load) updatedLoads.push(resItem.load);
+  }
+
+  return res.json({
+    success: true,
+    count: validItems.length,
+    utr,
+    receiptUrl,
+    bookings: updatedBookings,
+    loads: updatedLoads,
+    message:
+      validItems.length > 1
+        ? `Commission proof (UTR ${utr}) submitted for ${validItems.length} trips! Awaiting Zuggi Admin verification.`
+        : `Commission proof (UTR ${utr}) submitted! Awaiting Zuggi Admin verification.`
   });
 });
 
@@ -1143,124 +1309,293 @@ zuggiOpsRouter.post('/ops/admin/kyc/vehicle/:vehicleId', async (req, res) => {
 });
 
 // ============================================================================
-// 9. ADMIN TAB 3: COMMISSION SETTLEMENTS (Unlocks Partner + Fires 1% Creator Credit)
+// 9. ADMIN TAB 3: COMMISSION SETTLEMENTS (Verify, Approve, Reject + 1% Creator Credit)
 // ============================================================================
 
-zuggiOpsRouter.get('/ops/admin/commissions', async (req, res) => {
-  if (!requireAdmin(req, res)) return;
-  const bookings = await listSupabaseTableData('zuggi_bookings', 1000);
-  const users = await listSupabaseTableData('zuggi_users', 500);
-  const loads = await listSupabaseTableData('zuggi_loads', 500);
-  const userMap = new Map<string, any>(users.map((u: any) => [String(u.id), u]));
-  const loadMap = new Map<string, any>(loads.map((l: any) => [String(l.id), l]));
-
-  const pending = bookings
-    .filter((b: any) => {
-      const podOk = Boolean(b.podVerified || b.status === 'completed' || b.status === 'delivered');
-      return podOk && !b.partnerCommissionSettled;
-    })
-    .map((b: any) => {
-      const driver = userMap.get(String(b.driverId || b.transporterId));
-      const load = loadMap.get(String(b.loadId));
-      return {
-        bookingId: b.id,
-        loadId: b.loadId,
-        route: `${load?.pickup?.city || b.pickup?.city || 'Origin'} → ${load?.delivery?.city || b.delivery?.city || 'Destination'}`,
-        partnerId: b.transporterId || b.driverId,
-        partnerName: driver?.name || 'Partner',
-        partnerPhone: driver?.phone || '',
-        totalAgreedAmountInr: Number(b.totalAgreedAmountInr || 0),
-        commissionAmountInr: Number(b.partnerCommissionAmount || b.platformCommissionInr || Math.round(Number(b.totalAgreedAmountInr || 0) * 0.05)),
-        commissionUtr: b.commissionUtr || b.driverCommissionUtr || '',
-        podVerified: Boolean(b.podVerified),
-        referralCode: load?.referralCode || b.referralCode || null,
-        completedAt: b.completedAt || b.createdAt
-      };
-    });
-
-  return res.json({ success: true, settlements: pending });
-});
-
-zuggiOpsRouter.post('/ops/admin/commissions/:bookingId/settle', async (req, res) => {
-  if (!requireAdmin(req, res)) return;
-  const bookingId = sanitizeText(req.params.bookingId, 80);
-  const booking = await findSupabaseBookingById(bookingId);
-  if (!booking) {
-    return res.status(404).json({ success: false, message: 'Booking not found.' });
+function resolveServerCommissionStatus(booking: any, load: any): 'PENDING' | 'VERIFICATION_PENDING' | 'PAID' {
+  if (
+    booking?.partnerCommissionSettled === true ||
+    booking?.commissionStatus === 'PAID' ||
+    booking?.driverCommissionStatus === 'paid' ||
+    load?.partnerCommissionSettled === true ||
+    load?.commissionStatus === 'PAID'
+  ) {
+    return 'PAID';
   }
-  if (booking.partnerCommissionSettled) {
-    return res.json({ success: true, alreadySettled: true, message: 'Commission already settled for this booking.' });
+  if (
+    booking?.commissionStatus === 'VERIFICATION_PENDING' ||
+    booking?.driverCommissionStatus === 'verifying_utr' ||
+    load?.commissionStatus === 'VERIFICATION_PENDING'
+  ) {
+    return 'VERIFICATION_PENDING';
   }
+  return 'PENDING';
+}
 
-  const now = new Date().toISOString();
-  const utr = sanitizeText(req.body?.utr || booking.commissionUtr || booking.driverCommissionUtr || 'VERIFIED_ADMIN', 40).toUpperCase();
-  const updatedBooking = {
-    ...booking,
-    podVerified: true,
-    partnerCommissionSettled: true,
-    commissionUtr: utr,
-    driverCommissionUtr: utr,
-    driverCommissionStatus: 'paid',
-    driverCommissionPaidAt: now,
-    commissionSettledAt: now
-  };
-  await upsertSupabaseRecords('zuggi_bookings', [updatedBooking], { isAdmin: true });
-
-  // Recalculate unpaid commissions for partner/driver and unlock if all settled
+async function recalculatePartnerCommissionLock(partnerIds: string[]) {
+  if (partnerIds.length === 0) return;
   const allBookings = await listSupabaseTableData('zuggi_bookings', 1000);
-  const partnerIds = Array.from(new Set([booking.driverId, booking.transporterId].filter(Boolean).map(String)));
+  const allLoads = await listSupabaseTableData('zuggi_loads', 1000);
+  const bookingLoadIds = new Set(allBookings.map((b: any) => String(b.loadId || '')).filter(Boolean));
+
   for (const pid of partnerIds) {
     const partnerUser = await findSupabaseUserById(pid);
     if (!partnerUser) continue;
-    const remainingUnsettled = allBookings.filter((b: any) => {
-      if (String(b.id) === bookingId) return false;
+
+    const unsettledBookings = allBookings.filter((b: any) => {
       const isOwner = String(b.driverId) === pid || String(b.transporterId) === pid;
-      const isPodDone = Boolean(b.podVerified || b.status === 'completed');
-      return isOwner && isPodDone && !b.partnerCommissionSettled;
+      const isPodDone = Boolean(b.podVerified || b.status === 'completed' || b.status === 'delivered');
+      return isOwner && isPodDone && resolveServerCommissionStatus(b, null) !== 'PAID';
     });
-    const remainingAmount = remainingUnsettled.reduce(
-      (sum: number, b: any) => sum + Number(b.partnerCommissionAmount || b.platformCommissionInr || 0),
-      0
-    );
+
+    const standaloneUnsettledLoads = allLoads.filter((l: any) => {
+      if (bookingLoadIds.has(String(l.id))) return false;
+      const isOwner =
+        String(l.partnerId) === pid ||
+        String(l.assignedPartnerId) === pid ||
+        String(l.driverId) === pid ||
+        String(l.transporterId) === pid;
+      const st = String(l.status || '').toLowerCase();
+      const isDone = st === 'completed' || st === 'delivered';
+      return isOwner && isDone && resolveServerCommissionStatus(null, l) !== 'PAID';
+    });
+
+    const remainingAmount =
+      unsettledBookings.reduce(
+        (sum: number, b: any) =>
+          sum + Number(b.commissionAmountInr || b.partnerCommissionAmount || b.platformCommissionInr || Math.round(Number(b.totalAgreedAmountInr || 0) * 0.05)),
+        0
+      ) +
+      standaloneUnsettledLoads.reduce(
+        (sum: number, l: any) =>
+          sum + Number(l.commissionAmountInr || Math.round(Number(l.agreedAmountInr || l.estimatedPriceInr || 0) * 0.05)),
+        0
+      );
+
+    const hasUnpaid = unsettledBookings.length + standaloneUnsettledLoads.length > 0;
+    const nextAccountStatus =
+      !hasUnpaid && String(partnerUser.accountStatus || '').toLowerCase() === 'commission_hold'
+        ? 'verified'
+        : partnerUser.accountStatus;
+
     await upsertSupabaseRecords(
       'zuggi_users',
       [
         {
           ...partnerUser,
-          hasUnpaidCommission: remainingUnsettled.length > 0,
-          pendingCommissionAmount: remainingAmount
+          hasUnpaidCommission: hasUnpaid,
+          pendingCommissionAmount: remainingAmount,
+          ...(nextAccountStatus ? { accountStatus: nextAccountStatus } : {})
         }
       ],
       { isAdmin: true }
     );
   }
+}
+
+zuggiOpsRouter.get('/ops/admin/commissions', async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const bookings = await listSupabaseTableData('zuggi_bookings', 1000);
+  const users = await listSupabaseTableData('zuggi_users', 500);
+  const loads = await listSupabaseTableData('zuggi_loads', 1000);
+  const userMap = new Map<string, any>(users.map((u: any) => [String(u.id), u]));
+  const loadMap = new Map<string, any>(loads.map((l: any) => [String(l.id), l]));
+
+  const rows: any[] = [];
+  const seenLoadIds = new Set<string>();
+
+  for (const b of bookings) {
+    const podOk = Boolean(b.podVerified || b.status === 'completed' || b.status === 'delivered');
+    const load = loadMap.get(String(b.loadId));
+    const commStatus = resolveServerCommissionStatus(b, load);
+    if (!podOk && commStatus === 'PENDING') continue;
+    if (b.loadId) seenLoadIds.add(String(b.loadId));
+
+    const driver = userMap.get(String(b.driverId || b.transporterId || load?.partnerId || load?.assignedPartnerId));
+    const totalAgreed = Number(b.totalAgreedAmountInr || load?.agreedAmountInr || load?.estimatedPriceInr || 0);
+    const commAmt = Number(
+      b.commissionAmountInr ||
+        b.partnerCommissionAmount ||
+        b.platformCommissionInr ||
+        load?.commissionAmountInr ||
+        Math.round(totalAgreed * 0.05)
+    );
+
+    rows.push({
+      bookingId: b.id,
+      loadId: b.loadId || '',
+      trackingCode: load?.trackingCode || `ZUG-LD-${String(b.id).slice(-4).toUpperCase()}`,
+      route: `${load?.pickup?.city || b.pickup?.city || 'Origin'} → ${load?.delivery?.city || b.delivery?.city || 'Destination'}`,
+      partnerId: b.transporterId || b.driverId || load?.partnerId || '',
+      partnerName: driver?.name || load?.partnerName || load?.driverName || 'Partner',
+      partnerPhone: driver?.phone || load?.partnerMobile || load?.driverMobile || '',
+      totalAgreedAmountInr: totalAgreed,
+      commissionAmountInr: commAmt,
+      commissionStatus: commStatus,
+      commissionUtr: b.commissionUtr || b.driverCommissionUtr || load?.commissionUtr || '',
+      commissionReceiptUrl: b.commissionReceiptUrl || load?.commissionReceiptUrl || '',
+      commissionSubmittedAt: b.commissionSubmittedAt || load?.commissionSubmittedAt || '',
+      commissionPaidAt: b.commissionPaidAt || b.commissionSettledAt || load?.commissionPaidAt || '',
+      commissionRejectionReason: b.commissionRejectionReason || b.driverCommissionRejectionNote || load?.commissionRejectionReason || '',
+      partnerCommissionSettled: commStatus === 'PAID',
+      podVerified: Boolean(b.podVerified || load?.podVerified),
+      referralCode: load?.referralCode || b.referralCode || null,
+      completedAt: b.completedAt || load?.completedAt || b.createdAt
+    });
+  }
+
+  for (const load of loads) {
+    if (seenLoadIds.has(String(load.id))) continue;
+    const st = String(load.status || '').toLowerCase();
+    const commStatus = resolveServerCommissionStatus(null, load);
+    if (st !== 'completed' && st !== 'delivered' && commStatus === 'PENDING') continue;
+
+    const pid = String(load.partnerId || load.assignedPartnerId || load.driverId || '');
+    const driver = pid ? userMap.get(pid) : null;
+    const totalAgreed = Number(load.agreedAmountInr || load.estimatedPriceInr || 0);
+    const commAmt = Number(load.commissionAmountInr || Math.round(totalAgreed * 0.05));
+
+    rows.push({
+      bookingId: load.id,
+      loadId: load.id,
+      trackingCode: load.trackingCode || `ZUG-LD-${String(load.id).slice(-4).toUpperCase()}`,
+      route: `${load.pickup?.city || 'Origin'} → ${load.delivery?.city || 'Destination'}`,
+      partnerId: pid,
+      partnerName: driver?.name || load.partnerName || load.driverName || 'Partner',
+      partnerPhone: driver?.phone || load.partnerMobile || load.driverMobile || '',
+      totalAgreedAmountInr: totalAgreed,
+      commissionAmountInr: commAmt,
+      commissionStatus: commStatus,
+      commissionUtr: load.commissionUtr || '',
+      commissionReceiptUrl: load.commissionReceiptUrl || '',
+      commissionSubmittedAt: load.commissionSubmittedAt || '',
+      commissionPaidAt: load.commissionPaidAt || '',
+      commissionRejectionReason: load.commissionRejectionReason || '',
+      partnerCommissionSettled: commStatus === 'PAID',
+      podVerified: Boolean(load.podVerified || st === 'completed' || st === 'delivered'),
+      referralCode: load.referralCode || null,
+      completedAt: load.completedAt || load.createdAt
+    });
+  }
+
+  return res.json({ success: true, settlements: rows });
+});
+
+zuggiOpsRouter.post('/ops/admin/commissions/:bookingId/settle', async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const targetId = sanitizeText(req.params.bookingId, 80);
+  const explicitLoadId = sanitizeText(req.body?.loadId, 80);
+  let booking = await findSupabaseBookingById(targetId);
+  let loadRow = explicitLoadId ? await findSupabaseLoadById(explicitLoadId) : null;
+
+  if (!booking && explicitLoadId) {
+    const allBookings = await listSupabaseTableData('zuggi_bookings', 1000);
+    booking = allBookings.find((b: any) => String(b.loadId) === explicitLoadId) || null;
+  }
+  if (!loadRow && booking?.loadId) {
+    loadRow = await findSupabaseLoadById(String(booking.loadId));
+  }
+  if (!booking && !loadRow) {
+    loadRow = await findSupabaseLoadById(targetId);
+  }
+
+  if (!booking && !loadRow?.data) {
+    return res.status(404).json({ success: false, message: 'Trip or booking record not found.' });
+  }
+
+  const existingStatus = resolveServerCommissionStatus(booking, loadRow?.data);
+  if (existingStatus === 'PAID') {
+    return res.json({ success: true, alreadySettled: true, message: 'Commission is already marked PAID for this trip.' });
+  }
+
+  const now = new Date().toISOString();
+  const utr = sanitizeText(
+    req.body?.utr || booking?.commissionUtr || booking?.driverCommissionUtr || loadRow?.data?.commissionUtr || 'VERIFIED_ADMIN',
+    40
+  ).toUpperCase();
+
+  let updatedBooking: any = null;
+  if (booking) {
+    const agreed = Number(booking.totalAgreedAmountInr || loadRow?.data?.agreedAmountInr || 0);
+    const comm = Number(booking.commissionAmountInr || booking.partnerCommissionAmount || booking.platformCommissionInr || Math.round(agreed * 0.05));
+    updatedBooking = {
+      ...booking,
+      podVerified: true,
+      partnerCommissionSettled: true,
+      commissionStatus: 'PAID',
+      commissionAmountInr: comm,
+      partnerCommissionAmount: comm,
+      commissionUtr: utr,
+      driverCommissionUtr: utr,
+      driverCommissionStatus: 'paid',
+      driverCommissionPaidAt: now,
+      commissionPaidAt: now,
+      commissionSettledAt: now,
+      commissionRejectionReason: '',
+      driverCommissionRejectionNote: ''
+    };
+    await upsertSupabaseRecords('zuggi_bookings', [updatedBooking], { isAdmin: true });
+  }
+
+  let updatedLoad: any = null;
+  if (loadRow?.data) {
+    const l = loadRow.data;
+    const agreed = Number(l.agreedAmountInr || booking?.totalAgreedAmountInr || l.estimatedPriceInr || 0);
+    const comm = Number(l.commissionAmountInr || booking?.partnerCommissionAmount || booking?.platformCommissionInr || Math.round(agreed * 0.05));
+    updatedLoad = {
+      ...l,
+      agreedAmountInr: agreed,
+      commissionAmountInr: comm,
+      commissionStatus: 'PAID',
+      partnerCommissionSettled: true,
+      commissionUtr: utr,
+      commissionPaidAt: now,
+      commissionRejectionReason: ''
+    };
+    await upsertSupabaseRecords('zuggi_loads', [updatedLoad], { isAdmin: true });
+    memoryPublicLoads.set(String(updatedLoad.id), updatedLoad);
+  }
+
+  const partnerIds = Array.from(
+    new Set(
+      [
+        booking?.driverId,
+        booking?.transporterId,
+        loadRow?.data?.partnerId,
+        loadRow?.data?.assignedPartnerId,
+        loadRow?.data?.driverId
+      ]
+        .filter(Boolean)
+        .map(String)
+    )
+  );
+  await recalculatePartnerCommissionLock(partnerIds);
 
   // Trigger 1% Creator Earning if referral program is active & load has valid active creator referral_code
   let creatorEarningCreated: ZuggiCreatorEarningRecord | null = null;
   const settings = await loadAppSettings();
-  const loadRow = booking.loadId ? await findSupabaseLoadById(String(booking.loadId)) : null;
-  const load = loadRow?.data;
-  const refCode = normalizeReferralCode(load?.referralCode || booking.referralCode || '');
+  const load = updatedLoad || loadRow?.data;
+  const refCode = normalizeReferralCode(load?.referralCode || booking?.referralCode || '');
 
   if (settings.referral_program.active && refCode) {
     const creators = await listCreators();
     const creator = creators.find((c) => c.referralCode === refCode && c.status === 'ACTIVE');
     if (creator) {
       const existingEarnings = await listCreatorEarnings(creator.id);
-      const duplicate = existingEarnings.find((e) => e.bookingId === bookingId);
+      const duplicate = existingEarnings.find((e) => e.bookingId === (booking?.id || targetId));
       if (!duplicate) {
-        const loadAmt = Number(booking.totalAgreedAmountInr || 0);
+        const loadAmt = Number(booking?.totalAgreedAmountInr || load?.agreedAmountInr || load?.estimatedPriceInr || 0);
         const rate = settings.referral_program.commission_rate || 0.01;
         const commAmt = Math.round(loadAmt * rate);
         const eligibleDate = addDaysIso(now, settings.referral_program.payout_cycle_days || 15);
         creatorEarningCreated = await saveCreatorEarning({
-          id: `ce_${bookingId}`,
+          id: `ce_${booking?.id || targetId}`,
           creatorId: creator.id,
           referralCode: creator.referralCode,
-          bookingId,
-          loadId: String(booking.loadId || ''),
-          pickupCity: String(load?.pickup?.city || booking.pickup?.city || 'Origin'),
-          deliveryCity: String(load?.delivery?.city || booking.delivery?.city || 'Destination'),
+          bookingId: booking?.id || targetId,
+          loadId: String(load?.id || booking?.loadId || ''),
+          pickupCity: String(load?.pickup?.city || booking?.pickup?.city || 'Origin'),
+          deliveryCity: String(load?.delivery?.city || booking?.delivery?.city || 'Destination'),
           loadAmount: loadAmt,
           commissionRate: rate,
           commissionAmount: commAmt,
@@ -1276,10 +1611,87 @@ zuggiOpsRouter.post('/ops/admin/commissions/:bookingId/settle', async (req, res)
   return res.json({
     success: true,
     booking: updatedBooking,
+    load: updatedLoad,
     creatorEarningCreated,
     message: creatorEarningCreated
-      ? `Commission settled & partner unlocked! Credited ₹${creatorEarningCreated.commissionAmount.toLocaleString('en-IN')} to creator ${creatorEarningCreated.referralCode}.`
-      : 'Commission verified & settled! Partner load access unlocked.'
+      ? `Commission approved & marked PAID! Partner unlocked & credited ₹${creatorEarningCreated.commissionAmount.toLocaleString('en-IN')} to creator ${creatorEarningCreated.referralCode}.`
+      : 'Commission approved & marked PAID! Partner GST receipt unlocked and Load Board hold cleared.'
+  });
+});
+
+zuggiOpsRouter.post('/ops/admin/commissions/:bookingId/reject', async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const targetId = sanitizeText(req.params.bookingId, 80);
+  const explicitLoadId = sanitizeText(req.body?.loadId, 80);
+  const reason = sanitizeText(req.body?.reason, 300);
+
+  if (!reason || reason.length < 3) {
+    return res.status(400).json({ success: false, message: 'Please provide a clear rejection reason for the partner.' });
+  }
+
+  let booking = await findSupabaseBookingById(targetId);
+  let loadRow = explicitLoadId ? await findSupabaseLoadById(explicitLoadId) : null;
+
+  if (!booking && explicitLoadId) {
+    const allBookings = await listSupabaseTableData('zuggi_bookings', 1000);
+    booking = allBookings.find((b: any) => String(b.loadId) === explicitLoadId) || null;
+  }
+  if (!loadRow && booking?.loadId) {
+    loadRow = await findSupabaseLoadById(String(booking.loadId));
+  }
+  if (!booking && !loadRow) {
+    loadRow = await findSupabaseLoadById(targetId);
+  }
+
+  if (!booking && !loadRow?.data) {
+    return res.status(404).json({ success: false, message: 'Trip or booking record not found.' });
+  }
+
+  let updatedBooking: any = null;
+  if (booking) {
+    updatedBooking = {
+      ...booking,
+      commissionStatus: 'PENDING',
+      partnerCommissionSettled: false,
+      driverCommissionStatus: 'due',
+      commissionRejectionReason: reason,
+      driverCommissionRejectionNote: reason
+    };
+    await upsertSupabaseRecords('zuggi_bookings', [updatedBooking], { isAdmin: true });
+  }
+
+  let updatedLoad: any = null;
+  if (loadRow?.data) {
+    updatedLoad = {
+      ...loadRow.data,
+      commissionStatus: 'PENDING',
+      partnerCommissionSettled: false,
+      commissionRejectionReason: reason
+    };
+    await upsertSupabaseRecords('zuggi_loads', [updatedLoad], { isAdmin: true });
+    memoryPublicLoads.set(String(updatedLoad.id), updatedLoad);
+  }
+
+  const partnerIds = Array.from(
+    new Set(
+      [
+        booking?.driverId,
+        booking?.transporterId,
+        loadRow?.data?.partnerId,
+        loadRow?.data?.assignedPartnerId,
+        loadRow?.data?.driverId
+      ]
+        .filter(Boolean)
+        .map(String)
+    )
+  );
+  await recalculatePartnerCommissionLock(partnerIds);
+
+  return res.json({
+    success: true,
+    booking: updatedBooking,
+    load: updatedLoad,
+    message: `Commission proof rejected. Partner notified with reason: "${reason}".`
   });
 });
 

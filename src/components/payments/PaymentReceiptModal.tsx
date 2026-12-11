@@ -4,11 +4,9 @@ import {
   Printer,
   ShieldCheck,
   CheckCircle2,
-  Truck,
-  Clock
+  Truck
 } from 'lucide-react';
-import { Booking, PracticalPaymentMethod } from '../../types';
-import { logisticsStore } from '../../services/store';
+import { Booking } from '../../types';
 import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 
 interface PaymentReceiptModalProps {
@@ -16,45 +14,15 @@ interface PaymentReceiptModalProps {
   onClose: () => void;
 }
 
-function formatMethodLabel(method?: PracticalPaymentMethod, isAdvance = true): string {
-  if (method === 'upi') return 'UPI Transfer to Zuggi';
-  if (method === 'bank_transfer') return 'NEFT / IMPS Bank Transfer';
-  if (method === 'pay_driver_direct') return isAdvance ? 'Direct to Driver at Pickup' : 'Direct to Driver at Delivery';
-  if (method === 'online_gateway') return 'Online Payment Gateway';
-  return 'Not Paid Yet';
-}
-
-function formatStageStatus(status: Booking['paymentAdvanceStatus'], method?: PracticalPaymentMethod): string {
-  if (status === 'paid') return 'Paid & Verified';
-  if (status === 'processing') {
-    return method === 'pay_driver_direct' ? 'Pay Driver On-Site' : 'Verifying UTR';
-  }
-  return 'Unpaid';
-}
-
 export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
   booking,
   onClose
 }) => {
-  const transactions = logisticsStore.getPaymentTransactions(booking.id);
-  const business = logisticsStore.getBusinessPaymentSettings();
   const totalAgreedFare = Number(booking.totalAgreedAmountInr) || 0;
-  const advanceAmount = Number(booking.customerAdvanceAmountInr) || Math.round(totalAgreedFare * 0.90);
-  const balanceAmount = Number(booking.customerBalanceAmountInr) || Math.round(totalAgreedFare * 0.10);
-
-  const isAdvancePaid = booking.paymentAdvanceStatus === 'paid';
-  const isBalancePaid = booking.paymentBalanceStatus === 'paid';
-  const isAdvanceProcessing = booking.paymentAdvanceStatus === 'processing';
-  const isBalanceProcessing = booking.paymentBalanceStatus === 'processing';
-
-  const overallLabel =
-    isAdvancePaid && isBalancePaid
-      ? 'FULLY PAID'
-      : isAdvancePaid
-      ? 'ADVANCE PAID (90%)'
-      : isAdvanceProcessing
-      ? 'VERIFICATION PENDING'
-      : 'PAYMENT PENDING';
+  const isCompleted =
+    booking.status === 'completed' ||
+    booking.status === 'delivered' ||
+    booking.paymentStatus === 'completed';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
@@ -66,7 +34,7 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
               <ShieldCheck className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-white">Zuggi Freight Payment Receipt</h3>
+              <h3 className="text-sm font-bold text-white">Zuggi Freight Settlement Summary</h3>
               <p className="text-[11px] text-slate-400 font-mono">Booking #{booking.id}</p>
             </div>
           </div>
@@ -107,14 +75,10 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
             <div className="text-right space-y-0.5">
               <span
                 className={`text-[11px] font-bold uppercase ${
-                  isAdvancePaid && isBalancePaid
-                    ? 'text-emerald-400'
-                    : isAdvancePaid
-                    ? 'text-sky-400'
-                    : 'text-amber-400'
+                  isCompleted ? 'text-emerald-400' : 'text-amber-400'
                 }`}
               >
-                {overallLabel}
+                {isCompleted ? 'DELIVERED & SETTLED' : 'DIRECT / TO-PAY'}
               </span>
               <p className="text-[10px] text-slate-400">
                 Date: {new Date(booking.createdAt).toLocaleDateString('en-IN')}
@@ -143,133 +107,34 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
               </span>
             </div>
             <div>
-              <span className="text-[10px] text-slate-500 block">Payment Structure</span>
-              <span className="text-slate-200 font-semibold">90% Advance + 10% On Delivery</span>
+              <span className="text-[10px] text-slate-500 block">Payment Mode</span>
+              <span className="text-emerald-300 font-semibold">Direct Settlement / To-Pay on Delivery</span>
             </div>
           </div>
 
-          {/* 2-Step Payment Breakdown */}
-          <div className="space-y-2">
-            <h4 className="text-xs font-bold text-white uppercase tracking-wider">Payment Breakdown</h4>
-            <div className="border border-slate-800 rounded-xl overflow-hidden divide-y divide-slate-800 text-[11px]">
-              {/* Step 1: 90% Advance */}
-              <div className="p-3.5 bg-slate-950/70 flex items-center justify-between gap-3">
-                <div>
-                  <div className="font-bold text-slate-200 flex items-center gap-1.5">
-                    {isAdvancePaid ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                    ) : isAdvanceProcessing ? (
-                      <Clock className="w-4 h-4 text-amber-400 shrink-0" />
-                    ) : (
-                      <div className="w-4 h-4 rounded-full border border-slate-600 shrink-0" />
-                    )}
-                    <span>Step 1: 90% Advance (Before / At Pickup)</span>
-                  </div>
-                  <p className="text-[10px] text-slate-400 mt-0.5">
-                    Method: {formatMethodLabel(booking.advancePaymentMethod, true)}
-                    {booking.advancePaymentUtr ? ` · UTR: ${booking.advancePaymentUtr}` : ''}
-                  </p>
-                </div>
-                <div className="text-right shrink-0">
-                  <div className="font-mono tabular-nums font-bold text-sm text-white">
-                    ₹{advanceAmount.toLocaleString('en-IN')}
-                  </div>
-                  <span
-                    className={`text-[10px] uppercase font-bold ${
-                      isAdvancePaid
-                        ? 'text-emerald-400'
-                        : isAdvanceProcessing
-                        ? 'text-amber-400'
-                        : 'text-slate-400'
-                    }`}
-                  >
-                    {formatStageStatus(booking.paymentAdvanceStatus, booking.advancePaymentMethod)}
-                  </span>
-                </div>
-              </div>
-
-              {/* Step 2: 10% Balance */}
-              <div className="p-3.5 bg-slate-950/70 flex items-center justify-between gap-3">
-                <div>
-                  <div className="font-bold text-slate-200 flex items-center gap-1.5">
-                    {isBalancePaid ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                    ) : isBalanceProcessing ? (
-                      <Clock className="w-4 h-4 text-amber-400 shrink-0" />
-                    ) : (
-                      <div className="w-4 h-4 rounded-full border border-slate-600 shrink-0" />
-                    )}
-                    <span>Step 2: 10% Final Balance (On Delivery)</span>
-                  </div>
-                  <p className="text-[10px] text-slate-400 mt-0.5">
-                    Method: {formatMethodLabel(booking.balancePaymentMethod, false)}
-                    {booking.balancePaymentUtr ? ` · UTR: ${booking.balancePaymentUtr}` : ''}
-                  </p>
-                </div>
-                <div className="text-right shrink-0">
-                  <div className="font-mono tabular-nums font-bold text-sm text-white">
-                    ₹{balanceAmount.toLocaleString('en-IN')}
-                  </div>
-                  <span
-                    className={`text-[10px] uppercase font-bold ${
-                      isBalancePaid
-                        ? 'text-emerald-400'
-                        : isBalanceProcessing
-                        ? 'text-amber-400'
-                        : 'text-slate-400'
-                    }`}
-                  >
-                    {formatStageStatus(booking.paymentBalanceStatus, booking.balancePaymentMethod)}
-                  </span>
-                </div>
-              </div>
-
-              {/* Total */}
-              <div className="p-3.5 bg-slate-950 flex items-center justify-between font-bold">
-                <span className="text-white">Total Agreed Freight</span>
-                <span className="text-base font-extrabold text-white font-mono tabular-nums">
-                  ₹{totalAgreedFare.toLocaleString('en-IN')}
+          {/* Freight Summary */}
+          <div className="border border-slate-800 rounded-xl overflow-hidden divide-y divide-slate-800 text-[11px]">
+            <div className="p-4 bg-slate-950 flex items-center justify-between font-bold">
+              <div>
+                <span className="text-white block text-xs">Total Agreed Freight</span>
+                <span className="text-[10px] text-slate-400 font-normal">
+                  Settled directly between shipper and assigned fleet partner upon delivery &amp; e-POD
                 </span>
               </div>
+              <span className="text-lg font-extrabold text-emerald-400 font-mono tabular-nums">
+                ₹{totalAgreedFare.toLocaleString('en-IN')}
+              </span>
+            </div>
+            <div className="p-3 bg-slate-950/60 flex items-center gap-2 text-emerald-300 text-[11px]">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>Zero split-advance deductions. Transparent direct freight settlement.</span>
             </div>
           </div>
-
-          {/* Payment Activity Log */}
-          {transactions.length > 0 && (
-            <div className="space-y-2">
-              <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Payment Records</h4>
-              <div className="space-y-1.5">
-                {transactions.map((tx) => (
-                  <div
-                    key={tx.id}
-                    className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800 flex justify-between items-center gap-3 text-[11px]"
-                  >
-                    <div className="min-w-0">
-                      <span className="font-semibold text-slate-200 block truncate">
-                        {tx.type.replace(/_/g, ' ').toUpperCase()}
-                      </span>
-                      <span className="text-[10px] text-slate-500 block">
-                        {new Date(tx.timestamp).toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                    <div className="text-right font-mono tabular-nums shrink-0">
-                      <span className="text-emerald-400 font-bold block">
-                        ₹{tx.amountInr.toLocaleString('en-IN')}
-                      </span>
-                      <span className="text-[10px] text-slate-400 block">
-                        {tx.orderId} · {tx.status.toUpperCase()}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
 
           {/* Footer */}
           <div className="pt-3 border-t border-slate-800 text-[10px] text-slate-500 text-center space-y-1">
             <p>Reverse Charge Mechanism (RCM) applicable under GST for Road Transport of Goods.</p>
-            <p>Computer-generated payment record issued by {ZUGGI_BUSINESS_INFO.registeredEntityLine}.</p>
+            <p>Computer-generated freight summary issued by {ZUGGI_BUSINESS_INFO.registeredEntityLine}.</p>
           </div>
         </div>
       </div>

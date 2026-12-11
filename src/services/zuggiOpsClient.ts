@@ -1,5 +1,6 @@
 import { logisticsStore } from './store';
 import { sanitizeOversizedImagesInRecord } from './driveUpload';
+import { ZUGGI_OFFICIAL_UPI_ID, ZUGGI_UPI_PAYEE_NAME } from '../constants/businessRegistration';
 import type { AdminPermissionsMap, User, ZuggiAppSettings, ZuggiCreator, ZuggiCreatorEarning } from '../types';
 
 const CREATOR_TOKEN_KEY = 'zuggi_creator_token';
@@ -52,13 +53,20 @@ export interface LiveAdminTripRow {
 export interface AdminCommissionRow {
   bookingId: string;
   loadId: string;
+  trackingCode?: string;
   route: string;
   partnerId: string;
   partnerName: string;
   partnerPhone: string;
   totalAgreedAmountInr: number;
   commissionAmountInr: number;
+  commissionStatus?: 'PENDING' | 'VERIFICATION_PENDING' | 'PAID';
   commissionUtr: string;
+  commissionReceiptUrl?: string;
+  commissionSubmittedAt?: string;
+  commissionPaidAt?: string;
+  commissionRejectionReason?: string;
+  partnerCommissionSettled?: boolean;
   podVerified: boolean;
   referralCode: string | null;
   completedAt: string;
@@ -105,8 +113,8 @@ export const zuggiOpsClient = {
       platform_commission: { percent: 5 },
       referral_program: { active: true, commission_rate: 0.01, payout_cycle_days: 15 },
       upi_settlement: {
-        upi_id: 'zuggi.logistics@hdfcbank',
-        merchant_name: 'Zuggi Freight Logistics',
+        upi_id: ZUGGI_OFFICIAL_UPI_ID,
+        merchant_name: ZUGGI_UPI_PAYEE_NAME,
         support_phone: '+91 96789 44132'
       }
     };
@@ -188,12 +196,31 @@ export const zuggiOpsClient = {
     return res.json();
   },
 
-  async submitCommissionUtr(bookingId: string, utr: string): Promise<{ success: boolean; message?: string }> {
+  async submitCommissionUtr(
+    bookingId: string,
+    utr: string,
+    receiptUrl?: string,
+    loadId?: string
+  ): Promise<{ success: boolean; message?: string }> {
     const res = await fetch(`/api/ops/bookings/${encodeURIComponent(bookingId)}/submit-commission-utr`, {
       method: 'POST',
       credentials: 'include',
       headers: logisticsStore.buildAuthHeaders(true),
-      body: JSON.stringify({ utr })
+      body: JSON.stringify({ utr, receiptUrl, loadId })
+    });
+    return res.json();
+  },
+
+  async submitCommissionProof(payload: {
+    items: Array<{ bookingId?: string; loadId?: string }>;
+    utr: string;
+    receiptUrl?: string;
+  }): Promise<{ success: boolean; count?: number; message?: string }> {
+    const res = await fetch('/api/ops/partner/submit-commission-proof', {
+      method: 'POST',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify(payload)
     });
     return res.json();
   },
@@ -247,12 +274,30 @@ export const zuggiOpsClient = {
     return res.json();
   },
 
-  async settleAdminCommission(bookingId: string, utr?: string): Promise<{ success: boolean; message?: string }> {
+  async settleAdminCommission(
+    bookingId: string,
+    utr?: string,
+    loadId?: string
+  ): Promise<{ success: boolean; message?: string }> {
     const res = await fetch(`/api/ops/admin/commissions/${encodeURIComponent(bookingId)}/settle`, {
       method: 'POST',
       credentials: 'include',
       headers: logisticsStore.buildAuthHeaders(true),
-      body: JSON.stringify({ utr })
+      body: JSON.stringify({ utr, loadId })
+    });
+    return res.json();
+  },
+
+  async rejectAdminCommission(
+    bookingId: string,
+    reason: string,
+    loadId?: string
+  ): Promise<{ success: boolean; message?: string }> {
+    const res = await fetch(`/api/ops/admin/commissions/${encodeURIComponent(bookingId)}/reject`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: logisticsStore.buildAuthHeaders(true),
+      body: JSON.stringify({ reason, loadId })
     });
     return res.json();
   },

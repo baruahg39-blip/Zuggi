@@ -58,10 +58,16 @@ import {
   resolveLoadTrackingCode
 } from '../../utils/whatsappLoadHelper';
 import { isLoadOrBookingCancelled } from '../../utils/loadCancellation';
-import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
+import {
+  ZUGGI_BUSINESS_INFO,
+  ZUGGI_OFFICIAL_UPI_ID,
+  ZUGGI_UPI_PAYEE_NAME
+} from '../../constants/businessRegistration';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 import { formatIstDateTime } from '../../utils/dateTime';
 import { showToast } from '../shared/Toast';
+import { DocumentLightboxModal } from './DocumentLightboxModal';
+import { CommissionReceiptModal, type CommissionReceiptData } from '../shared/CommissionReceiptModal';
 
 // ============================================================================
 // MODULE 4 — ZUGGI FINANCE (Commission Ledger & Settlements)
@@ -74,7 +80,7 @@ interface AdminFinanceModuleProps {
   commissions: AdminCommissionRow[];
   appSettings: ZuggiAppSettings | null;
   canEdit: boolean;
-  initialFilter?: 'all' | 'pending' | 'settled';
+  initialFilter?: 'all' | 'verify' | 'pending' | 'settled';
   onViewInvoice?: (bookingId: string) => void;
   onRefresh: () => Promise<void> | void;
 }
@@ -87,11 +93,15 @@ type FinanceLedgerRow = {
   partnerId: string;
   partnerName: string;
   partnerPhone: string;
+  partnerCode?: string;
   freightAmountInr: number;
   commissionAmountInr: number;
   status: 'pending' | 'verifying_utr' | 'settled';
   utr: string;
+  receiptUrl: string;
+  submittedAt?: string;
   settledAt?: string;
+  rejectionReason?: string;
   tripDate: string;
 };
 
@@ -106,18 +116,26 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
   onViewInvoice,
   onRefresh
 }) => {
-  const [filter, setFilter] = useState<'all' | 'pending' | 'settled'>(initialFilter);
+  const [filter, setFilter] = useState<'all' | 'verify' | 'pending' | 'settled'>(initialFilter);
   const [search, setSearch] = useState('');
   const [settlingId, setSettlingId] = useState<string | null>(null);
   const [settleModalRow, setSettleModalRow] = useState<FinanceLedgerRow | null>(null);
   const [modalUtr, setModalUtr] = useState('');
   const [modalDate, setModalDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [modalNotes, setModalNotes] = useState('');
+  const [rejectModalRow, setRejectModalRow] = useState<FinanceLedgerRow | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [receiptPreviewRow, setReceiptPreviewRow] = useState<FinanceLedgerRow | null>(null);
+  const [gstReceiptData, setGstReceiptData] = useState<CommissionReceiptData | null>(null);
   const [commissionPercent, setCommissionPercent] = useState(
     String(appSettings?.platform_commission?.percent ?? 5)
   );
+  const configuredUpiRaw = appSettings?.upi_settlement?.upi_id?.trim();
   const [upiId, setUpiId] = useState(
-    appSettings?.upi_settlement?.upi_id || 'zuggi.logistics@hdfcbank'
+    configuredUpiRaw && configuredUpiRaw !== 'zuggi.logistics@hdfcbank'
+      ? configuredUpiRaw
+      : ZUGGI_OFFICIAL_UPI_ID
   );
   const [savingSettings, setSavingSettings] = useState(false);
 
@@ -134,30 +152,51 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
   }, [loads]);
 
   const effectivePercent = Number(appSettings?.platform_commission?.percent ?? 5) || 5;
-  const effectiveUpi = appSettings?.upi_settlement?.upi_id || upiId || 'zuggi.logistics@hdfcbank';
+  const effectiveUpi =
+    (appSettings?.upi_settlement?.upi_id && appSettings.upi_settlement.upi_id !== 'zuggi.logistics@hdfcbank'
+      ? appSettings.upi_settlement.upi_id
+      : upiId) || ZUGGI_OFFICIAL_UPI_ID;
 
-  // Combine bookings + server commission rows into unified trip-wise ledger
+  // Combine bookings + server commission rows + standalone completed loads into unified trip-wise ledger
   const ledgerRows = useMemo(() => {
     const map = new Map<string, FinanceLedgerRow>();
+    const seenLoadIds = new Set<string>();
 
     for (const b of bookings) {
       const linkedLoad = loadById.get(b.loadId);
       if (isLoadOrBookingCancelled(b) || (linkedLoad && isLoadOrBookingCancelled(linkedLoad))) {
         continue;
       }
+      if (b.loadId) seenLoadIds.add(String(b.loadId));
       const partner = userById.get(b.driverId) || userById.get(b.transporterId);
-      const freight = Number(b.totalAgreedAmountInr || linkedLoad?.targetBudgetInr || 0);
+      const freight = Number(b.totalAgreedAmountInr || linkedLoad?.agreedAmountInr || linkedLoad?.targetBudgetInr || 0);
       const comm =
-        Number(b.partnerCommissionAmount ?? b.platformCommissionInr ?? b.driverCommissionDueInr ?? 0) ||
-        Math.round((freight * effectivePercent) / 100);
+        Number(
+          b.commissionAmountInr ??
+            b.partnerCommissionAmount ??
+            b.platformCommissionInr ??
+            b.driverCommissionDueInr ??
+            linkedLoad?.commissionAmountInr ??
+            0
+        ) || Math.round((freight * effectivePercent) / 100);
       const settled =
         Boolean(b.partnerCommissionSettled) ||
+        b.commissionStatus === 'PAID' ||
         b.driverCommissionStatus === 'paid' ||
-        b.driverCommissionStatus === 'adjusted_in_payout';
-      const utr = b.commissionUtr || b.driverCommissionUtr || '';
+        b.driverCommissionStatus === 'adjusted_in_payout' ||
+        Boolean(linkedLoad?.partnerCommissionSettled) ||
+        linkedLoad?.commissionStatus === 'PAID';
+      const utr = b.commissionUtr || b.driverCommissionUtr || linkedLoad?.commissionUtr || '';
+      const receiptUrl = b.commissionReceiptUrl || linkedLoad?.commissionReceiptUrl || '';
+      const isVerifying =
+        !settled &&
+        (b.commissionStatus === 'VERIFICATION_PENDING' ||
+          b.driverCommissionStatus === 'verifying_utr' ||
+          linkedLoad?.commissionStatus === 'VERIFICATION_PENDING' ||
+          Boolean(receiptUrl));
       const status: 'pending' | 'verifying_utr' | 'settled' = settled
         ? 'settled'
-        : utr || b.driverCommissionStatus === 'verifying_utr'
+        : isVerifying
         ? 'verifying_utr'
         : 'pending';
       const trackingCode = linkedLoad ? resolveLoadTrackingCode(linkedLoad) : b.id;
@@ -175,45 +214,122 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
           (linkedLoad as any)?.driverMobile ||
           (linkedLoad as any)?.assignedPartnerPhone ||
           '',
+        partnerCode: partner ? resolveDisplayPartnerId(partner) : undefined,
         freightAmountInr: freight,
         commissionAmountInr: comm,
         status,
         utr,
-        settledAt: b.commissionSettledAt,
+        receiptUrl,
+        submittedAt: b.commissionSubmittedAt || linkedLoad?.commissionSubmittedAt,
+        settledAt: b.commissionPaidAt || b.commissionSettledAt || linkedLoad?.commissionPaidAt,
+        rejectionReason: b.commissionRejectionReason || b.driverCommissionRejectionNote || linkedLoad?.commissionRejectionReason,
         tripDate: b.completedAt || b.createdAt
       });
     }
 
     for (const c of commissions) {
       const existing = map.get(c.bookingId);
+      const linkedLoad = loadById.get(c.loadId);
+      if (linkedLoad && isLoadOrBookingCancelled(linkedLoad)) continue;
+      if (c.loadId) seenLoadIds.add(String(c.loadId));
+
+      const statusFromServer: 'pending' | 'verifying_utr' | 'settled' =
+        c.commissionStatus === 'PAID' || c.partnerCommissionSettled
+          ? 'settled'
+          : c.commissionStatus === 'VERIFICATION_PENDING' || Boolean(c.commissionReceiptUrl) || Boolean(c.commissionUtr)
+          ? 'verifying_utr'
+          : 'pending';
+
       if (!existing) {
-        const linkedLoad = loadById.get(c.loadId);
-        if (linkedLoad && isLoadOrBookingCancelled(linkedLoad)) continue;
+        const partner = userById.get(c.partnerId);
         map.set(c.bookingId, {
           bookingId: c.bookingId,
           loadId: c.loadId,
-          trackingCode: linkedLoad ? resolveLoadTrackingCode(linkedLoad) : c.bookingId,
+          trackingCode: c.trackingCode || (linkedLoad ? resolveLoadTrackingCode(linkedLoad) : c.bookingId),
           route: c.route,
           partnerId: c.partnerId,
           partnerName: c.partnerName,
           partnerPhone: c.partnerPhone,
+          partnerCode: partner ? resolveDisplayPartnerId(partner) : undefined,
           freightAmountInr: c.totalAgreedAmountInr,
           commissionAmountInr: c.commissionAmountInr,
-          status: c.commissionUtr ? 'verifying_utr' : 'pending',
+          status: statusFromServer,
           utr: c.commissionUtr || '',
+          receiptUrl: c.commissionReceiptUrl || '',
+          submittedAt: c.commissionSubmittedAt,
+          settledAt: c.commissionPaidAt,
+          rejectionReason: c.commissionRejectionReason,
           tripDate: c.completedAt
+        });
+      } else {
+        // Merge any fresh server receiptUrl / status onto booking row
+        map.set(c.bookingId, {
+          ...existing,
+          utr: c.commissionUtr || existing.utr,
+          receiptUrl: c.commissionReceiptUrl || existing.receiptUrl,
+          submittedAt: c.commissionSubmittedAt || existing.submittedAt,
+          settledAt: c.commissionPaidAt || existing.settledAt,
+          rejectionReason: c.commissionRejectionReason ?? existing.rejectionReason,
+          status: existing.status === 'settled' ? 'settled' : statusFromServer
         });
       }
     }
 
-    return Array.from(map.values()).sort(
-      (a, b) => new Date(b.tripDate || 0).getTime() - new Date(a.tripDate || 0).getTime()
-    );
-  }, [bookings, commissions, loadById, userById, effectivePercent]);
+    for (const load of loads) {
+      if (seenLoadIds.has(String(load.id)) || isLoadOrBookingCancelled(load)) continue;
+      const st = String(load.status || '').toLowerCase();
+      const hasCommActivity =
+        load.commissionStatus === 'VERIFICATION_PENDING' ||
+        load.commissionStatus === 'PAID' ||
+        Boolean(load.commissionReceiptUrl) ||
+        Boolean(load.commissionUtr);
+      if (st !== 'completed' && st !== 'delivered' && !hasCommActivity) continue;
+
+      const anyLoad = load as any;
+      const pid = String(anyLoad.partnerId || anyLoad.assignedPartnerId || anyLoad.driverId || '');
+      const partner = pid ? userById.get(pid) : undefined;
+      const freight = Number(load.agreedAmountInr || load.targetBudgetInr || load.estimatedPriceInr || 0);
+      const comm = Number(load.commissionAmountInr || Math.round((freight * effectivePercent) / 100));
+      const status: 'pending' | 'verifying_utr' | 'settled' =
+        load.partnerCommissionSettled || load.commissionStatus === 'PAID'
+          ? 'settled'
+          : load.commissionStatus === 'VERIFICATION_PENDING' || Boolean(load.commissionReceiptUrl)
+          ? 'verifying_utr'
+          : 'pending';
+
+      map.set(load.id, {
+        bookingId: load.id,
+        loadId: load.id,
+        trackingCode: resolveLoadTrackingCode(load),
+        route: `${load.pickup?.city || 'Origin'} → ${load.delivery?.city || 'Drop'}`,
+        partnerId: pid,
+        partnerName: partner?.name || anyLoad.partnerName || anyLoad.driverName || 'Partner',
+        partnerPhone: partner?.phone || anyLoad.partnerMobile || anyLoad.driverMobile || '',
+        partnerCode: partner ? resolveDisplayPartnerId(partner) : undefined,
+        freightAmountInr: freight,
+        commissionAmountInr: comm,
+        status,
+        utr: load.commissionUtr || '',
+        receiptUrl: load.commissionReceiptUrl || '',
+        submittedAt: load.commissionSubmittedAt,
+        settledAt: load.commissionPaidAt,
+        rejectionReason: load.commissionRejectionReason,
+        tripDate: load.completedAt || load.createdAt
+      });
+    }
+
+    return Array.from(map.values()).sort((a, b) => {
+      // Float VERIFICATION_PENDING rows to the top so Admin sees proofs awaiting review first
+      if (a.status === 'verifying_utr' && b.status !== 'verifying_utr') return -1;
+      if (b.status === 'verifying_utr' && a.status !== 'verifying_utr') return 1;
+      return new Date(b.tripDate || 0).getTime() - new Date(a.tripDate || 0).getTime();
+    });
+  }, [bookings, commissions, loads, loadById, userById, effectivePercent]);
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return ledgerRows.filter((row) => {
+      if (filter === 'verify' && row.status !== 'verifying_utr') return false;
       if (filter === 'pending' && row.status === 'settled') return false;
       if (filter === 'settled' && row.status !== 'settled') return false;
       if (!q) return true;
@@ -230,13 +346,19 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
   }, [ledgerRows, filter, search]);
 
   const totals = useMemo(() => {
+    const verifyRows = ledgerRows.filter((r) => r.status === 'verifying_utr');
     const pendingSum = ledgerRows
       .filter((r) => r.status !== 'settled')
       .reduce((acc, r) => acc + r.commissionAmountInr, 0);
     const settledSum = ledgerRows
       .filter((r) => r.status === 'settled')
       .reduce((acc, r) => acc + r.commissionAmountInr, 0);
-    return { pendingSum, settledSum };
+    return {
+      verifyCount: verifyRows.length,
+      verifySum: verifyRows.reduce((acc, r) => acc + r.commissionAmountInr, 0),
+      pendingSum,
+      settledSum
+    };
   }, [ledgerRows]);
 
   const openSettleModal = (row: FinanceLedgerRow) => {
@@ -246,34 +368,42 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
     setModalNotes('');
   };
 
-  const handleConfirmMarkSettled = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canEdit || !settleModalRow || settlingId) return;
-    const row = settleModalRow;
-    const utr = modalUtr.trim();
-    if (!utr || utr.length < 4) {
-      showToast('Enter a valid UTR / UPI reference number (at least 4 characters).', 'error');
-      return;
-    }
-    const settledIso = modalDate
-      ? new Date(`${modalDate}T12:00:00+05:30`).toISOString()
-      : new Date().toISOString();
-
+  const executeApproveAndMarkPaid = async (row: FinanceLedgerRow, utrValue: string, settledIso: string, notes?: string) => {
     setSettlingId(row.bookingId);
     try {
-      const apiRes = await zuggiOpsClient.settleAdminCommission(row.bookingId, utr).catch(() => ({
-        success: false
-      }));
-      await zuggiOpsClient
-        .patchAdminEntity('zuggi_bookings', row.bookingId, {
-          partnerCommissionSettled: true,
-          driverCommissionStatus: 'paid',
-          commissionUtr: utr,
-          driverCommissionUtr: utr,
-          commissionSettledAt: settledIso,
-          ...(modalNotes.trim() ? { commissionSettlementNote: modalNotes.trim() } : {})
-        })
-        .catch(() => null);
+      const apiRes = await zuggiOpsClient
+        .settleAdminCommission(row.bookingId, utrValue, row.loadId || undefined)
+        .catch(() => ({ success: false }));
+
+      // Ensure both booking and load records stay completely synchronized
+      if (row.bookingId && row.bookingId !== row.loadId) {
+        await zuggiOpsClient
+          .patchAdminEntity('zuggi_bookings', row.bookingId, {
+            partnerCommissionSettled: true,
+            commissionStatus: 'PAID',
+            driverCommissionStatus: 'paid',
+            commissionUtr: utrValue,
+            driverCommissionUtr: utrValue,
+            commissionPaidAt: settledIso,
+            commissionSettledAt: settledIso,
+            commissionRejectionReason: '',
+            driverCommissionRejectionNote: '',
+            ...(notes ? { commissionSettlementNote: notes } : {})
+          })
+          .catch(() => null);
+      }
+
+      if (row.loadId) {
+        await zuggiOpsClient
+          .patchAdminEntity('zuggi_loads', row.loadId, {
+            partnerCommissionSettled: true,
+            commissionStatus: 'PAID',
+            commissionUtr: utrValue,
+            commissionPaidAt: settledIso,
+            commissionRejectionReason: ''
+          })
+          .catch(() => null);
+      }
 
       // Clear partner hold if no other pending commissions remain for that partner
       const remainingPending = ledgerRows.filter(
@@ -292,17 +422,79 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
           })
           .catch(() => null);
       }
+
       await logisticsStore.forceLiveRefresh();
       await onRefresh();
       setSettleModalRow(null);
+      setReceiptPreviewRow(null);
       showToast(
         apiRes.success
-          ? `Commission collected for ${row.trackingCode} (UTR: ${utr}).`
-          : `Commission recorded as collected for ${row.trackingCode} (UTR: ${utr}).`,
+          ? `Approved & marked PAID for ${row.trackingCode} (UTR: ${utrValue}). Partner hold cleared & GST Receipt unlocked.`
+          : `Commission recorded as PAID for ${row.trackingCode} (UTR: ${utrValue}).`,
         'success'
       );
     } finally {
       setSettlingId(null);
+    }
+  };
+
+  const handleConfirmMarkSettled = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEdit || !settleModalRow || settlingId) return;
+    const utr = modalUtr.trim().toUpperCase();
+    if (!utr || utr.length < 4) {
+      showToast('Enter a valid UTR / UPI reference number (at least 4 characters).', 'error');
+      return;
+    }
+    const settledIso = modalDate
+      ? new Date(`${modalDate}T12:00:00+05:30`).toISOString()
+      : new Date().toISOString();
+    await executeApproveAndMarkPaid(settleModalRow, utr, settledIso, modalNotes.trim() || undefined);
+  };
+
+  const handleConfirmRejectProof = async (row: FinanceLedgerRow, reasonText: string) => {
+    const cleanedReason = reasonText.trim();
+    if (!canEdit || cleanedReason.length < 3) {
+      showToast('Enter a clear rejection reason (at least 3 characters).', 'error');
+      return;
+    }
+    setRejectingId(row.bookingId);
+    try {
+      const apiRes = await zuggiOpsClient
+        .rejectAdminCommission(row.bookingId, cleanedReason, row.loadId || undefined)
+        .catch(() => ({ success: false, message: '' }));
+
+      if (!apiRes.success) {
+        if (row.bookingId && row.bookingId !== row.loadId) {
+          await zuggiOpsClient
+            .patchAdminEntity('zuggi_bookings', row.bookingId, {
+              commissionStatus: 'PENDING',
+              partnerCommissionSettled: false,
+              driverCommissionStatus: 'due',
+              commissionRejectionReason: cleanedReason,
+              driverCommissionRejectionNote: cleanedReason
+            })
+            .catch(() => null);
+        }
+        if (row.loadId) {
+          await zuggiOpsClient
+            .patchAdminEntity('zuggi_loads', row.loadId, {
+              commissionStatus: 'PENDING',
+              partnerCommissionSettled: false,
+              commissionRejectionReason: cleanedReason
+            })
+            .catch(() => null);
+        }
+      }
+
+      await logisticsStore.forceLiveRefresh();
+      await onRefresh();
+      setRejectModalRow(null);
+      setRejectReason('');
+      setReceiptPreviewRow(null);
+      showToast(`Commission proof rejected for ${row.trackingCode}. Partner can re-submit proof.`, 'info');
+    } finally {
+      setRejectingId(null);
     }
   };
 
@@ -319,13 +511,13 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
       const res = await zuggiOpsClient.updateAppSettings({
         platform_commission: { percent: pct },
         upi_settlement: {
-          upi_id: upiId.trim(),
-          merchant_name: appSettings?.upi_settlement?.merchant_name || 'Zuggi Freight Logistics',
+          upi_id: upiId.trim() || ZUGGI_OFFICIAL_UPI_ID,
+          merchant_name: ZUGGI_UPI_PAYEE_NAME,
           support_phone: appSettings?.upi_settlement?.support_phone || '+91 96789 44132'
         }
       });
       if (res.success) {
-        showToast('Commission rate & UPI settlement ID updated.', 'success');
+        showToast('Commission rate & Zuggi UPI settlement ID updated.', 'success');
         await onRefresh();
       } else {
         showToast(res.message || 'Failed to update settings.', 'error');
@@ -341,14 +533,22 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
       <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-6">
           <div>
-            <span className="text-[11px] font-medium text-slate-500 block">Pending Collection</span>
+            <span className="text-[11px] font-medium text-amber-700 block">Awaiting Verification</span>
+            <span className="text-lg font-bold font-mono tabular-nums text-amber-700">
+              ₹{Math.round(totals.verifySum).toLocaleString('en-IN')}{' '}
+              <span className="text-xs font-sans font-semibold text-amber-600">({totals.verifyCount})</span>
+            </span>
+          </div>
+          <div className="h-8 w-px bg-slate-200 hidden sm:block" />
+          <div>
+            <span className="text-[11px] font-medium text-slate-500 block">Total Unsettled</span>
             <span className="text-lg font-bold font-mono tabular-nums text-rose-700">
               ₹{Math.round(totals.pendingSum).toLocaleString('en-IN')}
             </span>
           </div>
           <div className="h-8 w-px bg-slate-200 hidden sm:block" />
           <div>
-            <span className="text-[11px] font-medium text-slate-500 block">Settled Commission</span>
+            <span className="text-[11px] font-medium text-slate-500 block">Paid Commission</span>
             <span className="text-lg font-bold font-mono tabular-nums text-emerald-700">
               ₹{Math.round(totals.settledSum).toLocaleString('en-IN')}
             </span>
@@ -394,19 +594,32 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
       {/* Filter & Search Bar */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-            {(['all', 'pending', 'settled'] as const).map((tab) => (
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            {(['all', 'verify', 'pending', 'settled'] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
                 onClick={() => setFilter(tab)}
-                className={`px-3 py-1 text-xs font-semibold rounded-md transition cursor-pointer ${
+                className={`px-3 py-1 text-xs font-semibold rounded-md transition cursor-pointer inline-flex items-center gap-1.5 ${
                   filter === tab
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {tab === 'all' ? 'All Trips' : tab === 'pending' ? 'Pending Recovery' : 'Settled'}
+                <span>
+                  {tab === 'all'
+                    ? 'All Trips'
+                    : tab === 'verify'
+                    ? 'Verify Payment'
+                    : tab === 'pending'
+                    ? 'Pending Recovery'
+                    : 'Paid'}
+                </span>
+                {tab === 'verify' && totals.verifyCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-extrabold leading-none">
+                    {totals.verifyCount}
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -416,7 +629,7 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search booking, partner, route, UTR..."
+              placeholder="Search tracking ID, partner, route, UTR..."
               className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-900 focus:outline-none focus:border-[#E83E83]"
             />
           </div>
@@ -427,19 +640,19 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
             {ZUGGI_BUSINESS_INFO.tradeName} · GSTIN: <span className="font-mono">{ZUGGI_BUSINESS_INFO.gstin}</span> · Udyam:{' '}
             <span className="font-mono">{ZUGGI_BUSINESS_INFO.udyamNumber}</span>
           </span>
-          <span className="text-slate-500">All GST Invoices / Bilty auto-branded with official Zuggi registration</span>
+          <span className="text-slate-500">All GST Commission Receipts &amp; Bilty auto-branded with official Zuggi registration</span>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
-                <th className="py-2.5 px-4 whitespace-nowrap">Tracking / Booking ID</th>
+                <th className="py-2.5 px-4 whitespace-nowrap">Tracking / Trip ID</th>
                 <th className="py-2.5 px-4 whitespace-nowrap">Partner</th>
-                <th className="py-2.5 px-4 whitespace-nowrap text-right">Total Freight (₹)</th>
+                <th className="py-2.5 px-4 whitespace-nowrap text-right">Total Trip Freight (₹)</th>
                 <th className="py-2.5 px-4 whitespace-nowrap text-right">Zuggi Commission (₹)</th>
-                <th className="py-2.5 px-4 whitespace-nowrap">Commission Status</th>
-                <th className="py-2.5 px-4 whitespace-nowrap text-right">Actions &amp; GST Invoice</th>
+                <th className="py-2.5 px-4 whitespace-nowrap">Payment Proof &amp; Status</th>
+                <th className="py-2.5 px-4 whitespace-nowrap text-right">Verification &amp; Receipts</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -460,12 +673,20 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
                     commissionAmountInr: row.commissionAmountInr,
                     upiId: effectiveUpi
                   });
+                  const isVerifyPending = row.status === 'verifying_utr';
                   return (
-                    <tr key={row.bookingId} className="hover:bg-slate-50/80">
+                    <tr
+                      key={row.bookingId}
+                      className={
+                        isVerifyPending
+                          ? 'bg-amber-50/75 hover:bg-amber-50 transition'
+                          : 'hover:bg-slate-50/80 transition'
+                      }
+                    >
                       <td className="py-2.5 px-4 whitespace-nowrap">
                         <div className="font-mono font-bold text-slate-900">{row.trackingCode}</div>
                         <div className="text-[11px] text-slate-500">
-                          {row.route} · <span className="font-mono">{row.bookingId}</span>
+                          {row.route}
                         </div>
                       </td>
                       <td className="py-2.5 px-4 whitespace-nowrap">
@@ -480,10 +701,13 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
                       </td>
                       <td className="py-2.5 px-4 whitespace-nowrap">
                         {row.status === 'settled' ? (
-                          <div>
-                            <span className="font-bold text-emerald-700">Collected</span>
+                          <div className="space-y-0.5">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase">
+                              <CheckCircle2 className="w-3 h-3" />
+                              PAID
+                            </span>
                             {row.utr && (
-                              <div className="text-[10px] font-mono text-slate-500">UTR: {row.utr}</div>
+                              <div className="text-[10px] font-mono text-slate-600">UTR: {row.utr}</div>
                             )}
                             {row.settledAt && (
                               <div className="text-[10px] text-slate-400">
@@ -491,54 +715,129 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
                               </div>
                             )}
                           </div>
-                        ) : row.status === 'verifying_utr' ? (
-                          <div>
-                            <span className="font-bold text-amber-700">Verifying UTR</span>
+                        ) : isVerifyPending ? (
+                          <div className="space-y-1">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-extrabold uppercase shadow-2xs">
+                              <AlertTriangle className="w-3 h-3" />
+                              Verify Payment
+                            </span>
                             {row.utr && (
-                              <div className="text-[10px] font-mono text-slate-500">{row.utr}</div>
+                              <div className="text-[10px] font-mono font-bold text-amber-950">UTR: {row.utr}</div>
+                            )}
+                            {row.receiptUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setReceiptPreviewRow(row)}
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#F97316] hover:underline cursor-pointer"
+                              >
+                                <Eye className="w-3 h-3" />
+                                <span>Preview Receipt</span>
+                              </button>
                             )}
                           </div>
                         ) : (
-                          <span className="font-bold text-rose-700">Pending</span>
+                          <div className="space-y-0.5">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[10px] font-extrabold uppercase">
+                              PENDING
+                            </span>
+                            {row.rejectionReason && (
+                              <div className="text-[10px] text-rose-700 max-w-[180px] truncate" title={row.rejectionReason}>
+                                Rejected: {row.rejectionReason}
+                              </div>
+                            )}
+                          </div>
                         )}
                       </td>
                       <td className="py-2.5 px-4 whitespace-nowrap text-right">
-                        <div className="inline-flex items-center gap-1.5 justify-end">
-                          {onViewInvoice && (
+                        <div className="inline-flex flex-wrap items-center gap-1.5 justify-end">
+                          {row.receiptUrl && (
                             <button
                               type="button"
-                              onClick={() => onViewInvoice(row.bookingId)}
-                              className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                              title="Download GST Invoice / Bilty"
+                              onClick={() => setReceiptPreviewRow(row)}
+                              className="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              title="Inspect Uploaded UPI Screenshot"
                             >
-                              <FileText className="w-3.5 h-3.5 text-slate-500" />
-                              <span>GST Invoice / Bilty</span>
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>Receipt</span>
                             </button>
                           )}
+
                           {row.status === 'settled' ? (
-                            <span className="px-2 py-1 text-[11px] font-semibold text-emerald-700 inline-flex items-center gap-1">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>Reconciled</span>
-                            </span>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setGstReceiptData({
+                                    bookingId: row.bookingId,
+                                    loadId: row.loadId,
+                                    trackingCode: row.trackingCode,
+                                    route: row.route,
+                                    tripDate: row.tripDate,
+                                    paidAt: row.settledAt,
+                                    partnerName: row.partnerName,
+                                    partnerPhone: row.partnerPhone,
+                                    partnerCode: row.partnerCode,
+                                    totalFreightInr: row.freightAmountInr,
+                                    commissionAmountInr: row.commissionAmountInr,
+                                    commissionUtr: row.utr
+                                  })
+                                }
+                                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                title="Download Zuggi GST Commission Receipt"
+                              >
+                                <FileText className="w-3.5 h-3.5" />
+                                <span>GST Commission Receipt</span>
+                              </button>
+                              {onViewInvoice && (
+                                <button
+                                  type="button"
+                                  onClick={() => onViewInvoice(row.bookingId)}
+                                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                  title="Download GST Invoice / Bilty"
+                                >
+                                  <FileText className="w-3.5 h-3.5 text-slate-500" />
+                                  <span>Bilty</span>
+                                </button>
+                              )}
+                            </>
                           ) : (
                             <>
-                              <a
-                                href={reminderUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="px-2.5 py-1.5 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white text-[11px] font-bold inline-flex items-center gap-1"
-                                title="Send WhatsApp Commission Reminder"
-                              >
-                                <WhatsAppIcon className="w-3.5 h-3.5" />
-                                <span>Remind</span>
-                              </a>
+                              {isVerifyPending && canEdit && (
+                                <button
+                                  type="button"
+                                  disabled={rejectingId === row.bookingId}
+                                  onClick={() => {
+                                    setRejectModalRow(row);
+                                    setRejectReason('');
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-800 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                >
+                                  Reject Proof
+                                </button>
+                              )}
+                              {!isVerifyPending && (
+                                <a
+                                  href={reminderUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2.5 py-1.5 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white text-[11px] font-bold inline-flex items-center gap-1"
+                                  title="Send WhatsApp Commission Reminder"
+                                >
+                                  <WhatsAppIcon className="w-3.5 h-3.5" />
+                                  <span>Remind</span>
+                                </a>
+                              )}
                               <button
                                 type="button"
                                 disabled={!canEdit || settlingId === row.bookingId}
                                 onClick={() => openSettleModal(row)}
-                                className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-black disabled:opacity-50 text-white text-[11px] font-semibold cursor-pointer"
+                                className={`px-2.5 py-1.5 rounded-lg disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer ${
+                                  isVerifyPending
+                                    ? 'bg-emerald-600 hover:bg-emerald-700 shadow-xs'
+                                    : 'bg-slate-900 hover:bg-black'
+                                }`}
                               >
-                                Mark Commission Collected
+                                {isVerifyPending ? 'Approve & Mark Paid' : 'Mark Paid'}
                               </button>
                             </>
                           )}
@@ -553,7 +852,7 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
         </div>
       </div>
 
-      {/* Mark Commission Collected Modal */}
+      {/* Approve & Mark Paid Modal */}
       {settleModalRow && (
         <div
           className="fixed inset-0 z-[130] bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
@@ -570,7 +869,7 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
                   {settleModalRow.trackingCode} · {settleModalRow.bookingId}
                 </div>
                 <h3 className="text-sm font-bold text-white mt-0.5">
-                  Mark Commission Collected
+                  Approve &amp; Mark Commission Paid
                 </h3>
               </div>
               <button
@@ -589,24 +888,47 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
                   <div className="text-[11px] text-slate-500">{settleModalRow.route}</div>
                 </div>
                 <div className="text-right">
-                  <div className="text-[10px] uppercase font-bold text-slate-500">Commission Due</div>
+                  <div className="text-[10px] uppercase font-bold text-slate-500">Zuggi Commission</div>
                   <div className="text-sm font-black font-mono text-emerald-700">
                     ₹{Math.round(settleModalRow.commissionAmountInr).toLocaleString('en-IN')}
                   </div>
                 </div>
               </div>
 
+              {settleModalRow.receiptUrl && (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <img
+                      src={settleModalRow.receiptUrl}
+                      alt="UPI payment receipt thumbnail"
+                      referrerPolicy="no-referrer"
+                      className="w-10 h-10 rounded-lg object-cover border border-amber-300 bg-white shrink-0"
+                    />
+                    <span className="text-[11px] font-semibold text-amber-950 truncate">
+                      Partner UPI screenshot attached
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setReceiptPreviewRow(settleModalRow)}
+                    className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold shrink-0 cursor-pointer"
+                  >
+                    Zoom Receipt
+                  </button>
+                </div>
+              )}
+
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  UTR / UPI Reference Number <span className="text-rose-600">*</span>
+                  Verified UPI UTR / Reference Number <span className="text-rose-600">*</span>
                 </label>
                 <input
                   type="text"
                   required
                   value={modalUtr}
-                  onChange={(e) => setModalUtr(e.target.value)}
-                  placeholder="e.g. 423198745120 / UPI-REF"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-[#E83E83]"
+                  onChange={(e) => setModalUtr(e.target.value.toUpperCase())}
+                  placeholder="e.g. 423198745120"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono uppercase text-slate-900 focus:outline-none focus:border-[#E83E83]"
                 />
               </div>
 
@@ -631,7 +953,7 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
                   type="text"
                   value={modalNotes}
                   onChange={(e) => setModalNotes(e.target.value)}
-                  placeholder="e.g. Verified on HDFC UPI statement"
+                  placeholder="e.g. Verified on Zuggi UPI bank statement"
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#E83E83]"
                 />
               </div>
@@ -655,12 +977,136 @@ export const AdminFinanceModule: React.FC<AdminFinanceModuleProps> = ({
                 ) : (
                   <CheckCircle2 className="w-3.5 h-3.5" />
                 )}
-                <span>Confirm Commission Collected</span>
+                <span>Approve &amp; Mark Paid</span>
               </button>
             </div>
           </form>
         </div>
       )}
+
+      {/* Reject Payment Proof Modal */}
+      {rejectModalRow && (
+        <div
+          className="fixed inset-0 z-[135] bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => !rejectingId && setRejectModalRow(null)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleConfirmRejectProof(rejectModalRow, rejectReason);
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border border-slate-200 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden text-xs"
+          >
+            <div className="px-5 py-4 bg-rose-950 text-white flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-mono text-rose-200">
+                  {rejectModalRow.trackingCode} · UTR {rejectModalRow.utr || 'N/A'}
+                </div>
+                <h3 className="text-sm font-bold text-white mt-0.5">
+                  Reject Commission Payment Proof
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(rejectingId)}
+                onClick={() => setRejectModalRow(null)}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <p className="text-slate-600">
+                This will reset the trip commission status back to <strong>PENDING</strong> and display your reason to <strong>{rejectModalRow.partnerName}</strong> so they can re-submit valid UPI proof.
+              </p>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Mandatory Rejection Reason <span className="text-rose-600">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  minLength={3}
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="e.g. UTR not found in bank statement, wrong amount transferred, blurry screenshot..."
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-rose-500"
+                />
+              </div>
+            </div>
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={Boolean(rejectingId)}
+                onClick={() => setRejectModalRow(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={Boolean(rejectingId) || rejectReason.trim().length < 3}
+                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {rejectingId ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Ban className="w-3.5 h-3.5" />}
+                <span>Reject Proof</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Fullscreen Payment Receipt Lightbox (with optional 1-click Approve / Reject) */}
+      <DocumentLightboxModal
+        isOpen={Boolean(receiptPreviewRow)}
+        title={
+          receiptPreviewRow
+            ? `Commission Payment Proof · ${receiptPreviewRow.trackingCode}`
+            : 'Commission Payment Proof'
+        }
+        subtitle={
+          receiptPreviewRow
+            ? `${receiptPreviewRow.partnerName} · ₹${Math.round(receiptPreviewRow.commissionAmountInr).toLocaleString('en-IN')} · UTR: ${receiptPreviewRow.utr || 'N/A'}`
+            : undefined
+        }
+        documents={
+          receiptPreviewRow
+            ? [
+                {
+                  key: 'commission_receipt',
+                  label: 'UPI Payment Screenshot',
+                  url: receiptPreviewRow.receiptUrl,
+                  numberValue: receiptPreviewRow.utr ? `UTR ${receiptPreviewRow.utr}` : undefined
+                }
+              ]
+            : []
+        }
+        initialDocKey="commission_receipt"
+        onClose={() => setReceiptPreviewRow(null)}
+        onApprove={
+          receiptPreviewRow && receiptPreviewRow.status !== 'settled' && canEdit
+            ? () =>
+                executeApproveAndMarkPaid(
+                  receiptPreviewRow,
+                  receiptPreviewRow.utr || 'VERIFIED_ADMIN',
+                  new Date().toISOString()
+                )
+            : undefined
+        }
+        onReject={
+          receiptPreviewRow && receiptPreviewRow.status !== 'settled' && canEdit
+            ? (reason) => handleConfirmRejectProof(receiptPreviewRow, reason)
+            : undefined
+        }
+        busy={Boolean(settlingId || rejectingId)}
+      />
+
+      {/* Printable Zuggi GST Commission Receipt Modal */}
+      <CommissionReceiptModal
+        receipt={gstReceiptData}
+        onClose={() => setGstReceiptData(null)}
+      />
     </div>
   );
 };

@@ -34,10 +34,7 @@ import {
   type SavedBusinessAddress
 } from '../../services/businessClient';
 import {
-  calculateEscrow7030Breakdown,
-  escrowClient,
   formatInrExact,
-  type EscrowPayoutTranche,
   type TripEscrowLedger
 } from '../../services/escrowClient';
 import { LocationAutocompleteInput, type SelectedPlace } from '../shared/LocationAutocompleteInput';
@@ -79,14 +76,7 @@ interface UnifiedBusinessTrip {
   driverName: string;
   driverPhone: string;
   totalFareInr: number;
-  advance70Inr: number;
-  balance30Inr: number;
-  advanceStatusLabel: string;
-  advancePaid: boolean;
-  balanceStatusLabel: string;
-  balanceSettled: boolean;
-  balancePendingInr: number;
-  cashfreeRef: string;
+  paymentModeLabel: string;
   createdAt: string;
   escrowLedger?: TripEscrowLedger | null;
 }
@@ -113,9 +103,6 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
 
   const [loads, setLoads] = useState<LoadItem[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
-  const [escrowByTripId, setEscrowByTripId] = useState<
-    Record<string, { ledger: TripEscrowLedger; tranches: EscrowPayoutTranche[] }>
-  >({});
 
   // Live map modal state (reuses existing ShipperLiveTracker)
   const [trackingTripId, setTrackingTripId] = useState<string | null>(null);
@@ -230,38 +217,6 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
     };
   }, [currentUser.id, currentUser.name, currentUser.phone, currentUser.email]);
 
-  // Fetch 70/30 escrow ledgers for bookings
-  useEffect(() => {
-    let active = true;
-    const bookingIds = bookings.map((b) => b.id).slice(0, 20);
-    if (bookingIds.length === 0) return;
-
-    Promise.all(
-      bookingIds.map(async (id) => {
-        try {
-          const res = await escrowClient.getTripEscrowLedger(id);
-          if (res.success && res.ledger) {
-            return [id, { ledger: res.ledger, tranches: res.tranches || [] }] as const;
-          }
-        } catch {
-          // ignore
-        }
-        return null;
-      })
-    ).then((results) => {
-      if (!active) return;
-      const map: Record<string, { ledger: TripEscrowLedger; tranches: EscrowPayoutTranche[] }> = {};
-      for (const entry of results) {
-        if (entry) map[entry[0]] = entry[1];
-      }
-      setEscrowByTripId(map);
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [bookings]);
-
   const vehicleCategories = useMemo(() => logisticsStore.getVehicleCategories(), []);
 
   // Build unified B2B trip records (combining bookings + pending unassigned loads)
@@ -297,58 +252,6 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
       const st = statusMeta[b.status] || { label: 'Active', tone: 'blue' };
 
       const totalFareInr = Number(b.totalAgreedAmountInr) || 0;
-      const escrow = escrowByTripId[b.id];
-      const ledger = escrow?.ledger || null;
-      const tranches = escrow?.tranches || [];
-      const advTranche = tranches.find((t) => t.tranche_type === 'ADVANCE_70');
-      const balTranche = tranches.find((t) => t.tranche_type === 'BALANCE_30');
-
-      const split = calculateEscrow7030Breakdown(totalFareInr);
-      const advance70Inr = ledger?.advance_70_amount ?? Math.round(totalFareInr * 0.7);
-      const balance30Inr = ledger?.balance_30_amount ?? Math.max(0, totalFareInr - advance70Inr);
-
-      const advancePaid = Boolean(
-        (ledger && ledger.escrow_state !== 'AWAITING_PAYMENT' && ledger.escrow_state !== 'REFUNDED') ||
-          b.paymentAdvanceStatus === 'paid'
-      );
-      const balanceSettled = Boolean(
-        ledger?.escrow_state === 'FULLY_SETTLED' ||
-          balTranche?.status === 'SETTLED' ||
-          b.paymentBalanceStatus === 'paid'
-      );
-
-      let advanceStatusLabel = 'Pending 70% Advance';
-      if (isCancelled) {
-        advanceStatusLabel = 'Cancelled / Refunded';
-      } else if (advTranche?.status === 'SETTLED') {
-        advanceStatusLabel = 'Paid · Released on Loading';
-      } else if (ledger?.escrow_state === 'FUNDED_LOCKED') {
-        advanceStatusLabel = 'Funded · Locked in Escrow';
-      } else if (advancePaid) {
-        advanceStatusLabel = '70% Advance Paid';
-      } else if (b.paymentAdvanceStatus === 'processing') {
-        advanceStatusLabel = 'Verifying Payment';
-      }
-
-      let balanceStatusLabel = 'Held until POD';
-      if (isCancelled) {
-        balanceStatusLabel = 'Cancelled';
-      } else if (ledger?.escrow_state === 'DISPUTE_HOLD') {
-        balanceStatusLabel = 'Dispute Hold (30% Frozen)';
-      } else if (balanceSettled) {
-        balanceStatusLabel = 'Settled on POD';
-      } else if (balTranche?.status === 'QUEUED_FOR_RELEASE') {
-        balanceStatusLabel = 'POD Uploaded · Auto-Releasing';
-      } else if (b.podDocumentUrl || isCompleted) {
-        balanceStatusLabel = 'POD Uploaded · Due Release';
-      }
-
-      const cashfreeRef =
-        ledger?.cf_payment_id ||
-        ledger?.cashfree_order_id ||
-        b.advancePaymentUtr ||
-        b.balancePaymentUtr ||
-        `CF-${b.id.slice(-8).toUpperCase()}`;
 
       rows.push({
         tripId: b.id,
@@ -369,16 +272,9 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
         driverName: driverUser?.name || vehicle?.driverName || 'Assigned Driver',
         driverPhone: driverUser?.phone || vehicle?.driverPhone || '',
         totalFareInr,
-        advance70Inr: ledger ? ledger.advance_70_amount : Math.round(totalFareInr * 0.7),
-        balance30Inr: ledger ? ledger.balance_30_amount : Math.max(0, totalFareInr - Math.round(totalFareInr * 0.7)),
-        advanceStatusLabel,
-        advancePaid: !isCancelled && advancePaid,
-        balanceStatusLabel,
-        balanceSettled: !isCancelled && balanceSettled,
-        balancePendingInr: !isCancelled && !balanceSettled ? (ledger ? ledger.balance_30_amount : split.balance30Inr > 0 ? Math.max(0, totalFareInr - Math.round(totalFareInr * 0.7)) : 0) : 0,
-        cashfreeRef,
+        paymentModeLabel: 'Direct Settlement / To-Pay on Delivery',
         createdAt: b.createdAt,
-        escrowLedger: ledger
+        escrowLedger: null
       });
     }
 
@@ -388,8 +284,6 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
       const isCancelled = l.status === 'cancelled';
       const cat = vehicleCategories.find((c) => c.id === l.requiredVehicleCategory);
       const estFare = Number(l.targetBudgetInr || 0);
-      const adv70 = Math.round(estFare * 0.7);
-      const bal30 = Math.max(0, estFare - adv70);
 
       rows.push({
         tripId: l.id,
@@ -409,14 +303,7 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
         driverName: 'Matching Verified Fleet',
         driverPhone: '',
         totalFareInr: estFare,
-        advance70Inr: adv70,
-        balance30Inr: bal30,
-        advanceStatusLabel: isCancelled ? 'Cancelled' : 'Awaiting Confirmation',
-        advancePaid: false,
-        balanceStatusLabel: isCancelled ? 'Cancelled' : '30% On-Delivery',
-        balanceSettled: false,
-        balancePendingInr: 0,
-        cashfreeRef: 'Pending Booking',
+        paymentModeLabel: 'Direct Settlement / To-Pay on Delivery',
         createdAt: l.createdAt,
         escrowLedger: null
       });
@@ -425,29 +312,22 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
     return rows.sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
-  }, [bookings, loads, escrowByTripId, vehicleCategories]);
+  }, [bookings, loads, vehicleCategories]);
 
-  // Top Payment & Ledger Summary KPIs (exact integer paise sums)
+  // Top Freight Summary KPIs
   const summaryStats = useMemo(() => {
     let totalSpendPaise = 0;
-    let advance70PaidPaise = 0;
-    let balance30PendingPaise = 0;
+    let completedCount = 0;
 
     for (const t of unifiedTrips) {
       if (t.isCancelled || !t.booking) continue;
       totalSpendPaise += Math.round(t.totalFareInr * 100);
-      if (t.advancePaid) {
-        advance70PaidPaise += Math.round(t.advance70Inr * 100);
-      }
-      if (!t.balanceSettled) {
-        balance30PendingPaise += Math.round(t.balance30Inr * 100);
-      }
+      if (t.isCompleted) completedCount += 1;
     }
 
     return {
       totalSpendInr: totalSpendPaise / 100,
-      advance70PaidInr: advance70PaidPaise / 100,
-      balance30PendingInr: balance30PendingPaise / 100,
+      completedCount,
       activeCount: unifiedTrips.filter((t) => t.statusGroup === 'active').length,
       pastCount: unifiedTrips.filter((t) => t.statusGroup === 'past').length
     };
@@ -690,14 +570,14 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
         </div>
       </div>
 
-      {/* Top Payment & Ledger Summary Bar (Always Visible) */}
+      {/* Top Freight Summary Bar (Always Visible) */}
       <section
-        aria-label="Freight Payment and Escrow Summary"
+        aria-label="Freight Summary"
         className="grid grid-cols-1 sm:grid-cols-3 gap-3.5"
       >
         <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Total Freight Spend</span>
+            <span>Total Agreed Freight</span>
             <IndianRupee className="w-4 h-4 text-slate-400" />
           </div>
           <div className="mt-2 text-2xl sm:text-3xl font-bold text-[#171318] font-mono tabular-nums tracking-tight">
@@ -710,27 +590,27 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
 
         <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>70% Advance Paid</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <span>Payment Mode</span>
+            <ShieldCheck className="w-4 h-4 text-emerald-600" />
           </div>
-          <div className="mt-2 text-2xl sm:text-3xl font-bold text-emerald-700 font-mono tabular-nums tracking-tight">
-            {formatInrExact(summaryStats.advance70PaidInr)}
+          <div className="mt-2 text-base sm:text-lg font-bold text-emerald-700 leading-snug">
+            Direct Settlement / To-Pay on Delivery
           </div>
           <p className="mt-1 text-[11px] text-slate-500">
-            Loading milestone releases via Cashfree Easy Split
+            Zero online advance splits or hidden gateway charges
           </p>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>30% Pending / Escrow Balance</span>
-            <ShieldCheck className="w-4 h-4 text-amber-600" />
+            <span>Completed Deliveries (e-POD)</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           </div>
-          <div className="mt-2 text-2xl sm:text-3xl font-bold text-amber-700 font-mono tabular-nums tracking-tight">
-            {formatInrExact(summaryStats.balance30PendingInr)}
+          <div className="mt-2 text-2xl sm:text-3xl font-bold text-slate-900 font-mono tabular-nums tracking-tight">
+            {summaryStats.completedCount}
           </div>
           <p className="mt-1 text-[11px] text-slate-500">
-            Held safely in escrow until verified POD upload
+            Digital LR, GST Tax Invoice &amp; signed POD available in Vault
           </p>
         </div>
       </section>
@@ -740,7 +620,7 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
         <div className="border-b border-slate-200 px-3 sm:px-5 flex items-center gap-1 overflow-x-auto">
           {[
             { id: 'trips' as DashboardTab, label: 'My Trips', icon: Truck, count: unifiedTrips.length },
-            { id: 'ledger' as DashboardTab, label: 'Billing & Ledger (70/30)', icon: Receipt, count: ledgerTrips.length },
+            { id: 'ledger' as DashboardTab, label: 'Billing & Freight Ledger', icon: Receipt, count: ledgerTrips.length },
             { id: 'profile' as DashboardTab, label: 'Business Profile & Saved Locations', icon: Building2, count: savedAddresses.length }
           ].map((tab) => {
             const Icon = tab.icon;
@@ -1046,24 +926,24 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
         )}
 
         {/* ================================================================ */}
-        {/* TAB 2: BILLING & LEDGER (70% ADVANCE / 30% ON-DELIVERY POD)      */}
+        {/* TAB 2: BILLING & FREIGHT LEDGER (DIRECT SETTLEMENT)              */}
         {/* ================================================================ */}
         {activeTab === 'ledger' && (
           <div className="p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-bold text-[#171318]">
-                  Transaction-Wise Trip Ledger (70% Advance / 30% On-Delivery)
+                  Transaction-Wise Freight Ledger
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Every trip follows Cashfree Easy Split escrow: 70% loading advance + 30% held safely until POD verification.
+                  Transparent direct freight settlement upon safe delivery &amp; verified e-POD. Download Digital LR, GST Invoice, and POD anytime.
                 </p>
               </div>
             </div>
 
             {ledgerTrips.length === 0 ? (
               <div className="py-10 text-center rounded-xl border border-dashed border-slate-200 text-xs text-slate-500">
-                No confirmed freight transactions yet. Completed and active booked trips will populate your 70/30 ledger automatically.
+                No confirmed freight transactions yet. Completed and active booked trips will populate your freight ledger automatically.
               </div>
             ) : (
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
@@ -1071,11 +951,10 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                       <th className="py-3 px-4">Trip &amp; Corridor</th>
-                      <th className="py-3 px-4 text-right">Total Fare</th>
-                      <th className="py-3 px-4">70% Loading Advance</th>
-                      <th className="py-3 px-4">30% Delivery Balance (POD)</th>
-                      <th className="py-3 px-4">Cashfree Ref</th>
-                      <th className="py-3 px-4 text-right">Vault</th>
+                      <th className="py-3 px-4 text-right">Total Agreed Freight</th>
+                      <th className="py-3 px-4">Payment Mode</th>
+                      <th className="py-3 px-4">Shipment Status</th>
+                      <th className="py-3 px-4 text-right">Documents</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs">
@@ -1091,35 +970,12 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
                           {formatInrExact(trip.totalFareInr)}
                         </td>
                         <td className="py-3.5 px-4">
-                          <div className="font-mono tabular-nums font-semibold text-slate-900">
-                            {formatInrExact(trip.advance70Inr)}
-                          </div>
-                          <div
-                            className={`text-[11px] font-medium mt-0.5 ${
-                              trip.advancePaid ? 'text-emerald-700' : 'text-amber-700'
-                            }`}
-                          >
-                            {trip.advanceStatusLabel}
-                          </div>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">
+                            {trip.paymentModeLabel}
+                          </span>
                         </td>
                         <td className="py-3.5 px-4">
-                          <div className="font-mono tabular-nums font-semibold text-slate-900">
-                            {formatInrExact(trip.balance30Inr)}
-                          </div>
-                          <div
-                            className={`text-[11px] font-medium mt-0.5 ${
-                              trip.balanceSettled
-                                ? 'text-emerald-700'
-                                : trip.escrowLedger?.escrow_state === 'DISPUTE_HOLD'
-                                  ? 'text-red-700'
-                                  : 'text-amber-700'
-                            }`}
-                          >
-                            {trip.balanceStatusLabel}
-                          </div>
-                        </td>
-                        <td className="py-3.5 px-4 font-mono text-[11px] text-slate-600">
-                          {trip.cashfreeRef}
+                          {renderStatusIndicator(trip.statusTone, trip.statusLabel)}
                         </td>
                         <td className="py-3.5 px-4 text-right">
                           <div className="inline-flex items-center gap-1.5">

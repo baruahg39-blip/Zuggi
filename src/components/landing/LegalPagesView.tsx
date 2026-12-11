@@ -181,7 +181,7 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
       applyClientSeo({
         title: 'Terms & Conditions | Zuggi Commercial Goods Transport',
         description:
-          'Terms of service for shippers, fleet owners, and drivers using zuggi.in and Zuggi Partner App: bookings, KYC, e-Way bills, escrow settlements, and liability.',
+          'Terms of service for shippers, fleet owners, and drivers using zuggi.in and Zuggi Partner App: bookings, KYC, e-Way bills, direct freight settlement, and liability.',
         canonicalPath: '/terms',
         robots: 'index, follow'
       });
@@ -195,9 +195,9 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
       });
     } else {
       applyClientSeo({
-        title: 'Cancellation & Refund Policy | Zuggi Freight Escrow',
+        title: 'Cancellation & Dispute Policy | Zuggi Freight',
         description:
-          'Zuggi Freight cancellation rules, two-stage escrow settlements, dispute review, and 5–7 business day refund timelines via Cashfree Payments.',
+          'Zuggi Freight cancellation rules, direct freight settlement guidelines, dispute review, and support resolution timelines.',
         canonicalPath: '/refund-policy',
         robots: 'index, follow'
       });
@@ -338,10 +338,9 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
                     geofence alerts.
                   </li>
                   <li>
-                    <strong>Payment &amp; Escrow Metadata:</strong> Transaction IDs, payment status, GST invoice
-                    records, and payout references processed via our RBI-compliant payment gateway partner{' '}
-                    <strong>Cashfree Payments India Private Limited</strong>. Zuggi does <strong>not</strong> store raw
-                    credit/debit card numbers, CVV codes, or UPI PINs.
+                    <strong>Payment &amp; Billing Metadata:</strong> UPI UTR / reference numbers, platform commission
+                    receipts, and GST invoice records. Zuggi does <strong>not</strong> store raw credit/debit card
+                    numbers, CVV codes, or UPI PINs.
                   </li>
                 </ul>
               </section>
@@ -364,7 +363,7 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
                 <ul className="list-disc pl-5 space-y-1.5">
                   <li>Match commercial loads with verified nearby trucks and generate transparent quotations.</li>
                   <li>Share necessary shipper/driver contact details only after a booking is confirmed.</li>
-                  <li>Process two-stage escrow payments (90% pickup advance and 10% balance after e-POD) via Cashfree.</li>
+                  <li>Verify platform commission UPI receipts and issue official GST Commission Receipts.</li>
                   <li>Generate GST-compliant freight invoices, trip logs, and audit trails for dispute resolution.</li>
                   <li>
                     Publish anonymized, non-personal freight route summaries (origin city, destination city, cargo
@@ -439,7 +438,7 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
                   Headquarters: <strong>{ZUGGI_BUSINESS_INFO.headquarters}</strong>) operates a digital commercial freight
                   exchange connecting commercial shippers/consignors with independent verified vehicle owners, fleet operators,
                   and drivers (&ldquo;Transport Partners&rdquo;). Zuggi facilitates load discovery, transparent direct
-                  quotations with zero hidden brokerage, live GPS tracking, GST documentation, and escrow payment protection.
+                  quotations with zero hidden brokerage, live GPS tracking, GST documentation, and transparent direct freight settlement.
                   Physical carriage of goods is performed by the assigned Transport Partner.
                 </p>
               </section>
@@ -495,14 +494,13 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
               </section>
 
               <section className="space-y-2">
-                <h2 className="text-lg font-extrabold text-[#171318]">5. Pricing, Escrow Payments &amp; GST</h2>
+                <h2 className="text-lg font-extrabold text-[#171318]">5. Pricing, Direct Freight Settlement &amp; GST</h2>
                 <p>
-                  Freight charges are agreed transparently between the shipper and transporter via Zuggi&apos;s
-                  quotation workflow before vehicle dispatch. Payments funded through Cashfree escrow follow our
-                  two-stage release structure: <strong>90% pickup advance</strong> upon verified loading/dispatch and{' '}
-                  <strong>10% final balance</strong> upon verified delivery OTP and e-POD approval. Applicable tolls,
-                  detention/halting charges (if loading/unloading exceeds free waiting windows), and GST are itemized on
-                  the platform invoice.
+                  Total Agreed Freight is finalized transparently between the shipper and transporter via Zuggi&apos;s
+                  booking workflow before vehicle dispatch under <strong>Direct Settlement / To-Pay on Delivery</strong>.
+                  Transport partners settle the applicable Zuggi Platform Commission via official Zuggi UPI upon trip
+                  completion and receive an official GST Commission Receipt. Applicable tolls, detention/halting charges
+                  (if loading/unloading exceeds free waiting windows), and GST are itemized on the platform invoice.
                 </p>
               </section>
 
@@ -523,11 +521,11 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
           <>
             <header className="bg-[#171318] text-white p-6 sm:p-8 space-y-3">
               <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#F4A7C5]">
-                <RefreshCcw className="w-4 h-4" /> Escrow &amp; Settlements
+                <RefreshCcw className="w-4 h-4" /> Cancellations &amp; Disputes
               </div>
               <h1 className="text-2xl sm:text-3xl font-black tracking-tight">Cancellation &amp; Refund Policy</h1>
               <p className="text-xs sm:text-sm text-gray-300">
-                Effective Date: {EFFECTIVE_DATE} · Transparent cancellation rules and Cashfree refund timelines for{' '}
+                Effective Date: {EFFECTIVE_DATE} · Transparent cancellation rules and resolution timelines for{' '}
                 <strong>zuggi.in</strong>.
               </p>
             </header>
@@ -536,10 +534,10 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
               <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-start gap-3 text-emerald-950">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
                 <div className="text-xs sm:text-sm">
-                  <strong>Standard Refund Timeline:</strong> All eligible refunds are processed automatically to the
-                  customer&apos;s <strong>original payment method</strong> (UPI, NetBanking, Debit/Credit Card, or Bank
-                  Account via Cashfree Payments) within <strong>5 to 7 business days</strong> of cancellation or dispute
-                  approval.
+                  <strong>Standard Refund Timeline:</strong> Most bookings on Zuggi operate on{' '}
+                  <strong>Direct Settlement / To-Pay on Delivery</strong> with zero upfront split charges. Any eligible
+                  commission adjustment or verified refund is processed within <strong>5 to 7 business days</strong> to
+                  the original UPI / bank account.
                 </div>
               </div>
 
@@ -548,20 +546,17 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
                 <ul className="list-disc pl-5 space-y-2">
                   <li>
                     <strong>Before Vehicle Assignment (Load Posted / Bidding Stage):</strong> 100% free cancellation.
-                    No fee is charged, and any pre-funded escrow deposit is refunded in full.
+                    No fee is charged.
                   </li>
                   <li>
                     <strong>After Vehicle Assignment &amp; Before Truck Reaches Pickup:</strong> Free cancellation if
                     cancelled within 30 minutes of confirmation and before driver dispatch. If the vehicle has already
-                    departed toward the pickup hub, a nominal empty-run dispatch compensation (up to ₹500 for pickups or
-                    10% of base freight for heavy trucks, capped transparently) may be deducted and the remaining balance
-                    refunded.
+                    departed toward the pickup hub, a nominal empty-run dispatch compensation may apply transparently.
                   </li>
                   <li>
                     <strong>After Vehicle Reaches Pickup / During Transit:</strong> Once loading begins or the trip is
-                    in transit, bookings cannot be self-cancelled without an operational review. Any refund or pro-rata
-                    adjustment is decided by Zuggi&apos;s Dispatch Desk using live GPS distance telemetry and loading
-                    records.
+                    in transit, bookings cannot be self-cancelled without an operational review by Zuggi&apos;s Dispatch
+                    Desk using live GPS distance telemetry and loading records.
                   </li>
                 </ul>
               </section>
@@ -571,20 +566,16 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
                 <p>
                   If an assigned truck fails to report at the pickup hub within the committed window without valid
                   cause, Zuggi will immediately arrange a replacement verified truck at the agreed rate or cancel the
-                  booking with a <strong>100% full refund</strong> of any advance paid by the shipper.
+                  booking at zero cost to the shipper.
                 </p>
               </section>
 
               <section className="space-y-2">
-                <h2 className="text-lg font-extrabold text-[#171318]">3. Two-Stage Escrow &amp; Dispute Resolution</h2>
+                <h2 className="text-lg font-extrabold text-[#171318]">3. Direct Freight Settlement &amp; Dispute Resolution</h2>
                 <ul className="list-disc pl-5 space-y-1.5">
                   <li>
-                    <strong>90% Pickup Advance:</strong> Released to the verified transporter upon confirmed loading and
-                    dispatch verification.
-                  </li>
-                  <li>
-                    <strong>10% Final Balance:</strong> Held securely in escrow until the consignee verifies safe
-                    delivery via Delivery OTP and e-POD upload.
+                    <strong>Total Agreed Freight:</strong> Settled directly between the shipper/consignee and assigned
+                    transport partner under Direct Settlement / To-Pay on Delivery upon verified Delivery OTP and e-POD.
                   </li>
                   <li>
                     <strong>Disputes:</strong> If there is a shortage, damage, or billing discrepancy, shippers or
@@ -599,12 +590,11 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
               </section>
 
               <section className="space-y-2">
-                <h2 className="text-lg font-extrabold text-[#171318]">4. Duplicate or Failed Payments</h2>
+                <h2 className="text-lg font-extrabold text-[#171318]">4. Duplicate Commission Transfers</h2>
                 <p>
-                  If an amount is debited from your bank/UPI account due to a network timeout but the booking status does
-                  not confirm, Cashfree&apos;s automated reconciliation reverses the failed payment to your source
-                  account within <strong>3 to 5 business days</strong>. You may also share your transaction reference
-                  number with our support desk for priority tracking.
+                  If a transport partner accidentally makes a duplicate UPI commission transfer, share both UTR numbers
+                  with our support desk for priority verification and refund to your source UPI/bank account within{' '}
+                  <strong>3 to 5 business days</strong>.
                 </p>
               </section>
             </div>
@@ -654,7 +644,7 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
                   <h3 className="font-extrabold text-[#171318]">Data Retained for Indian Legal Compliance</h3>
                   <ul className="list-disc pl-4 space-y-1 text-[#4b454e]">
                     <li>Completed GST consignment invoices &amp; e-Way bill references</li>
-                    <li>Cashfree settlement &amp; Section 194C TDS payout ledgers</li>
+                    <li>Platform commission receipts &amp; statutory tax settlement ledgers</li>
                     <li>Active dispute or fraud-audit logs (until legally closed)</li>
                   </ul>
                 </div>

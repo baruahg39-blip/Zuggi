@@ -30,7 +30,7 @@ import { logisticsStore } from '../../services/store';
 import { showToast } from '../shared/Toast';
 import { PartnerOnboardingModal } from '../partner/PartnerOnboardingModal';
 import { PartnerPerformanceSection } from '../trust/PartnerPerformanceSection';
-import { TransporterCommissionPanel } from '../commission/TransporterCommissionPanel';
+import { PartnerCommissionWallet } from '../driver/PartnerCommissionWallet';
 import { CommissionTermsModal } from '../commission/CommissionTermsModal';
 import { commissionClient, type CommissionAccessStatus } from '../../services/commissionClient';
 import { PartnerVerificationDocumentsPanel } from '../kyc/PartnerVerificationDocumentsPanel';
@@ -502,7 +502,7 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
           { id: 'earnings', label: 'Earnings & Bank', icon: IndianRupee },
           { id: 'drivers', label: 'Driver Management', icon: UserCheck },
           { id: 'performance', label: 'Trust & Performance', icon: ShieldCheck },
-          { id: 'commissions', label: 'Zuggi Commission & Payments', icon: FileText },
+          { id: 'commissions', label: 'Commission & Wallet', icon: FileText },
           { id: 'verification_docs', label: 'Verification & Documents', icon: ShieldCheck }
         ].map((tab) => {
           const Icon = tab.icon;
@@ -853,8 +853,8 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
             </div>
             <div className="bg-white rounded-3xl p-6 border border-[#F2E8EE] shadow-sm space-y-1">
               <span className="text-xs text-[#77717A] font-semibold block">Payout Model</span>
-              <span className="text-base font-bold text-[#171318] block">2-Stage Cashfree</span>
-              <span className="text-[11px] text-[#16A36A] font-semibold">90% at Pickup • 10% on POD</span>
+              <span className="text-base font-bold text-[#171318] block">Direct Settlement</span>
+              <span className="text-[11px] text-[#16A36A] font-semibold">Full Trip Freight • Zuggi UPI Commission</span>
             </div>
           </div>
 
@@ -961,7 +961,7 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
       {activeTab === 'performance' && <PartnerPerformanceSection user={currentUser} />}
 
       {/* TAB 8: ZUGGI COMMISSION & PAYMENTS */}
-      {activeTab === 'commissions' && <TransporterCommissionPanel transporterId={currentUser.id} />}
+      {activeTab === 'commissions' && <PartnerCommissionWallet currentUser={currentUser} />}
 
       {/* TAB 9: VERIFICATION & DOCUMENTS */}
       {activeTab === 'verification_docs' && (

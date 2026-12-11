@@ -346,6 +346,16 @@ export interface LoadItem {
   podDocumentUrl?: string;
   podVerified?: boolean;
   completedAt?: string;
+  agreedAmountInr?: number;
+  estimatedPriceInr?: number;
+  commissionAmountInr?: number;
+  commissionStatus?: 'PENDING' | 'VERIFICATION_PENDING' | 'PAID';
+  commissionUtr?: string;
+  commissionReceiptUrl?: string;
+  commissionSubmittedAt?: string;
+  commissionPaidAt?: string;
+  commissionRejectionReason?: string;
+  partnerCommissionSettled?: boolean;
   idempotencyKey?: string;
   legacyId?: string;
 }
@@ -444,10 +454,10 @@ export interface Booking {
   status: LoadStatus;
   paymentStatus: 'pending' | 'escrowed' | 'advance_paid' | 'completed' | 'refunded';
   paymentMode: 'online_upi' | 'bank_transfer' | 'cash_on_delivery' | 'to_pay_consignee';
-  customerAdvanceAmountInr: number; // 90% of totalAgreedAmountInr (payable before pickup)
-  customerBalanceAmountInr: number; // 10% of totalAgreedAmountInr (payable upon delivery)
-  driverFirstPayoutInr: number;     // 90% of netDriverPayableInr (disbursed after verified pickup)
-  driverFinalPayoutInr: number;     // 10% of netDriverPayableInr (disbursed after POD & zero dispute)
+  customerAdvanceAmountInr: number;
+  customerBalanceAmountInr: number;
+  driverFirstPayoutInr: number;
+  driverFinalPayoutInr: number;
   paymentAdvanceStatus: 'pending' | 'processing' | 'paid' | 'failed';
   paymentBalanceStatus: 'pending' | 'processing' | 'paid' | 'failed';
   payoutStage1Status: 'pending' | 'processing' | 'settled' | 'failed';
@@ -465,6 +475,12 @@ export interface Booking {
   driverCommissionUtr?: string;
   driverCommissionRejectionNote?: string;
   driverCommissionPaidAt?: string;
+  commissionAmountInr?: number;
+  commissionStatus?: 'PENDING' | 'VERIFICATION_PENDING' | 'PAID';
+  commissionReceiptUrl?: string;
+  commissionSubmittedAt?: string;
+  commissionPaidAt?: string;
+  commissionRejectionReason?: string;
   cashfreeAdvanceOrderId?: string;
   cashfreeBalanceOrderId?: string;
   cashfreeStage1SplitId?: string;

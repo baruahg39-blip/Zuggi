@@ -82,7 +82,7 @@ const GOODS_CATEGORY_OPTIONS: Array<{ value: GoodsCategory; label: string }> = [
 
 const PAYMENT_TERM_PRESETS = [
   '80% Advance / 20% on POD',
-  '70% Advance / 30% on POD',
+  'Direct Settlement / To-Pay on Delivery',
   '50% Advance / 50% on POD',
   '100% on Delivery (To-Pay)',
   '100% Advance before Loading',

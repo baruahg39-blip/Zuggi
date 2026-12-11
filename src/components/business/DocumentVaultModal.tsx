@@ -18,7 +18,6 @@ import {
   type BusinessProfile
 } from '../../services/businessClient';
 import {
-  calculateEscrow7030Breakdown,
   formatInrExact,
   type TripEscrowLedger
 } from '../../services/escrowClient';
@@ -127,10 +126,6 @@ export const DocumentVaultModal: React.FC<DocumentVaultModalProps> = ({
   const sgstPaise = isAssamIntraState ? totalGstPaise - cgstPaise : 0;
   const igstPaise = isAssamIntraState ? 0 : totalGstPaise;
   const grandTotalPaise = taxableFreightPaise + totalGstPaise;
-
-  const split7030 = calculateEscrow7030Breakdown(trip.totalFareInr || 0);
-  const advance70Amt = trip.escrowLedger?.advance_70_amount ?? split7030.advance70Inr;
-  const balance30Amt = trip.escrowLedger?.balance_30_amount ?? split7030.balance30Inr;
 
   const docDate = new Date(
     trip.booking?.createdAt || trip.load?.createdAt || Date.now()
@@ -342,12 +337,12 @@ export const DocumentVaultModal: React.FC<DocumentVaultModalProps> = ({
                 </table>
               </div>
 
-              {/* 70/30 Payment Terms & Signatures */}
+              {/* Payment Terms & Signatures */}
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="font-semibold text-slate-900">Escrow Payment Terms (70% / 30%)</div>
+                  <div className="font-semibold text-slate-900">Payment Mode: Direct Settlement / To-Pay on Delivery</div>
                   <p className="text-[11px] text-slate-600 mt-0.5">
-                    70% Loading Advance ({formatInrExact(advance70Amt)}) released on Digital LR · 30% Balance ({formatInrExact(balance30Amt)}) settled on verified POD.
+                    Total Agreed Freight: <strong className="font-mono text-slate-900">{formatInrExact(trip.totalFareInr)}</strong> — settled directly upon safe delivery &amp; e-POD confirmation.
                   </p>
                 </div>
                 <div className="text-[11px] text-emerald-700 font-semibold inline-flex items-center gap-1">
@@ -497,7 +492,7 @@ export const DocumentVaultModal: React.FC<DocumentVaultModalProps> = ({
                     </span>
                   </div>
                   <div className="pt-1 text-[11px] text-slate-500">
-                    70% Advance Milestone: {formatInrExact(advance70Amt)} · 30% POD Balance: {formatInrExact(balance30Amt)}
+                    Payment Mode: Direct Settlement / To-Pay on Delivery
                   </div>
                 </div>
               </div>
@@ -577,7 +572,7 @@ export const DocumentVaultModal: React.FC<DocumentVaultModalProps> = ({
                     Awaiting Driver Proof of Delivery (POD)
                   </h4>
                   <p className="text-xs text-slate-500 max-w-md mx-auto">
-                    Once the driver delivers the cargo and uploads the signed Bilty/POD photo to the <code className="font-mono text-slate-700">trip-documents</code> vault, it will appear here automatically for download and 30% balance release.
+                    Once the driver delivers the cargo and uploads the signed Bilty/POD photo to the <code className="font-mono text-slate-700">trip-documents</code> vault, it will appear here automatically for instant preview and download.
                   </p>
                 </div>
               )}

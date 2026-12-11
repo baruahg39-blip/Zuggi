@@ -2,7 +2,7 @@ export const GDRIVE_UPLOAD_URL =
   import.meta.env.VITE_GDRIVE_UPLOAD_URL ||
   'https://script.google.com/macros/s/AKfycbwId3Xto-Zriry8rdqtQoSul74mPtBOyWC53bg8gtYx158VMSIjlkgtvu6u26TjPLi9/exec';
 
-export type DriveUploadFolder = 'Partner_KYC' | 'Trip_ePOD';
+export type DriveUploadFolder = 'Partner_KYC' | 'Trip_ePOD' | 'Commission_Receipts';
 
 export interface DriveUploadOptions {
   folder: DriveUploadFolder;

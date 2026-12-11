@@ -37,7 +37,7 @@ import { PartnerOnboardingModal } from '../partner/PartnerOnboardingModal';
 import { showToast as emitAppToast } from '../shared/Toast';
 import { exportAdminMasterReportCsv } from '../../utils/csvExport';
 import { PartnerPerformanceSection } from '../trust/PartnerPerformanceSection';
-import { TransporterCommissionPanel } from '../commission/TransporterCommissionPanel';
+import { PartnerCommissionWallet } from '../driver/PartnerCommissionWallet';
 import { CommissionTermsModal } from '../commission/CommissionTermsModal';
 import { commissionClient, type CommissionAccessStatus } from '../../services/commissionClient';
 import { PartnerVerificationDocumentsPanel } from '../kyc/PartnerVerificationDocumentsPanel';
@@ -587,7 +587,7 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
             }`}
           >
             <FileText className="w-4 h-4" />
-            <span>Zuggi Commission &amp; Payments</span>
+            <span>Commission &amp; Wallet</span>
           </button>
 
           <button
@@ -607,8 +607,8 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
       {/* TAB: TRUST & PERFORMANCE */}
       {activeTab === 'performance' && <PartnerPerformanceSection user={currentUser} />}
 
-      {/* TAB: ZUGGI COMMISSION & PAYMENTS */}
-      {activeTab === 'commissions' && <TransporterCommissionPanel transporterId={currentUser.id} />}
+      {/* TAB: COMMISSION & WALLET */}
+      {activeTab === 'commissions' && <PartnerCommissionWallet currentUser={currentUser} />}
 
       {/* TAB: VERIFICATION & DOCUMENTS */}
       {activeTab === 'verification_docs' && (
@@ -1112,7 +1112,7 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
                       onChange={(e) => setBidAmount(parseInt(e.target.value) || 0)}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-base font-bold text-[#171318] focus:outline-none focus:ring-2 focus:ring-[#E83E83]"
                     />
-                    <p className="text-[11px] text-[#77717A]">Payment secured via escrow upon customer acceptance</p>
+                    <p className="text-[11px] text-[#77717A]">Direct freight settlement on delivery · Platform commission via Zuggi UPI</p>
                   </div>
 
                   <div className="pt-2 flex justify-end gap-2">
@@ -1300,9 +1300,9 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
             </div>
 
             <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-2">
-              <span className="text-xs font-bold text-[#77717A] uppercase tracking-wider block">In Escrow (Transit)</span>
+              <span className="text-xs font-bold text-[#77717A] uppercase tracking-wider block">Active Transit Freight</span>
               <span className="text-3xl font-black text-[#E83E83]">₹{inEscrowTotal.toLocaleString('en-IN')}</span>
-              <p className="text-xs text-[#77717A]">Released upon delivery confirmation</p>
+              <p className="text-xs text-[#77717A]">Direct settlement on delivery confirmation</p>
             </div>
 
             <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-2">

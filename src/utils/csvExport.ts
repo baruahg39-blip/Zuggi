@@ -153,19 +153,14 @@ export function exportTripHistoryToCsv(bookings: Booking[], settlements: Settlem
     'Destination Address',
     'Consignor Contact',
     'Consignee Contact',
-    'Goods Category',
     'Goods Description',
     'Weight (kg)',
     'Assigned Vehicle ID',
-    'Total Agreed Fare (Gross INR)',
-    'Zuggi Platform Fee 5% (INR)',
-    'Net Driver Earnings 95% (INR)',
-    'Stage 1 Payout 90% (INR)',
-    'Stage 1 Status',
-    'Stage 2 Payout 10% (INR)',
-    'Stage 2 Status',
-    'Cashfree Advance Order ID',
-    'Cashfree Balance Order ID',
+    'Total Trip Freight (INR)',
+    'Zuggi Platform Commission (INR)',
+    'Commission Status',
+    'Commission UTR',
+    'Payment Mode',
     'e-Way Bill Number',
     'Delivery OTP Verified',
     'Shipment Status'
@@ -175,6 +170,14 @@ export function exportTripHistoryToCsv(bookings: Booking[], settlements: Settlem
     const completedDate = b.completedAt
       ? new Date(b.completedAt).toISOString().split('T')[0]
       : new Date(b.createdAt).toISOString().split('T')[0];
+
+    const commStatus =
+      b.commissionStatus ||
+      (b.partnerCommissionSettled || b.driverCommissionStatus === 'paid'
+        ? 'PAID'
+        : b.driverCommissionStatus === 'verifying_utr' || b.commissionUtr
+          ? 'VERIFICATION_PENDING'
+          : 'PENDING');
 
     return [
       escapeCsvCell(b.id),
@@ -186,18 +189,13 @@ export function exportTripHistoryToCsv(bookings: Booking[], settlements: Settlem
       escapeCsvCell(`${b.pickup.contactName} (${b.pickup.contactPhone})`),
       escapeCsvCell(`${b.delivery.contactName} (${b.delivery.contactPhone})`),
       escapeCsvCell(b.goodsDescription),
-      escapeCsvCell(b.goodsDescription),
       escapeCsvCell(b.weightKg),
-      escapeCsvCell(b.vehicleId || 'AS-01-MC-7822'),
+      escapeCsvCell(b.vehicleNumber || b.vehicleId || 'Assigned'),
       escapeCsvCell(b.totalAgreedAmountInr),
-      escapeCsvCell(b.platformCommissionInr),
-      escapeCsvCell(b.netDriverPayableInr),
-      escapeCsvCell(b.driverFirstPayoutInr),
-      escapeCsvCell(b.payoutStage1Status.toUpperCase()),
-      escapeCsvCell(b.driverFinalPayoutInr),
-      escapeCsvCell(b.payoutStage2Status.toUpperCase()),
-      escapeCsvCell(b.cashfreeAdvanceOrderId || 'CF_ORD_DIRECT'),
-      escapeCsvCell(b.cashfreeBalanceOrderId || 'CF_ORD_DIRECT'),
+      escapeCsvCell(b.partnerCommissionAmount ?? b.platformCommissionInr),
+      escapeCsvCell(commStatus),
+      escapeCsvCell(b.commissionUtr || b.driverCommissionUtr || ''),
+      escapeCsvCell('Direct Settlement / To-Pay on Delivery'),
       escapeCsvCell(b.eWayBillNumber || 'EXEMPT'),
       escapeCsvCell(b.deliveryOtp || 'VERIFIED'),
       escapeCsvCell(b.status.toUpperCase())
@@ -224,12 +222,11 @@ export function exportAdminMasterReportCsv(
     'Delivery City',
     'Weight (kg)',
     'Trip Status',
-    'Payment Status',
-    'Gross Freight (INR)',
-    'Platform 5% Commission (INR)',
-    'Net Partner Payable (INR)',
-    'Stage 1 Payout Status',
-    'Stage 2 Payout Status',
+    'Payment Mode',
+    'Total Trip Freight (INR)',
+    'Zuggi Platform Commission (INR)',
+    'Commission Status',
+    'Commission UTR',
     'Vehicle ID',
     'Driver ID',
     'Shipper ID'
@@ -238,6 +235,14 @@ export function exportAdminMasterReportCsv(
   const rows = bookings.map((b) => {
     const load = loads.find((l) => l.id === b.loadId);
     const createdDate = new Date(b.createdAt).toISOString().split('T')[0];
+    const commStatus =
+      b.commissionStatus ||
+      (b.partnerCommissionSettled || b.driverCommissionStatus === 'paid'
+        ? 'PAID'
+        : b.driverCommissionStatus === 'verifying_utr' || b.commissionUtr
+          ? 'VERIFICATION_PENDING'
+          : 'PENDING');
+
     return [
       escapeCsvCell(b.id),
       escapeCsvCell(b.loadId),
@@ -246,13 +251,12 @@ export function exportAdminMasterReportCsv(
       escapeCsvCell(b.delivery.city),
       escapeCsvCell(b.weightKg),
       escapeCsvCell(b.status.toUpperCase()),
-      escapeCsvCell(b.paymentStatus.toUpperCase()),
+      escapeCsvCell('Direct Settlement / To-Pay on Delivery'),
       escapeCsvCell(b.totalAgreedAmountInr),
-      escapeCsvCell(b.platformCommissionInr),
-      escapeCsvCell(b.netDriverPayableInr),
-      escapeCsvCell(b.payoutStage1Status.toUpperCase()),
-      escapeCsvCell(b.payoutStage2Status.toUpperCase()),
-      escapeCsvCell(b.vehicleId),
+      escapeCsvCell(b.partnerCommissionAmount ?? b.platformCommissionInr),
+      escapeCsvCell(commStatus),
+      escapeCsvCell(b.commissionUtr || b.driverCommissionUtr || ''),
+      escapeCsvCell(b.vehicleNumber || b.vehicleId),
       escapeCsvCell(b.driverId),
       escapeCsvCell(load?.customerName || b.customerId)
     ].join(',');

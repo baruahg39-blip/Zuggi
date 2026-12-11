@@ -10,9 +10,11 @@ import {
   Send
 } from 'lucide-react';
 import { Booking, User, ZuggiAppSettings } from '../../types';
+import { ZUGGI_OFFICIAL_UPI_ID, ZUGGI_UPI_PAYEE_NAME } from '../../constants/businessRegistration';
 import { logisticsStore } from '../../services/store';
 import { zuggiOpsClient } from '../../services/zuggiOpsClient';
 import { showToast } from '../shared/Toast';
+import { PayCommissionModal } from './PayCommissionModal';
 
 interface CommissionLockBannerProps {
   currentUser: User;
@@ -30,6 +32,7 @@ export const CommissionLockBanner: React.FC<CommissionLockBannerProps> = ({
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [checking, setChecking] = useState<boolean>(false);
   const [submittedMessage, setSubmittedMessage] = useState<string | null>(null);
+  const [showPayModal, setShowPayModal] = useState<boolean>(false);
 
   useEffect(() => {
     zuggiOpsClient.getAppSettings().then(setSettings).catch(() => {});
@@ -71,8 +74,9 @@ export const CommissionLockBanner: React.FC<CommissionLockBannerProps> = ({
     return sum;
   }, [currentUser.pendingCommissionAmount, unsettledBookings]);
 
-  const upiId = settings?.upi_settlement?.upi_id || 'zuggi.logistics@hdfcbank';
-  const merchantName = settings?.upi_settlement?.merchant_name || 'Zuggi Freight Logistics';
+  const configuredUpi = settings?.upi_settlement?.upi_id?.trim();
+  const upiId = configuredUpi && configuredUpi !== 'zuggi.logistics@hdfcbank' ? configuredUpi : ZUGGI_OFFICIAL_UPI_ID;
+  const merchantName = ZUGGI_UPI_PAYEE_NAME;
   const commissionPercent = settings?.platform_commission?.percent ?? 5;
 
   const upiDeepLink = useMemo(() => {
@@ -214,6 +218,14 @@ export const CommissionLockBanner: React.FC<CommissionLockBannerProps> = ({
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <button
                     type="button"
+                    onClick={() => setShowPayModal(true)}
+                    className="min-h-[34px] px-3 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-[11px] font-extrabold flex items-center gap-1 transition cursor-pointer"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    <span>Pay via UPI QR &amp; Upload Receipt</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={handleCopyUpi}
                     className="min-h-[34px] px-2.5 rounded-lg bg-[#171318] hover:bg-black text-white text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
                   >
@@ -310,6 +322,28 @@ export const CommissionLockBanner: React.FC<CommissionLockBannerProps> = ({
           </div>
         </form>
       </div>
+
+      <PayCommissionModal
+        isOpen={showPayModal}
+        items={unsettledBookings.map((b) => {
+          const load = logisticsStore.getLoadById(b.loadId);
+          return {
+            bookingId: b.id,
+            loadId: b.loadId,
+            trackingCode: load?.trackingCode || `ZUG-LD-${b.id.slice(-4).toUpperCase()}`,
+            route: `${b.pickup.city} → ${b.delivery.city}`,
+            totalFreightInr: Number(b.totalAgreedAmountInr || 0),
+            commissionAmountInr: Number(b.commissionAmountInr ?? b.partnerCommissionAmount ?? b.platformCommissionInr ?? Math.round((Number(b.totalAgreedAmountInr) || 0) * 0.05)),
+            existingUtr: b.commissionUtr || b.driverCommissionUtr,
+            existingReceiptUrl: b.commissionReceiptUrl,
+            rejectionReason: b.commissionRejectionReason || b.driverCommissionRejectionNote
+          };
+        })}
+        onClose={() => setShowPayModal(false)}
+        onSubmitted={() => {
+          setSubmittedMessage('Payment proof & screenshot submitted for Zuggi Admin verification.');
+        }}
+      />
     </div>
   );
 };

@@ -1202,7 +1202,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <div>
                       <h4 className="text-xs font-black text-[#171318]">Super Admin Console Sign-In</h4>
                       <p className="text-[11px] text-[#77717A] mt-0.5 leading-snug">
-                        Platform governance, KYC compliance, active shipments, and escrow tracking ({SUPER_ADMIN_EMAIL}).
+                        Platform governance, KYC compliance, active shipments, and commission tracking ({SUPER_ADMIN_EMAIL}).
                       </p>
                     </div>
                   </>

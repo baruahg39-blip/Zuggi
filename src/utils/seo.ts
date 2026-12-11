@@ -325,7 +325,7 @@ export function buildClientFreightDirectoryJsonLd(items: PublicFreightItem[]): R
         url: directoryUrl,
         name: 'Live Freight Listings & Truck Loads | Zuggi India',
         description:
-          'Active commercial truck loads across Assam, Northeast India & Pan-India with direct transporter bidding and escrow protection.'
+          'Active commercial truck loads across Assam, Northeast India & Pan-India with direct transporter bidding and transparent direct settlement.'
       },
       {
         '@type': 'ItemList',

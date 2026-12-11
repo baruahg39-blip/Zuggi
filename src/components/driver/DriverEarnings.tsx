@@ -16,20 +16,17 @@ import {
   Check,
   AlertCircle,
   Printer,
+  QrCode,
   X
 } from 'lucide-react';
 import { Booking, BusinessPaymentSettings, Settlement, User } from '../../types';
 import { logisticsStore } from '../../services/store';
 import { exportDriverEarningsToCsv } from '../../utils/csvExport';
-import {
-  escrowClient,
-  formatInrExact,
-  type VendorWalletResponse
-} from '../../services/escrowClient';
-import { FleetEscrowTimelineCard } from '../escrow/FleetEscrowTimelineCard';
 import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 import { formatIstDateTime } from '../../utils/dateTime';
-import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
+import { ZUGGI_BUSINESS_INFO, ZUGGI_OFFICIAL_UPI_ID } from '../../constants/businessRegistration';
+import { PayCommissionModal, type CommissionPayItem } from './PayCommissionModal';
+import { CommissionReceiptModal, type CommissionReceiptData } from '../shared/CommissionReceiptModal';
 
 interface DriverEarningsProps {
   currentUser: User;
@@ -61,49 +58,10 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
     pan: currentUser.pan || ''
   });
   const [bankSavedMsg, setBankSavedMsg] = useState<string | null>(null);
-  const [escrowWallet, setEscrowWallet] = useState<VendorWalletResponse | null>(null);
-  const [registeringVendor, setRegisteringVendor] = useState<boolean>(false);
-  const [vendorSyncMsg, setVendorSyncMsg] = useState<string | null>(null);
   const [invoiceModalBooking, setInvoiceModalBooking] = useState<Booking | null>(null);
+  const [payCommissionItems, setPayCommissionItems] = useState<CommissionPayItem[]>([]);
+  const [commissionReceipt, setCommissionReceipt] = useState<CommissionReceiptData | null>(null);
   const partnerCode = resolveDisplayPartnerId(liveUser);
-
-  const loadEscrowWallet = () => {
-    escrowClient
-      .getVendorWallet()
-      .then((res) => {
-        if (res.success) setEscrowWallet(res);
-      })
-      .catch(() => {});
-  };
-
-  useEffect(() => {
-    loadEscrowWallet();
-  }, [currentUser.id]);
-
-  const handleSyncCashfreeVendor = async () => {
-    setRegisteringVendor(true);
-    setVendorSyncMsg(null);
-    try {
-      const resp = await escrowClient.registerFleetVendor({
-        name: liveUser.name || currentUser.name || 'Fleet Partner',
-        email: liveUser.email || currentUser.email,
-        phone: liveUser.phone || currentUser.phone || '',
-        bankAccountNumber: bankForm.accountNumber || liveUser.bankDetails?.accountNumber,
-        bankIfsc: bankForm.ifscCode || liveUser.bankDetails?.ifscCode,
-        upiId: bankForm.upiId || liveUser.bankDetails?.upiId
-      });
-      if (resp.success) {
-        setVendorSyncMsg('Cashfree Easy Split Vendor verified & linked for automated 70/30 escrow payouts.');
-        loadEscrowWallet();
-      } else {
-        setVendorSyncMsg(resp.message || 'Add a UPI ID or Bank Account + IFSC below first.');
-      }
-    } catch {
-      setVendorSyncMsg('Network error syncing Cashfree Easy Split vendor.');
-    } finally {
-      setRegisteringVendor(false);
-    }
-  };
 
   const handleSaveBankDetails = (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,18 +71,6 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
       setEditingBank(false);
       setBankSavedMsg('Bank & UPI payout details saved and synced!');
       setTimeout(() => setBankSavedMsg(null), 4000);
-      // Also register / update Cashfree Easy Split vendor record
-      void escrowClient
-        .registerFleetVendor({
-          name: updated.name || currentUser.name,
-          email: updated.email || currentUser.email,
-          phone: updated.phone || currentUser.phone,
-          bankAccountNumber: bankForm.accountNumber || undefined,
-          bankIfsc: bankForm.ifscCode || undefined,
-          upiId: bankForm.upiId || undefined
-        })
-        .then(() => loadEscrowWallet())
-        .catch(() => {});
     }
   };
 
@@ -152,51 +98,24 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
   const totalDisbursed = settlements.reduce((acc, s) => acc + s.netDisbursed, 0);
   const totalGross = settlements.reduce((acc, s) => acc + s.grossFreight, 0);
   const totalCommission = settlements.reduce((acc, s) => acc + s.commission, 0);
-  const totalTds = settlements.reduce((acc, s) => acc + s.tdsDeduction, 0);
-
-  // Exact 95% Net Fleet Earnings calculation
   const totalNetFleetEarnings = Math.round(totalGross * 0.95);
 
-  const activeDisputes = logisticsStore.getDisputes('driver', currentUser.id).filter(
-    (d) => d.status === 'OPEN' || d.status === 'INVESTIGATING'
-  );
-  const disputedHoldAmount = activeDisputes.reduce((sum, d) => sum + d.heldAmountInr, 0);
-
-  const stage1Settled = settlements
-    .filter((s) => s.settlementRef.includes('SPLIT1'))
-    .reduce((sum, s) => sum + s.netDisbursed, 0);
-  const stage2Settled = settlements
-    .filter((s) => s.settlementRef.includes('SPLIT2'))
-    .reduce((sum, s) => sum + s.netDisbursed, 0);
-
-  const pendingPayoutsDue = driverBookings.reduce((sum, b) => {
-    const net = Number(b.netDriverPayableInr) || Math.round((Number(b.totalAgreedAmountInr) || 0) * 0.95);
-    let due = 0;
-    if (
-      b.paymentAdvanceStatus === 'paid' &&
-      b.advancePaymentMethod !== 'pay_driver_direct' &&
-      b.payoutStage1Status !== 'settled'
-    ) {
-      due += Number(b.driverFirstPayoutInr) || Math.round(net * 0.90);
-    }
-    if (
-      b.paymentBalanceStatus === 'paid' &&
-      b.balancePaymentMethod !== 'pay_driver_direct' &&
-      b.payoutStage2Status !== 'settled' &&
-      b.payoutStage2Status !== 'disputed_on_hold'
-    ) {
-      due += Number(b.driverFinalPayoutInr) || Math.round(net * 0.10);
-    }
-    return sum + due;
-  }, 0);
-
-  const cashCommissionBookings = driverBookings.filter(
-    (b) =>
-      (Number(b.driverCommissionDueInr) || 0) > 0 &&
-      (b.driverCommissionStatus === 'due' || b.driverCommissionStatus === 'verifying_utr')
-  );
+  const cashCommissionBookings = driverBookings.filter((b) => {
+    const isCompleted = b.status === 'completed' || b.status === 'delivered' || b.podVerified === true;
+    const isPaid =
+      b.commissionStatus === 'PAID' || b.partnerCommissionSettled === true || b.driverCommissionStatus === 'paid';
+    return isCompleted && !isPaid;
+  });
   const totalCashCommissionDue = cashCommissionBookings.reduce(
-    (sum, b) => sum + (Number(b.driverCommissionDueInr) || 0),
+    (sum, b) =>
+      sum +
+      Number(
+        b.commissionAmountInr ??
+          b.partnerCommissionAmount ??
+          b.platformCommissionInr ??
+          b.driverCommissionDueInr ??
+          Math.round((Number(b.totalAgreedAmountInr) || 0) * 0.05)
+      ),
     0
   );
 
@@ -292,12 +211,32 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
             <button
               type="button"
               onClick={() => {
-                const el = document.getElementById('partner-commission-settle-panel');
-                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                setPayCommissionItems(
+                  cashCommissionBookings.map((b) => {
+                    const tripLoad = logisticsStore.getLoadById(b.loadId);
+                    const gross = Number(b.totalAgreedAmountInr || 0);
+                    const comm = Number(
+                      b.commissionAmountInr ??
+                        b.partnerCommissionAmount ??
+                        b.platformCommissionInr ??
+                        b.driverCommissionDueInr ??
+                        Math.round(gross * 0.05)
+                    );
+                    return {
+                      bookingId: b.id,
+                      loadId: b.loadId,
+                      trackingCode: tripLoad?.trackingCode || `ZUG-LD-${b.id.slice(-4).toUpperCase()}`,
+                      route: `${b.pickup.city} → ${b.delivery.city}`,
+                      totalFreightInr: gross,
+                      commissionAmountInr: comm
+                    };
+                  })
+                );
               }}
-              className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold transition cursor-pointer"
+              className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
             >
-              Pay / Settle Commission (UPI / UTR)
+              <QrCode className="w-3.5 h-3.5" />
+              <span>Pay Commission via UPI (₹{totalCashCommissionDue.toLocaleString('en-IN')})</span>
             </button>
           ) : (
             <span className="text-[11px] font-semibold text-emerald-700 inline-flex items-center gap-1">
@@ -372,14 +311,87 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setInvoiceModalBooking(b)}
-                    className="min-h-[42px] px-4 py-2 rounded-xl bg-[#0B1120] hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
-                  >
-                    <FileText className="w-3.5 h-3.5 text-[#F97316]" />
-                    <span>View / Download Invoice</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {(() => {
+                      const isDone = b.status === 'completed' || b.status === 'delivered' || b.podVerified === true;
+                      const isPaid =
+                        b.commissionStatus === 'PAID' ||
+                        b.partnerCommissionSettled === true ||
+                        b.driverCommissionStatus === 'paid';
+                      const isVerifying =
+                        !isPaid &&
+                        (b.commissionStatus === 'VERIFICATION_PENDING' || b.driverCommissionStatus === 'verifying_utr');
+                      if (isPaid) {
+                        return (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCommissionReceipt({
+                                bookingId: b.id,
+                                loadId: b.loadId,
+                                trackingCode: tripCode,
+                                route: `${b.pickup.city} → ${b.delivery.city}`,
+                                tripDate: b.completedAt || b.createdAt,
+                                paidAt: b.commissionPaidAt || b.commissionSettledAt,
+                                partnerName: liveUser.name || 'Zuggi Partner',
+                                partnerPhone: liveUser.phone,
+                                partnerCode,
+                                totalFreightInr: gross,
+                                commissionAmountInr: comm,
+                                commissionUtr: b.commissionUtr || b.driverCommissionUtr
+                              })
+                            }
+                            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>GST Receipt</span>
+                          </button>
+                        );
+                      }
+                      if (isDone && !isVerifying) {
+                        return (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPayCommissionItems([
+                                {
+                                  bookingId: b.id,
+                                  loadId: b.loadId,
+                                  trackingCode: tripCode,
+                                  route: `${b.pickup.city} → ${b.delivery.city}`,
+                                  totalFreightInr: gross,
+                                  commissionAmountInr: comm,
+                                  existingUtr: b.commissionUtr || b.driverCommissionUtr,
+                                  existingReceiptUrl: b.commissionReceiptUrl,
+                                  rejectionReason: b.commissionRejectionReason || b.driverCommissionRejectionNote
+                                }
+                              ])
+                            }
+                            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+                          >
+                            <QrCode className="w-3.5 h-3.5" />
+                            <span>Pay Commission</span>
+                          </button>
+                        );
+                      }
+                      if (isVerifying) {
+                        return (
+                          <span className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold whitespace-nowrap">
+                            Verifying Proof
+                          </span>
+                        );
+                      }
+                      return null;
+                    })()}
+                    <button
+                      type="button"
+                      onClick={() => setInvoiceModalBooking(b)}
+                      className="min-h-[42px] px-4 py-2 rounded-xl bg-[#0B1120] hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-[#F97316]" />
+                      <span>View / Download Invoice</span>
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -387,178 +399,33 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
         )}
       </section>
 
-      {/* LIVE 70/30 CASHFREE ESCROW WALLET */}
-      <section className="rounded-xl bg-white border border-slate-200 shadow-xs overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900">
-                Cashfree 70/30 Live Escrow Wallet
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {escrowWallet?.vendor
-                  ? `Vendor ${escrowWallet.vendor.cashfree_vendor_id} · KYC ${escrowWallet.vendor.kyc_status}${
-                      escrowWallet.vendor.upi_id
-                        ? ` · UPI ${escrowWallet.vendor.upi_id}`
-                        : escrowWallet.vendor.bank_account_last4
-                          ? ` · Bank ****${escrowWallet.vendor.bank_account_last4}`
-                          : ''
-                    }`
-                  : 'Link your UPI or Bank Account to receive automated Cashfree Easy Split tranches'}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleSyncCashfreeVendor}
-            disabled={registeringVendor}
-            className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer"
-          >
-            {registeringVendor
-              ? 'Verifying Cashfree Vendor...'
-              : escrowWallet?.vendor?.kyc_status === 'VERIFIED'
-                ? 'Re-sync Cashfree KYC'
-                : 'Verify & Link Easy Split Payout'}
-          </button>
-        </div>
-
-        <div className="p-5 space-y-4">
-          {vendorSyncMsg && (
-            <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800">
-              {vendorSyncMsg}
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-              <span className="text-xs text-slate-500 block">Locked in Escrow</span>
-              <span className="mt-1 block text-xl font-bold text-slate-900 font-mono tabular-nums">
-                {formatInrExact(escrowWallet?.summary.lockedInEscrowInr || 0)}
-              </span>
-              <span className="text-[11px] text-slate-500 block mt-0.5">Releases on loading / POD</span>
-            </div>
-
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-              <span className="text-xs text-slate-500 block">70% Advances Released</span>
-              <span className="mt-1 block text-xl font-bold text-emerald-700 font-mono tabular-nums">
-                {formatInrExact(escrowWallet?.summary.releasedAdvanceInr || 0)}
-              </span>
-              <span className="text-[11px] text-slate-500 block mt-0.5">Loading tranche payouts</span>
-            </div>
-
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-              <span className="text-xs text-slate-500 block">30% Queued (POD Timer)</span>
-              <span className="mt-1 block text-xl font-bold text-amber-700 font-mono tabular-nums">
-                {formatInrExact(escrowWallet?.summary.queuedBalanceInr || 0)}
-              </span>
-              <span className="text-[11px] text-slate-500 block mt-0.5">2-hour auto-release queue</span>
-            </div>
-
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-              <span className="text-xs text-slate-500 block">Total Settled (70+30)</span>
-              <span className="mt-1 block text-xl font-bold text-slate-900 font-mono tabular-nums">
-                {formatInrExact(escrowWallet?.summary.settledTotalInr || 0)}
-              </span>
-              <span className="text-[11px] text-slate-500 block mt-0.5">
-                {(escrowWallet?.summary.disputeHoldInr || 0) > 0
-                  ? `Dispute Hold: ${formatInrExact(escrowWallet?.summary.disputeHoldInr || 0)}`
-                  : `${escrowWallet?.summary.totalTrips || 0} escrow trip(s)`}
-              </span>
-            </div>
-          </div>
-
-          {escrowWallet && escrowWallet.trips.length > 0 && (
-            <div className="space-y-3 pt-1">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Active &amp; Recent Trip Payout Timelines
-              </h4>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                {escrowWallet.trips.slice(0, 6).map(({ ledger, tranches }) => (
-                  <FleetEscrowTimelineCard
-                    key={ledger.id}
-                    tripId={ledger.external_trip_id}
-                    totalFreightInr={ledger.total_freight_inr}
-                    ledger={ledger}
-                    tranches={tranches}
-                    vendor={escrowWallet.vendor}
-                    onLedgerUpdated={() => loadEscrowWallet()}
-                    compact
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-
       {/* Financial Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
-          <span className="text-slate-400 text-xs block">Total Received / Settled</span>
+          <span className="text-slate-400 text-xs block">Total Trip Freight</span>
           <span className="text-2xl font-extrabold text-emerald-400 font-mono tabular-nums">
-            ₹{totalDisbursed.toLocaleString('en-IN')}
+            ₹{totalGross.toLocaleString('en-IN')}
           </span>
-          <span className="text-[10px] text-slate-500 block">Bank, UPI &amp; direct on-site</span>
+          <span className="text-[10px] text-slate-500 block">Direct shipper freight across completed trips</span>
         </div>
 
         <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
-          <span className="text-slate-400 text-xs block">Pending Payout Due</span>
-          <span className="text-2xl font-extrabold text-sky-400 font-mono tabular-nums">
-            ₹{pendingPayoutsDue.toLocaleString('en-IN')}
-          </span>
-          <span className="text-[10px] text-slate-500 block">Verified by customer · queued by Admin</span>
-        </div>
-
-        <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
-          <span className="text-slate-400 text-xs block">Zuggi Fee (5%)</span>
+          <span className="text-slate-400 text-xs block">Zuggi Platform Commission</span>
           <span className="text-2xl font-extrabold text-amber-400 font-mono tabular-nums">
             ₹{totalCommission.toLocaleString('en-IN')}
           </span>
-          <span className="text-[10px] text-slate-500 block">Platform fee across settled trips</span>
+          <span className="text-[10px] text-slate-500 block">Platform facilitation commission total</span>
         </div>
 
         <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
-          <span className="text-slate-400 text-xs block">Net Fleet Rate (95%)</span>
-          <span className="text-2xl font-extrabold text-teal-400 font-mono tabular-nums">
-            ₹{totalNetFleetEarnings.toLocaleString('en-IN')}
-          </span>
-          <span className="text-[10px] text-slate-500 block">Gross fares: ₹{totalGross.toLocaleString('en-IN')}</span>
-        </div>
-      </div>
-
-      {/* 2-Step Payout Breakdown */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1">
-          <span className="text-[10px] uppercase font-bold text-slate-400">Pickup Payouts (90%)</span>
-          <div className="text-lg font-bold text-emerald-400 font-mono tabular-nums">
-            ₹{stage1Settled.toLocaleString('en-IN')}
-          </div>
-          <span className="text-[10px] text-slate-500 block">Settled for pickup stage</span>
-        </div>
-
-        <div className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1">
-          <span className="text-[10px] uppercase font-bold text-slate-400">Final Delivery Payouts (10%)</span>
-          <div className="text-lg font-bold text-slate-200 font-mono tabular-nums">
-            ₹{stage2Settled.toLocaleString('en-IN')}
-          </div>
-          <span className="text-[10px] text-slate-500 block">Settled after POD confirmation</span>
-        </div>
-
-        <div className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1">
-          <span className="text-[10px] uppercase font-bold text-slate-400">Cash Trip Commission Due</span>
-          <div className={`text-lg font-bold font-mono tabular-nums ${totalCashCommissionDue > 0 ? 'text-amber-400' : 'text-slate-500'}`}>
+          <span className="text-slate-400 text-xs block">Pending Commission Due</span>
+          <span className={`text-2xl font-extrabold font-mono tabular-nums ${totalCashCommissionDue > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
             ₹{totalCashCommissionDue.toLocaleString('en-IN')}
-          </div>
+          </span>
           <span className="text-[10px] text-slate-500 block">
             {totalCashCommissionDue > 0
-              ? `${cashCommissionBookings.length} cash trip(s) · 5% Zuggi fee`
-              : disputedHoldAmount > 0
-              ? `Dispute hold: ₹${disputedHoldAmount.toLocaleString('en-IN')}`
-              : 'All commission cleared'}
+              ? `${cashCommissionBookings.length} trip(s) pending UPI settlement`
+              : 'All Zuggi platform commission settled'}
           </span>
         </div>
       </div>
@@ -604,11 +471,15 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
             </div>
           )}
 
-          {businessPayment.upiId && (
+          {(businessPayment.upiId || ZUGGI_OFFICIAL_UPI_ID) && (
             <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div>
-                <span className="text-[10px] text-slate-400 uppercase block">Pay Commission to {businessPayment.businessName}</span>
-                <span className="font-mono font-bold text-emerald-400">{businessPayment.upiId}</span>
+                <span className="text-[10px] text-slate-400 uppercase block">Pay Commission to Zuggi</span>
+                <span className="font-mono font-bold text-emerald-400">
+                  {businessPayment.upiId && businessPayment.upiId !== 'zuggi.logistics@hdfcbank'
+                    ? businessPayment.upiId
+                    : ZUGGI_OFFICIAL_UPI_ID}
+                </span>
                 {businessPayment.accountNumber && businessPayment.ifscCode && (
                   <span className="block text-[11px] text-slate-400 font-mono mt-0.5">
                     Bank: {businessPayment.bankName || 'Account'} · A/C {businessPayment.accountNumber} · IFSC {businessPayment.ifscCode}
@@ -1062,6 +933,16 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
           </div>
         );
       })()}
+      <PayCommissionModal
+        isOpen={payCommissionItems.length > 0}
+        items={payCommissionItems}
+        onClose={() => setPayCommissionItems([])}
+      />
+
+      <CommissionReceiptModal
+        receipt={commissionReceipt}
+        onClose={() => setCommissionReceipt(null)}
+      />
     </div>
   );
 };

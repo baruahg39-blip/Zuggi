@@ -10,6 +10,7 @@
 
 import {
   escapeHtml,
+  getStaticPrerenderRoutes,
   PUBLIC_SEED_FREIGHT_LISTINGS,
   resolveRouteSeo
 } from '../src/utils/ssrSeo';
@@ -42,6 +43,8 @@ const STATIC_EXT_REGEX =
 
 const CANONICAL_ORIGIN = 'https://zuggi.in';
 
+const PRERENDERED_STATIC_ROUTES = new Set<string>(getStaticPrerenderRoutes());
+
 export const onRequest = async (context: CfPagesContext): Promise<Response> => {
   const { request, next } = context;
 
@@ -51,6 +54,7 @@ export const onRequest = async (context: CfPagesContext): Promise<Response> => {
 
   const url = new URL(request.url);
   const pathname = url.pathname || '/';
+  const normalizedPath = pathname === '/' ? '/' : pathname.replace(/\/+$/, '') || '/';
 
   // Skip API proxy paths, tracking shares, verification files, and static assets
   if (
@@ -63,6 +67,12 @@ export const onRequest = async (context: CfPagesContext): Promise<Response> => {
     pathname === '/robots.txt' ||
     STATIC_EXT_REGEX.test(pathname)
   ) {
+    return next();
+  }
+
+  // Let Cloudflare Pages serve build-time pre-rendered `dist/<route>/index.html` files directly
+  // without conflicting or redundant edge rewriting.
+  if (PRERENDERED_STATIC_ROUTES.has(normalizedPath)) {
     return next();
   }
 
@@ -164,10 +174,25 @@ export const onRequest = async (context: CfPagesContext): Promise<Response> => {
     });
 
   if (seo.prerenderHtml) {
-    const prerenderBlock = `\n      <!-- ZUGGI_SSR_SHELL_START -->\n      ${seo.prerenderHtml}\n      <!-- ZUGGI_SSR_SHELL_END -->\n    `;
-    rewriter = rewriter.on('noscript', {
+    const prerenderHtml = seo.prerenderHtml;
+    rewriter = rewriter
+      .on('#seo-prerender-content', {
+        element(el) {
+          el.setInnerContent(prerenderHtml, { html: true });
+        }
+      })
+      .on('noscript', {
+        element(el) {
+          el.setInnerContent(
+            `\n      <!-- ZUGGI_SSR_SHELL_START -->\n      ${prerenderHtml}\n      <!-- ZUGGI_SSR_SHELL_END -->\n    `,
+            { html: true }
+          );
+        }
+      });
+  } else {
+    rewriter = rewriter.on('#seo-prerender-content', {
       element(el) {
-        el.setInnerContent(prerenderBlock, { html: true });
+        el.remove();
       }
     });
   }

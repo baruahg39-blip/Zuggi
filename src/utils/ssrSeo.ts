@@ -443,6 +443,67 @@ export function buildSitemapEntries(
   return entries;
 }
 
+/**
+ * Returns every public static route path to pre-render at build time into `dist/<route>/index.html`.
+ * Keeps exact router parity across `/guide`, `/guides`, `/book/guwahati`, `/corridors/*`,
+ * `/fleet/*`, `/tools/*`, `/locations/*`, SEO landing pages, and public legal/info routes.
+ */
+export function getStaticPrerenderRoutes(): string[] {
+  const seen = new Set<string>();
+  const routes: string[] = [];
+
+  const add = (routePath: string) => {
+    const clean = routePath === '/' ? '/' : `/${routePath.replace(/^\/+|\/+$/g, '')}`;
+    if (seen.has(clean)) return;
+    seen.add(clean);
+    routes.push(clean);
+  };
+
+  add('/');
+  add('/guide');
+  add('/guides');
+  for (const guide of SEO_GUIDES) {
+    add(`/guide/${guide.slug}`);
+    add(`/guides/${guide.slug}`);
+  }
+
+  add('/book/guwahati');
+  add('/corridors');
+  for (const corridor of SEO_CORRIDORS) {
+    add(`/corridors/${corridor.slug}`);
+  }
+
+  add('/fleet');
+  for (const vehicle of SEO_VEHICLE_CATEGORIES) {
+    add(`/fleet/${vehicle.id}`);
+  }
+
+  add('/tools/free-bilty-maker');
+  add('/tools/freight-calculator');
+  add('/tools/gst-freight-invoice');
+
+  for (const cityHub of SEO_LOCATIONS) {
+    add(cityHub.path);
+  }
+
+  for (const landingPage of SEO_LANDING_PAGES) {
+    add(landingPage.slug);
+  }
+
+  add('/freight');
+  add('/partner');
+  add('/about');
+  add('/contact');
+  add('/privacy');
+  add('/privacy-policy');
+  add('/terms');
+  add('/refund-policy');
+  add('/account-deletion');
+  add('/delete-account');
+
+  return routes;
+}
+
 export function renderUrlsetXml(entries: SitemapUrlEntry[]): string {
   if (entries.length === 0) {
     return `<?xml version="1.0" encoding="UTF-8"?>
@@ -2383,6 +2444,38 @@ export function resolveRouteSeo(
 
   // 11. Explicit Homepage (/)
   if (normalizedPathname === '/') {
+    const featuredCorridorsHtml = SEO_CORRIDORS.slice(0, 8)
+      .map(
+        (c) =>
+          `<li style="margin-bottom:6px;"><a href="${cleanBase}/corridors/${encodeURIComponent(c.slug)}" style="color:#E83E83;font-weight:700;text-decoration:none;">${escapeHtml(c.originCity)} to ${escapeHtml(c.destinationCity)} Truck Booking</a> (${c.distanceKm} km · ${escapeHtml(c.transitHours)})</li>`
+      )
+      .join('\n');
+    const homeBodyHtml = `
+      <section style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:24px;">
+        <h2 style="font-size:22px;margin:0 0 12px;color:#171318;">Direct Verified Truck Booking &amp; Dispatch</h2>
+        <p style="margin:0 0 16px;color:#4b5563;line-height:1.65;">
+          Book Tata Ace, Bolero Pickup, Eicher 14ft/17ft, 20ft/24ft trucks, and 32ft SXL/MXL containers directly from Parivahan-verified fleet owners across Guwahati, Assam, Meghalaya, Tripura, Nagaland, Arunachal Pradesh, Manipur, and Mizoram.
+        </p>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;">
+          <a href="${cleanBase}/book/guwahati" style="background:#F97316;color:#ffffff;padding:10px 18px;border-radius:10px;font-weight:700;text-decoration:none;">Post a Load in Guwahati</a>
+          <a href="${cleanBase}/partner" style="background:#171318;color:#ffffff;padding:10px 18px;border-radius:10px;font-weight:700;text-decoration:none;">Attach Truck</a>
+          <a href="${cleanBase}/corridors" style="border:1px solid #d1d5db;color:#171318;padding:10px 18px;border-radius:10px;font-weight:700;text-decoration:none;">View All Corridors</a>
+        </div>
+      </section>
+      <section style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:24px;">
+        <h2 style="font-size:20px;margin:0 0 12px;color:#171318;">Popular Guwahati &amp; Northeast India Freight Corridors</h2>
+        <ul style="margin:0;padding-left:20px;line-height:1.7;">${featuredCorridorsHtml}</ul>
+      </section>
+      <section style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;">
+        <h2 style="font-size:20px;margin:0 0 12px;color:#171318;">Free Logistics Tools &amp; Northeast Freight Guides</h2>
+        <p style="margin:0;line-height:1.8;">
+          <a href="${cleanBase}/tools/free-bilty-maker" style="color:#E83E83;font-weight:700;text-decoration:none;">Free Bilty / LR Generator (PDF)</a> ·
+          <a href="${cleanBase}/tools/freight-calculator" style="color:#E83E83;font-weight:700;text-decoration:none;">Truck Freight Cost Calculator</a> ·
+          <a href="${cleanBase}/tools/gst-freight-invoice" style="color:#E83E83;font-weight:700;text-decoration:none;">GST Freight Invoice Tool (RCM &amp; FCM)</a> ·
+          <a href="${cleanBase}/guide" style="color:#E83E83;font-weight:700;text-decoration:none;">Northeast Logistics Guides</a>
+        </p>
+      </section>`;
+
     return {
       title: 'Zuggi | Commercial Truck Booking Across Guwahati & Northeast India',
       description:
@@ -2393,7 +2486,12 @@ export function resolveRouteSeo(
       robots: 'index, follow, max-image-preview:large, max-snippet:-1',
       httpStatus: 200,
       jsonLd: listings.length > 0 ? buildFreightDirectoryJsonLd(cleanBase, listings.slice(0, 10)) : null,
-      prerenderHtml: null
+      prerenderHtml: renderPrerenderShell(
+        'Commercial Truck Booking Across Guwahati & Northeast India',
+        'Book verified trucks directly from transporters across Assam and Northeast India at direct transporter rates with no middleman markup. Live GPS tracking, OTP delivery confirmation, and safe direct payment.',
+        homeBodyHtml,
+        cleanBase
+      )
     };
   }
 
@@ -2410,4 +2508,118 @@ export function resolveRouteSeo(
     jsonLd: null,
     prerenderHtml: renderNotFoundPrerenderHtml(cleanBase, pathname)
   };
+}
+
+function replaceMetaByName(html: string, name: string, content: string): string {
+  const escaped = escapeHtml(content);
+  const regex = new RegExp(`<meta\\s+name=["']${name}["'][^>]*>`, 'i');
+  if (regex.test(html)) {
+    return html.replace(regex, `<meta name="${name}" content="${escaped}" />`);
+  }
+  return html.replace('</head>', `  <meta name="${name}" content="${escaped}" />\n  </head>`);
+}
+
+function replaceMetaByProperty(html: string, property: string, content: string): string {
+  const escaped = escapeHtml(content);
+  const regex = new RegExp(`<meta\\s+property=["']${property}["'][^>]*>`, 'i');
+  if (regex.test(html)) {
+    return html.replace(regex, `<meta property="${property}" content="${escaped}" />`);
+  }
+  return html.replace('</head>', `  <meta property="${property}" content="${escaped}" />\n  </head>`);
+}
+
+/**
+ * Transforms an HTML template (`index.html` or built `dist/index.html`) with route-specific
+ * `<title>`, `<meta>`, `<link rel="canonical">`, Open Graph, Twitter cards, JSON-LD,
+ * `<div id="seo-prerender-content">` inside `<div id="root">`, and `<noscript>` fallback HTML.
+ * Idempotent: safe to run on both raw source `index.html` and already-prerendered `dist/index.html`.
+ */
+export function injectSeoIntoHtml(rawHtml: string, seo: ResolvedRouteSeo): string {
+  let html = rawHtml;
+
+  // Title
+  html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(seo.title)}</title>`);
+
+  // Standard Meta Tags
+  html = replaceMetaByName(html, 'title', seo.title);
+  html = replaceMetaByName(html, 'description', seo.description);
+  html = replaceMetaByName(html, 'robots', seo.robots);
+
+  // Canonical Link — strictly omitted on HTTP 404 / 410 error responses
+  const isErrorStatus = seo.httpStatus === 404 || seo.httpStatus === 410;
+  if (isErrorStatus || !seo.canonicalUrl) {
+    html = html.replace(/\s*<link\s+rel=["']canonical["'][^>]*>\s*/gi, '\n');
+  } else {
+    const canonicalTag = `<link rel="canonical" href="${escapeHtml(seo.canonicalUrl)}" />`;
+    if (/<link\s+rel=["']canonical["'][^>]*>/i.test(html)) {
+      html = html.replace(/<link\s+rel=["']canonical["'][^>]*>/i, canonicalTag);
+    } else {
+      html = html.replace('</head>', `  ${canonicalTag}\n  </head>`);
+    }
+  }
+
+  // OpenGraph Tags
+  html = replaceMetaByProperty(html, 'og:type', seo.ogType);
+  if (!isErrorStatus && seo.canonicalUrl) {
+    html = replaceMetaByProperty(html, 'og:url', seo.canonicalUrl);
+  } else {
+    html = html.replace(/\s*<meta\s+property=["']og:url["'][^>]*>\s*/gi, '\n');
+  }
+  html = replaceMetaByProperty(html, 'og:title', seo.title);
+  html = replaceMetaByProperty(html, 'og:description', seo.description);
+  html = replaceMetaByProperty(html, 'og:image', seo.ogImage);
+
+  // Twitter Cards
+  if (!isErrorStatus && seo.canonicalUrl) {
+    html = replaceMetaByName(html, 'twitter:url', seo.canonicalUrl);
+  } else {
+    html = html.replace(/\s*<meta\s+name=["']twitter:url["'][^>]*>\s*/gi, '\n');
+  }
+  html = replaceMetaByName(html, 'twitter:title', seo.title);
+  html = replaceMetaByName(html, 'twitter:description', seo.description);
+  html = replaceMetaByName(html, 'twitter:image', seo.ogImage);
+
+  // Route-Specific Schema.org JSON-LD (strip any previously injected route JSON-LD first)
+  html = html.replace(/\s*<script\s+id=["']zuggi-route-jsonld["'][^>]*>[\s\S]*?<\/script>\s*/gi, '\n');
+  if (seo.jsonLd) {
+    const safeJson = JSON.stringify(seo.jsonLd)
+      .replace(/</g, '\\u003c')
+      .replace(/>/g, '\\u003e')
+      .replace(/&/g, '\\u0026')
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029');
+    const jsonLdScript = `<script id="zuggi-route-jsonld" type="application/ld+json">${safeJson}</script>`;
+    if (html.includes('<!-- ZUGGI_ROUTE_JSONLD -->')) {
+      html = html.replace('<!-- ZUGGI_ROUTE_JSONLD -->', `${jsonLdScript}\n    <!-- ZUGGI_ROUTE_JSONLD -->`);
+    } else {
+      html = html.replace('</head>', `  ${jsonLdScript}\n  </head>`);
+    }
+  }
+
+  // Inject crawlable `<div id="seo-prerender-content">` directly inside `<div id="root">`
+  // React's `createRoot(document.getElementById('root')!).render(<App />)` replaces this cleanly on mount.
+  if (seo.prerenderHtml) {
+    const rootSeoBlock = `<!-- ZUGGI_ROOT_SEO_START -->\n      <div id="seo-prerender-content">\n        ${seo.prerenderHtml}\n      </div>\n      <!-- ZUGGI_ROOT_SEO_END -->`;
+    const existingRootSeoRegex = /<!-- ZUGGI_ROOT_SEO_START -->[\s\S]*?<!-- ZUGGI_ROOT_SEO_END -->/;
+    const rootWithSplashRegex = /(<div\s+id=["']root["'][^>]*>)[\s\S]*?(<\/div>\s*\n\s*<!-- SEO & No-JS Semantic Fallback)/i;
+
+    if (existingRootSeoRegex.test(html)) {
+      html = html.replace(existingRootSeoRegex, rootSeoBlock);
+    } else if (rootWithSplashRegex.test(html)) {
+      html = html.replace(rootWithSplashRegex, `$1\n      ${rootSeoBlock}\n    $2`);
+    } else {
+      html = html.replace(/(<div\s+id=["']root["'][^>]*>)/i, `$1\n      ${rootSeoBlock}`);
+    }
+
+    // Also update `<noscript>` semantic shell so raw HTML never carries stale homepage copy on subpages
+    const noscriptMarkerRegex = /<!-- ZUGGI_SSR_SHELL_START -->[\s\S]*?<!-- ZUGGI_SSR_SHELL_END -->/;
+    if (noscriptMarkerRegex.test(html)) {
+      html = html.replace(
+        noscriptMarkerRegex,
+        `<!-- ZUGGI_SSR_SHELL_START -->\n      ${seo.prerenderHtml}\n      <!-- ZUGGI_SSR_SHELL_END -->`
+      );
+    }
+  }
+
+  return html;
 }

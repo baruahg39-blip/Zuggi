@@ -1,8 +1,34 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { prerenderSeoDist } from './scripts/prerender-seo.mjs';
+
+function zuggiStaticSeoPrerenderPlugin(): Plugin {
+  let rootDir = process.cwd();
+  let outDir = 'dist';
+  let isBuild = false;
+  let isSsr = false;
+
+  return {
+    name: 'zuggi-static-seo-prerender',
+    apply: 'build',
+    configResolved(config) {
+      rootDir = config.root;
+      outDir = config.build.outDir;
+      isBuild = config.command === 'build';
+      isSsr = Boolean(config.build.ssr);
+    },
+    async closeBundle() {
+      if (!isBuild || isSsr) return;
+      await prerenderSeoDist({
+        rootDir,
+        distDir: path.resolve(rootDir, outDir)
+      });
+    }
+  };
+}
 
 export default defineConfig(() => {
   return {
@@ -61,7 +87,8 @@ export default defineConfig(() => {
         devOptions: {
           enabled: false
         }
-      })
+      }),
+      zuggiStaticSeoPrerenderPlugin()
     ],
     resolve: {
       alias: {

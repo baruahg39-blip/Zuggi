@@ -5,3 +5,5 @@
 /robots.txt https://zuggi.onrender.com/robots.txt 200
 /driver-app /partner 302
 /driver-app/* /partner 302
+/tools/bilty /tools/free-bilty-maker 301
+/tools/gst-invoice /tools/gst-freight-invoice 301

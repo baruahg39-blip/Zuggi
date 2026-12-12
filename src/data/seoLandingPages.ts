@@ -184,13 +184,13 @@ const SHIPPER_WORKFLOW_STEPS: SeoWorkflowStep[] = [
     step: '03',
     title: 'Track Shipment Live on GPS',
     detail:
-      'Once a quote is accepted and a vehicle is assigned, monitor real-time trip progress, live ETA updates, and pickup/delivery geofence notifications.'
+      'Once a quote is accepted and a vehicle is assigned, monitor real-time trip progress, live ETA updates, and automated pickup and delivery arrival alerts.'
   },
   {
     step: '04',
     title: 'Confirm Delivery & Settle Payment',
     detail:
-      'Complete unloading with Delivery OTP and electronic proof of delivery (e-POD), paired with Cashfree two-stage payment settlement and GST invoicing.'
+      'Complete unloading with instant photo and OTP proof of delivery, paired with direct bank settlement and GST invoicing.'
   }
 ];
 
@@ -217,7 +217,7 @@ const TRANSPORTER_WORKFLOW_STEPS: SeoWorkflowStep[] = [
     step: '04',
     title: 'Execute Trip & Receive Settlement',
     detail:
-      'Share live GPS progress during transit, capture e-POD and Delivery OTP at unloading, and receive structured bank settlements through the payment workflow.'
+      'Share live GPS progress during transit, capture photo and OTP proof of delivery at unloading, and receive direct bank settlement with zero middleman fees.'
   }
 ];
 
@@ -228,7 +228,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
     targetKeyword: 'Truck booking in Guwahati',
     seoTitle: 'Truck Booking in Guwahati | Commercial Freight | Zuggi',
     metaDescription:
-      'Book commercial trucks in Guwahati online on Zuggi. Post loads, compare direct transporter quotes, track shipments live via GPS, and confirm delivery with e-POD.',
+      'Book commercial trucks in Guwahati online on Zuggi. Post loads, compare direct transporter quotes, track shipments live via GPS, and confirm delivery with photo and OTP.',
     eyebrow: 'Guwahati Commercial Freight Marketplace',
     h1: 'Online Commercial Truck Booking in Guwahati',
     heroLead:
@@ -251,12 +251,12 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
         detail: 'Select from 3-Wheeler Cargo, Tata Ace, Bolero Maxi Truck, Tata 407, Eicher 14ft/17ft, 20ft trucks, 32ft containers, and reefers.'
       },
       {
-        label: 'Live GPS & Geofence Alerts',
-        detail: 'Follow assigned vehicles in real time with automated arrival alerts near pickup and delivery coordinates.'
+        label: 'Live GPS & Arrival Alerts',
+        detail: 'Follow assigned vehicles in real time with automated arrival alerts near pickup and delivery points.'
       },
       {
-        label: 'OTP Delivery & GST Invoicing',
-        detail: 'Verify unloading with Delivery OTP and electronic POD alongside Cashfree two-stage payment settlement.'
+        label: 'OTP Delivery & Direct Payment',
+        detail: 'Verify unloading with instant photo and OTP proof of delivery alongside direct bank settlement with zero middleman fees.'
       }
     ],
     sections: [
@@ -282,11 +282,11 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
         subsections: [
           {
             subheading: 'Live GPS Route Tracking & Arrival Notifications',
-            body: 'Shippers can monitor active trip location, route ETA estimates, and geofence entry alerts as the commercial vehicle approaches the loading or unloading site.'
+            body: 'Shippers can monitor active trip location, route ETA estimates, and automated arrival alerts as the commercial vehicle approaches the loading or unloading site.'
           },
           {
-            subheading: 'Structured Two-Stage Settlement & Documentation',
-            body: 'Online payments run through the Cashfree workflow with a pickup advance stage after loading verification and final balance release after e-POD photo upload and Delivery OTP confirmation, accompanied by GST invoices.'
+            subheading: 'Direct Bank Settlement & Clean GST Documentation',
+            body: 'Shippers settle directly with verified transporters after loading confirmation and instant photo and OTP proof of delivery, accompanied by clean GST invoices.'
           }
         ]
       }
@@ -345,12 +345,12 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       {
         question: 'Can I track my truck after it leaves Guwahati?',
         answer:
-          'Yes. Assigned trips support live GPS location tracking, live ETA estimates, geofence notifications near pickup and delivery coordinates, electronic proof of delivery (e-POD), and Delivery OTP confirmation.'
+          'Yes. Assigned trips support live GPS location tracking, live ETA estimates, arrival alerts near pickup and delivery sites, instant photo and OTP proof of delivery, and direct payment confirmation.'
       },
       {
         question: 'Are GST invoices available for commercial shipments booked on Zuggi?',
         answer:
-          'Yes. Completed bookings generate digital GST-compliant consignment invoices alongside transparent records of your Cashfree payment stages.'
+          'Yes. Completed bookings generate digital GST-compliant consignment invoices alongside transparent records of your direct freight payments.'
       }
     ],
     relatedSlugs: [
@@ -394,7 +394,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       },
       {
         label: 'End-to-End Digital Audit Trail',
-        detail: 'Track loading status, GPS movement, e-POD upload, Delivery OTP verification, and GST billing per consignment.'
+        detail: 'Track loading status, GPS movement, instant photo and OTP proof of delivery, and GST billing per consignment.'
       }
     ],
     sections: [
@@ -424,7 +424,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
           },
           {
             subheading: 'Transparent Settlement & Delivery Verification',
-            body: 'Delivery completion requires electronic proof of delivery (e-POD) and Delivery OTP confirmation from the consignee side before final payment settlement.'
+            body: 'Delivery completion requires instant photo and OTP proof of delivery from the receiver before final direct bank settlement.'
           }
         ]
       }
@@ -483,7 +483,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       {
         question: 'How does Zuggi verify delivery in remote Assam districts?',
         answer:
-          'Assigned drivers update trip milestones with live GPS tracking, upload electronic proof of delivery (e-POD) photographs at unloading, and complete Delivery OTP confirmation.'
+          'Assigned drivers update trip milestones with live GPS tracking and confirm unloading with instant photo and OTP proof of delivery.'
       },
       {
         question: 'Do Assam fleet owners pay to list their trucks on Zuggi?',
@@ -504,7 +504,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
     targetKeyword: 'Truck hire Guwahati to Dibrugarh',
     seoTitle: 'Truck Hire Guwahati to Dibrugarh | NH-27/37 | Zuggi',
     metaDescription:
-      'Hire commercial trucks from Guwahati to Dibrugarh (~442 km via NH-27 & NH-37) on Zuggi. Compare direct transporter bids with live GPS tracking and OTP e-POD.',
+      'Hire commercial trucks from Guwahati to Dibrugarh (~442 km via NH-27 & NH-37) on Zuggi. Compare direct transporter bids with live GPS tracking and OTP delivery confirmation.',
     eyebrow: 'Upper Assam Highway Corridor',
     h1: 'Commercial Truck Hire: Guwahati to Dibrugarh',
     heroLead:
@@ -528,7 +528,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       },
       {
         label: 'Live Highway GPS & ETA',
-        detail: 'Monitor active vehicle position, real-time ETA updates, and geofence arrival notifications along the highway.'
+        detail: 'Monitor active vehicle position, real-time ETA updates, and automated arrival alerts along the highway.'
       },
       {
         label: 'Bid-Based Market Pricing',
@@ -557,12 +557,12 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
           'Longer intra-state highway runs benefit from continuous visibility and clear payment checkpoints between pickup in Guwahati and unloading in Dibrugarh.',
         subsections: [
           {
-            subheading: 'Geofence Arrival Alerts & Live ETA',
-            body: 'When an assigned truck enters the pickup or delivery radius, the platform triggers arrival notifications and updates live highway ETA estimates for the shipper.'
+            subheading: 'Live Arrival Alerts & Highway ETA',
+            body: 'When an assigned truck enters the pickup or delivery area, the platform triggers arrival notifications and updates live highway ETA estimates for the shipper.'
           },
           {
-            subheading: 'Two-Stage Payment Settlement & e-POD',
-            body: 'Shippers confirm loading before the pickup advance stage and verify final delivery via e-POD upload and Delivery OTP before balance settlement, with GST invoicing generated on completion.'
+            subheading: 'Direct Bank Settlement & Photo + OTP Proof',
+            body: 'Shippers confirm loading and verify final delivery via instant photo and OTP proof of delivery before direct bank settlement, with GST invoicing generated on completion.'
           }
         ]
       }
@@ -661,7 +661,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       },
       {
         label: 'Real-Time Transit Visibility',
-        detail: 'Follow interstate trips with live GPS updates, ETA estimates, e-POD capture, and Delivery OTP confirmation.'
+        detail: 'Follow interstate trips with live GPS updates, ETA estimates, and instant photo and OTP proof of delivery.'
       }
     ],
     sections: [
@@ -686,12 +686,12 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
           'Interstate freight carries higher coordination stakes around transit timing, weather protection, and unloading confirmation.',
         subsections: [
           {
-            subheading: 'Live GPS, ETA & Geofence Checkpoints',
+            subheading: 'Live GPS, ETA & Arrival Checkpoints',
             body: 'Drivers transmit live GPS locations during active trips so shippers can monitor progress across state borders and receive notifications when vehicles reach pickup or delivery zones.'
           },
           {
-            subheading: 'Documented Compliance & Payment Milestones',
-            body: 'Shippers can attach cargo details and GST invoicing data while settling freight through Zuggi’s structured two-stage Cashfree payment workflow tied to verified loading and OTP-confirmed delivery.'
+            subheading: 'Documented Compliance & Direct Bank Settlement',
+            body: 'Shippers can attach cargo details and GST invoicing data while paying transporters directly upon verified loading and OTP-confirmed delivery with zero middleman fees.'
           }
         ]
       }
@@ -764,7 +764,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       {
         question: 'How does interstate delivery confirmation work?',
         answer:
-          'Upon reaching the destination city, the assigned driver uploads electronic proof of delivery (e-POD) and verifies handover with the consignee’s Delivery OTP before final balance settlement.'
+          'Upon reaching the destination city, the assigned driver captures instant photo and OTP proof of delivery with the receiver before final direct bank settlement.'
       }
     ],
     relatedSlugs: [
@@ -803,12 +803,12 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
         detail: 'Review side-by-side bids directly from registered truck owners, drivers, and fleet operators before assigning a vehicle.'
       },
       {
-        label: 'Live GPS, ETA & Geofencing',
-        detail: 'Monitor assigned trucks on live maps with automated proximity alerts near pickup and delivery points.'
+        label: 'Live GPS Tracking & Arrival Alerts',
+        detail: 'Monitor assigned trucks on live maps with automated arrival alerts near pickup and delivery points.'
       },
       {
-        label: 'Cashfree Payment Workflow & GST',
-        detail: 'Execute structured two-stage settlements (pickup advance and delivery balance) with digital GST consignment invoices.'
+        label: 'Direct Bank Settlement & GST',
+        detail: 'Complete direct shipper-to-transporter bank settlement with zero middleman fees and digital GST consignment invoices.'
       }
     ],
     sections: [
@@ -834,11 +834,11 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
         subsections: [
           {
             subheading: 'Real-Time Shipment Tracking & Delivery Confirmation',
-            body: 'Once dispatched, trips provide live GPS coordinates, live ETA calculations, geofence arrival triggers, electronic proof of delivery (e-POD) photo uploads, and Delivery OTP verification.'
+            body: 'Once dispatched, trips provide live GPS tracking, live ETA calculations, arrival alerts, and instant photo and OTP proof of delivery.'
           },
           {
-            subheading: 'Protected Two-Stage Payments & Digital Invoicing',
-            body: 'Online settlements are processed via Cashfree with pickup advance release after verified loading and balance payout after delivery confirmation, backed by GST-compliant tax invoices.'
+            subheading: 'Direct Bank Payments & Digital Invoicing',
+            body: 'Shippers pay directly into the transporter’s bank account upon verified loading and OTP-confirmed delivery with zero middleman fees and GST-compliant tax invoices.'
           }
         ]
       }
@@ -886,9 +886,9 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
           'No. Freight quotes are submitted directly by truck owners and fleet operators based on your exact route, tonnage, vehicle body type, and schedule so you always see real market quotes.'
       },
       {
-        question: 'How does the online payment workflow operate?',
+        question: 'How does the payment and delivery verification workflow operate?',
         answer:
-          'Zuggi uses a structured Cashfree payment workflow split into a pickup advance stage after loading confirmation and a final balance stage after electronic proof of delivery (e-POD) and Delivery OTP verification.'
+          'Zuggi supports direct shipper-to-transporter bank settlement with zero middleman fees, backed by instant photo and OTP proof of delivery at unloading.'
       },
       {
         question: 'Can both small businesses and enterprise shippers use Zuggi?',
@@ -936,8 +936,8 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
         detail: 'Upload Driving License, Vehicle RC, insurance, and commercial permit documents and assign drivers to vehicles.'
       },
       {
-        label: 'Structured Payout Workflow',
-        detail: 'Receive transparent pickup advance and post-delivery balance settlements to your registered bank account after e-POD and OTP confirmation.'
+        label: 'Direct Bank Payouts',
+        detail: 'Receive direct bank settlement with zero middleman fees after instant photo and OTP proof of delivery.'
       }
     ],
     sections: [
@@ -952,7 +952,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
           },
           {
             subheading: 'Assign Drivers & Manage Live Trips',
-            body: 'Fleet partners can register multiple trucks and drivers, assign a driver to an accepted booking, share live GPS trip links, update transit milestones, and record delivery via e-POD photo capture and Delivery OTP.'
+            body: 'Fleet partners can register multiple trucks and drivers, assign a driver to an accepted booking, share live GPS trip links, update transit milestones, and record delivery via instant photo and OTP proof of delivery.'
           }
         ]
       },
@@ -966,8 +966,8 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
             body: 'Inspect pickup city, delivery city, estimated highway distance, cargo category, weight in kg, full-load vs. part-load requirement, and body type (open, tarpaulin, closed container, flatbed, or refrigerated) upfront.'
           },
           {
-            subheading: 'Two-Stage Bank Settlements via Cashfree',
-            body: 'Once your bid is accepted and loading is verified, the Cashfree settlement workflow processes the pickup advance stage followed by the final balance release after Delivery OTP and e-POD verification.'
+            subheading: 'Direct Bank Settlement with Zero Middleman Fees',
+            body: 'Once your bid is accepted and delivery is verified with instant photo and OTP proof of delivery, you receive direct bank settlement with zero middleman fees.'
           }
         ]
       }
@@ -1031,7 +1031,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       {
         question: 'How do transporters receive freight payments?',
         answer:
-          'Payments follow a two-stage settlement workflow via Cashfree: a pickup advance stage after loading verification and the remaining balance after uploading e-POD and verifying Delivery OTP.'
+          'Payments settle directly to your bank account with zero middleman fees once unloading is confirmed with instant photo and OTP proof of delivery.'
       }
     ],
     relatedSlugs: [
@@ -1047,7 +1047,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
     targetKeyword: 'Logistics companies in Assam',
     seoTitle: 'Digital Freight & Logistics Marketplace in Assam | Zuggi',
     metaDescription:
-      'Compare how Zuggi’s commercial freight marketplace in Assam connects shippers directly with onboarded truck owners, live GPS tracking, e-POD & GST billing.',
+      'Compare how Zuggi’s commercial freight marketplace in Assam connects shippers directly with onboarded truck owners, live GPS tracking, OTP delivery proof & GST billing.',
     eyebrow: 'Assam Commercial Freight Technology',
     h1: 'A Direct Commercial Freight Marketplace for Assam Logistics',
     heroLead:
@@ -1074,15 +1074,15 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
         detail: 'Designed around Assam’s real cargo types—tea, building materials, FMCG, agro produce, and industrial supplies.'
       },
       {
-        label: 'Verified Handover & Payments',
-        detail: 'Combine electronic proof of delivery (e-POD), Delivery OTP checks, and structured Cashfree payment settlements.'
+        label: 'Verified Handover & Direct Payments',
+        detail: 'Combine instant photo and OTP proof of delivery with direct bank settlement and zero middleman fees.'
       }
     ],
     sections: [
       {
         heading: 'How a Digital Freight Marketplace Differs From Traditional Assam Brokers',
         intro:
-          'When evaluating logistics companies in Assam, businesses often face manual rate negotiations, limited transit updates once a truck leaves the warehouse, and slow paper POD reconciliation. Zuggi digitizes these core workflows.',
+          'When evaluating logistics companies in Assam, businesses often face manual rate negotiations, limited transit updates once a truck leaves the warehouse, and slow paper delivery reconciliation. Zuggi digitizes these core workflows.',
         subsections: [
           {
             subheading: 'Transparent Direct Bidding vs. Manual Phone Brokerage',
@@ -1090,7 +1090,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
           },
           {
             subheading: 'Documented Compliance & Digital Records',
-            body: 'Every transporter onboarding captures vehicle RC, driving license, and permit documents, while completed bookings store digital GST invoices and e-POD records in the shipper dashboard.'
+            body: 'Every transporter onboarding captures vehicle RC, driving license, and permit documents, while completed bookings store digital GST invoices and photo/OTP delivery records in the shipper dashboard.'
           }
         ]
       },
@@ -1100,7 +1100,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
           'Zuggi equips manufacturers, wholesale distributors, tea estates, and project contractors with practical dispatch visibility across Assam and connecting Northeast corridors.',
         subsections: [
           {
-            subheading: 'Live GPS Location, ETA & Geofence Alerts',
+            subheading: 'Live GPS Location, ETA & Arrival Alerts',
             body: 'Track assigned trucks along NH-27, NH-37, NH-15, and NH-6 with live ETA estimates and automated notifications when the vehicle enters pickup or delivery zones.'
           },
           {
@@ -1154,7 +1154,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       {
         question: 'Is Zuggi a traditional logistics company or a commercial freight marketplace?',
         answer:
-          'Zuggi is a commercial freight marketplace headquartered in Guwahati, Assam that connects shippers directly with onboarded truck owners, drivers, and fleet operators, providing digital load posting, bidding, live GPS tracking, e-POD, and GST invoicing.'
+          'Zuggi is a commercial freight marketplace headquartered in Guwahati, Assam that connects shippers directly with onboarded truck owners, drivers, and fleet operators, providing digital load posting, bidding, live GPS tracking, instant photo and OTP proof of delivery, and GST invoicing.'
       },
       {
         question: 'What industries in Assam use Zuggi for road freight?',
@@ -1207,8 +1207,8 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
         detail: 'Book sealed closed-container Eicher 14ft/17ft and 32ft SXL trucks or double-tarpaulin LCVs built for Assam rain corridors.'
       },
       {
-        label: 'Direct-to-Driver POD Payment',
-        detail: 'Pay transporters directly upon OTP-verified Proof of Delivery (e-POD) with 0% hidden brokerage cuts and zero billing disputes.'
+        label: 'Direct-to-Driver Bank Payment',
+        detail: 'Pay transporters directly upon instant photo and OTP proof of delivery with zero middleman fees and zero billing disputes.'
       },
       {
         label: 'On-Time C&F & Super-Stockist Dispatch',
@@ -1236,13 +1236,13 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
         ]
       },
       {
-        heading: 'Why FMCG Shippers Prefer Direct-to-Driver POD Payment on Zuggi',
+        heading: 'Why FMCG Shippers Prefer Direct Bank Payment on Delivery',
         intro:
-          'When fleet owners wait 45–60 days for broker settlements, driver commitment drops and vehicle placement suffers on rural Northeast routes. Zuggi’s direct-to-driver settlement upon verified POD solves supply reliability at the root.',
+          'When fleet owners wait 45–60 days for broker settlements, driver commitment drops and vehicle placement suffers on rural Northeast routes. Zuggi’s direct-to-transporter bank payment upon verified delivery solves supply reliability at the root.',
         subsections: [
           {
-            subheading: 'OTP-Verified Handover & Instant Digital e-POD',
-            body: 'At the distributor godown in Dibrugarh, Silchar, Shillong, or Agartala, the assigned driver captures signed delivery photographs and validates a 4-digit Receiver POD OTP before final balance release—eliminating missing paper LRs and shortage disputes.'
+            subheading: 'Instant Photo & OTP Proof of Delivery',
+            body: 'At the distributor godown in Dibrugarh, Silchar, Shillong, or Agartala, the assigned driver captures signed delivery photographs and validates a 4-digit Receiver OTP before final payment—eliminating missing paper LRs and shortage disputes.'
           },
           {
             subheading: 'Zero Hidden Cuts & Dedicated Corporate Dispatch Desk',
@@ -1298,9 +1298,9 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
           'For primary C&F stock transfers along NH-27 and NH-37, shippers typically book 32ft SXL/MXL closed containers or Eicher 17ft closed-body trucks. For secondary distributor deliveries to hill towns like Shillong, Kohima, and Aizawl, Tata 407, Eicher 14ft, and Mahindra Bolero Pickups provide optimal maneuverability.'
       },
       {
-        question: 'How does direct-to-driver POD payment benefit corporate FMCG shippers?',
+        question: 'How does direct transporter payment on delivery benefit corporate FMCG shippers?',
         answer:
-          'Direct driver payment upon OTP-verified e-POD removes broker delays and 0% hidden cuts, encouraging verified fleet owners to prioritize your warehouse dispatches while protecting your goods until the receiver confirms intact carton delivery.'
+          'Direct bank settlement upon instant photo and OTP proof of delivery removes broker delays and hidden cuts, encouraging verified fleet owners to prioritize your warehouse dispatches while protecting your goods until the receiver confirms intact carton delivery.'
       },
       {
         question: 'Can Zuggi handle recurring weekly or monthly FMCG dispatch schedules with GST billing?',
@@ -1341,8 +1341,8 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
         detail: 'Source Open-Body, Flatbed, and High-Deck BharatBenz 20ft/24ft trucks, Eicher 17ft, and hill-ready Bolero Pickups for site access.'
       },
       {
-        label: 'Direct-to-Driver POD Settlement',
-        detail: 'Zero broker cuts and verified site handover via Receiver OTP and e-POD photos so drivers deliver on schedule even at remote project sites.'
+        label: 'Direct Bank Payment on Delivery',
+        detail: 'Zero broker cuts and verified site handover via instant photo and OTP proof of delivery so drivers deliver on schedule even at remote project sites.'
       },
       {
         label: 'Moisture-Safe Cement Tarpaulin Spec',
@@ -1439,7 +1439,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       {
         question: 'How does payment and delivery verification work at remote construction sites?',
         answer:
-          'Zuggi uses live GPS tracking and a 4-digit Delivery POD PIN shared with your site engineer or dealer. Once unloading is inspected and e-POD photos are uploaded, payment settles directly to the verified transporter with 0% hidden charges and GST documentation.'
+          'Zuggi uses live GPS tracking and a 4-digit Delivery OTP shared with your site engineer or dealer. Once unloading is inspected with instant photo and OTP proof of delivery, payment settles directly to the verified transporter with zero middleman fees and GST documentation.'
       }
     ],
     relatedSlugs: [
@@ -1510,11 +1510,11 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
         subsections: [
           {
             subheading: 'Live GPS ETA for Guwahati Tea Auction Centre (GTAC) Deadlines',
-            body: 'Track every tea consignment from the garden factory gate along NH-37 and NH-27 with live highway GPS and geofence arrival alerts at Guwahati warehousing hubs—ensuring you never miss auction cataloguing cut-offs.'
+            body: 'Track every tea consignment from the garden factory gate along NH-37 and NH-27 with live highway GPS and arrival alerts at Guwahati warehousing hubs—ensuring you never miss auction cataloguing cut-offs.'
           },
           {
-            subheading: 'Zero Hidden Cuts & Instant Verified POD Documentation',
-            body: 'Once the warehouse manager verifies bag counts via Delivery POD OTP and photo e-POD, direct settlement releases cleanly to the driver with GST-compliant freight bills and digital Bilty records.'
+            subheading: 'Zero Hidden Cuts & Instant Photo + OTP Proof of Delivery',
+            body: 'Once the warehouse manager verifies bag counts via instant photo and OTP proof of delivery, direct bank settlement releases cleanly to the transporter with GST-compliant freight bills and digital Bilty records.'
           }
         ]
       }
@@ -1573,7 +1573,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       {
         question: 'How are bag counts and warehouse handovers verified on long-haul tea trips?',
         answer:
-          'Every trip includes live GPS monitoring from the tea estate gate, digital LR / Bilty records, unloading e-POD photographs, and 4-digit Delivery OTP verification at the destination warehouse before final direct driver settlement.'
+          'Every trip includes live GPS monitoring from the tea estate gate, digital LR / Bilty records, and instant photo and OTP proof of delivery at the destination warehouse before direct bank settlement.'
       }
     ],
     relatedSlugs: [
@@ -1609,12 +1609,12 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
         detail: 'Book lockable 32ft SXL/MXL containers, Eicher 17ft/14ft closed vans, and Dost+ city feeders for high-value parcels and electronics.'
       },
       {
-        label: 'SLA-Driven Live GPS & Geofencing',
-        detail: 'Monitor sort-center departures, live highway ETA, and automated 500m hub arrival alerts across every Northeast linehaul lane.'
+        label: 'SLA-Driven Live GPS & Arrival Alerts',
+        detail: 'Monitor sort-center departures, live highway ETA, and automated hub arrival alerts across every Northeast linehaul lane.'
       },
       {
-        label: 'Direct-to-Driver POD Settlement',
-        detail: 'Guaranteed direct driver payment on verified hub POD removes fleet drop-offs during peak festive sales (Diwali, Puja, Bihu).'
+        label: 'Direct Bank Payment on Delivery',
+        detail: 'Guaranteed direct bank settlement on verified hub delivery removes fleet drop-offs during peak festive sales (Diwali, Puja, Bihu).'
       },
       {
         label: 'Elastic Ad-Hoc & Scheduled Fleet',
@@ -1638,17 +1638,17 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
         ]
       },
       {
-        heading: 'Direct-to-Driver POD Benefits for Retail & 3PL Operations Teams',
+        heading: 'Direct Bank Payment Benefits for Retail & 3PL Operations Teams',
         intro:
           'Reliable linehaul depends on motivated fleet owners whose working capital isn’t trapped for months in broker chains.',
         subsections: [
           {
             subheading: 'Faster Dock-to-Dock Turnaround & Zero Hidden Cuts',
-            body: 'Direct shipper-to-driver payment upon verified hub POD ensures transporters keep their best closed containers available for your Guwahati–Siliguri, Guwahati–Dibrugarh, and Guwahati–Imphal runs—cutting ad-hoc sourcing costs by eliminating middleman commissions.'
+            body: 'Direct shipper-to-transporter payment upon verified delivery ensures transporters keep their best closed containers available for your Guwahati–Siliguri, Guwahati–Dibrugarh, and Guwahati–Imphal runs—cutting ad-hoc sourcing costs by eliminating middleman commissions.'
           },
           {
-            subheading: 'Digital Manifests, OTP Hub Handover & Consolidated GST Billing',
-            body: 'Every linehaul trip closes with Receiver OTP confirmation, timestamped e-POD photos, and instant GST-compliant invoicing inside your corporate Business Dashboard.'
+            subheading: 'Digital Manifests, Photo & OTP Proof & Consolidated GST Billing',
+            body: 'Every linehaul trip closes with instant photo and OTP proof of delivery and clean GST-compliant invoicing inside your corporate Business Dashboard.'
           }
         ]
       }
@@ -1702,12 +1702,12 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       {
         question: 'How does Zuggi support real-time SLA tracking for intercity linehaul shipments?',
         answer:
-          'Assigned linehaul drivers share continuous GPS location updates from sort-center departure to destination hub arrival, paired with live ETA calculations, geofence arrival notifications, and OTP-verified e-POD handover.'
+          'Assigned linehaul drivers share continuous GPS location updates from sort-center departure to destination hub arrival, paired with live ETA calculations, arrival notifications, and instant photo and OTP proof of delivery.'
       },
       {
         question: 'Can we book ad-hoc surge vehicles during festive sales without long-term lock-ins?',
         answer:
-          'Yes. Post ad-hoc or scheduled linehaul loads anytime with 0% hidden charges, compare direct quotes from KYC-verified fleet owners, and settle directly upon verified hub POD with clean GST invoicing.'
+          'Yes. Post ad-hoc or scheduled linehaul loads anytime with zero hidden charges, compare direct quotes from KYC-verified fleet owners, and settle directly upon OTP-verified delivery with clean GST invoicing.'
       }
     ],
     relatedSlugs: [
@@ -1743,16 +1743,16 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
         detail: 'Book 7 MT Refrigerated Reefer Trucks and hygienic closed containers specifically vetted for medical, vaccine, and dairy cargo.'
       },
       {
-        label: 'Continuous Live GPS & Geofence Alerts',
+        label: 'Continuous Live GPS & Arrival Alerts',
         detail: 'Track cold-chain consignments continuously across hills and highways with real-time ETA and instant arrival alerts at hospital/C&F docks.'
       },
       {
-        label: 'Direct-to-Driver POD Accountability',
-        detail: 'Verified driver KYC, Receiver OTP delivery confirmation, and direct POD settlement ensure zero unauthorized stops or unvetted handoffs.'
+        label: 'Verified Handover & Direct Payment',
+        detail: 'Verified driver KYC, OTP delivery confirmation, and direct bank settlement ensure zero unauthorized stops or unvetted handoffs.'
       },
       {
         label: 'GST-Ready Medical Freight Records',
-        detail: 'Maintain clean digital Bilty / LR, e-Way bill references, timestamped e-POD photos, and GST invoices for pharma compliance audits.'
+        detail: 'Maintain clean digital Bilty / LR, e-Way bill references, timestamped delivery photos, and GST invoices for pharma compliance audits.'
       }
     ],
     sections: [
@@ -1767,22 +1767,22 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
           },
           {
             subheading: 'Long Interstate Transit Visibility to Remote Medical Hubs',
-            body: 'Routes from Guwahati to Agartala (540 km), Imphal (488 km), Dibrugarh (442 km), and Aizawl (462 km) require uninterrupted route oversight. Live GPS location pings and geofence notifications give pharma quality teams full visibility from C&F cold-room loading to stockist unloading.'
+            body: 'Routes from Guwahati to Agartala (540 km), Imphal (488 km), Dibrugarh (442 km), and Aizawl (462 km) require uninterrupted route oversight. Live GPS tracking and arrival notifications give pharma quality teams full visibility from C&F cold-room loading to stockist unloading.'
           }
         ]
       },
       {
-        heading: 'Direct-to-Driver POD Payment Benefits for Healthcare & Dairy Shippers',
+        heading: 'Direct Bank Payment Benefits for Healthcare & Dairy Shippers',
         intro:
           'Cold-chain trucks carry higher fuel and refrigeration operating costs. Delayed broker payments frequently cause reefer owners to turn down Northeast hill trips.',
         subsections: [
           {
-            subheading: 'Priority Reefer Placement with 0% Hidden Cuts',
-            body: 'By settling directly with verified reefer and closed-van owners upon OTP-verified POD, Zuggi keeps specialized cold-chain partners active on Guwahati and inter-state medical routes with transparent, brokerage-free pricing.'
+            subheading: 'Priority Reefer Placement with Zero Hidden Cuts',
+            body: 'By settling directly with verified reefer and closed-van owners upon OTP-verified delivery, Zuggi keeps specialized cold-chain partners active on Guwahati and inter-state medical routes with transparent, brokerage-free pricing.'
           },
           {
-            subheading: 'Strict Chain-of-Custody via Receiver OTP & e-POD Photos',
-            body: 'Unloading is authenticated directly with the receiving pharmacist, hospital storekeeper, or cold-storage supervisor via a 4-digit Delivery POD PIN and signed digital proof—creating an auditable compliance record.'
+            subheading: 'Strict Chain-of-Custody via Instant Photo & OTP Proof',
+            body: 'Unloading is authenticated directly with the receiving pharmacist, hospital storekeeper, or cold-storage supervisor via a 4-digit Delivery OTP and signed photo confirmation—creating an auditable compliance record.'
           }
         ]
       }
@@ -1836,12 +1836,12 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       {
         question: 'How does Zuggi maintain chain-of-custody for pharmaceutical shipments?',
         answer:
-          'Every pharma consignment combines KYC-verified driver identity, live highway GPS tracking with ETA updates, geofence arrival alerts, and 4-digit Delivery POD OTP sign-off directly with the authorized medical receiver.'
+          'Every pharma consignment combines KYC-verified driver identity, live highway GPS tracking with ETA updates, arrival alerts, and 4-digit Delivery OTP sign-off directly with the authorized medical receiver.'
       },
       {
         question: 'Are GST-compliant freight bills and Lorry Receipts provided for pharma C&F compliance?',
         answer:
-          'Yes. Completed cold-chain and ambient pharma dispatches generate digital LRs, e-POD records, and GST tax invoices automatically in your Business Dashboard, with 0% hidden charges and direct driver payment upon POD.'
+          'Yes. Completed cold-chain and ambient pharma dispatches generate digital LRs, instant photo and OTP delivery records, and GST tax invoices automatically in your Business Dashboard, with zero hidden charges and direct payment upon delivery.'
       }
     ],
     relatedSlugs: [
@@ -1860,11 +1860,11 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
     targetKeyword: 'Attach truck in Guwahati and Assam for daily loads',
     seoTitle: 'Attach Truck in Guwahati & Assam – Daily Loads & Zero Payment Delay | Zuggi',
     metaDescription:
-      'Attach your Tata Ace, Bolero, Eicher 14ft/17ft, 20ft truck or 32ft container in Guwahati & Assam on Zuggi. Daily verified loads, 0% hidden cuts & direct shipper payment on POD.',
+      'Attach your Tata Ace, Bolero, Eicher 14ft/17ft, 20ft truck or 32ft container in Guwahati & Assam on Zuggi. Daily verified loads, 0% hidden cuts & direct shipper payment on delivery.',
     eyebrow: 'Zuggi Partner · Fleet Owners, Drivers & Transporters',
     h1: 'Attach Your Truck in Guwahati & Assam — Daily Verified Loads & Zero Payment Delay',
     heroLead:
-      'Stop losing 10%–15% of every trip to transport dalals or waiting weeks for freight balance. Attach your commercial truck or fleet on Zuggi Partner to bid directly on daily loads from Guwahati, Beltola, Changsari, and Upper Assam—with 0% hidden cuts and direct shipper payment upon POD.',
+      'Stop losing 10%–15% of every trip to transport brokers or waiting weeks for freight balance. Attach your commercial truck or fleet on Zuggi Partner to bid directly on daily loads from Guwahati, Beltola, Changsari, and Upper Assam—with zero hidden cuts and direct bank settlement upon delivery.',
     heroImageKey: 'highway',
     heroImageAlt: 'Commercial trucks and fleet owners in Guwahati and Assam hauling daily verified loads with Zuggi Partner',
     audience: 'transporter',
@@ -1875,12 +1875,12 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
     serviceType: 'Commercial Truck Attachment & Daily Load Marketplace in Guwahati and Assam',
     highlights: [
       {
-        label: '0% Hidden Cuts & Broker Commissions',
+        label: 'Zero Hidden Cuts & Broker Commissions',
         detail: 'Bid directly on verified shipper requirements with full rate transparency—keep the freight margin you quote with zero surprise deductions.'
       },
       {
-        label: 'Direct Shipper Payment on POD',
-        detail: 'Eliminate 30-to-60-day payment chases. Receive pickup advance and immediate balance settlement directly upon OTP-verified POD.'
+        label: 'Direct Bank Settlement on Delivery',
+        detail: 'Eliminate 30-to-60-day payment chases. Receive direct bank settlement with zero middleman fees upon instant photo and OTP proof of delivery.'
       },
       {
         label: 'Daily Outbound & Return Loads',
@@ -1902,8 +1902,8 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
             body: 'View complete load specs upfront—pickup hub, drop city, cargo type, weight in kg, and body preference—and submit your direct freight quote inside the Zuggi Partner app. No middleman shaving off per-trip brokerage behind your back.'
           },
           {
-            subheading: 'Zero Payment Delay — Direct Shipper Settlement Upon POD',
-            body: 'As soon as your driver unloads at the destination, uploads the clear e-POD photo, and verifies the 4-digit Receiver Delivery PIN, payment settles directly to your account with zero paperwork friction—keeping your diesel and EMI cash flow healthy.'
+            subheading: 'Zero Payment Delay — Direct Bank Settlement Upon Delivery',
+            body: 'As soon as your driver unloads at the destination, uploads the delivery photo, and verifies the 4-digit Receiver Delivery OTP, payment settles directly to your bank account with zero middleman fees—keeping your diesel and EMI cash flow healthy.'
           }
         ]
       },
@@ -2004,7 +2004,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       {
         question: 'How fast do truck owners receive payment after delivering a load?',
         answer:
-          'Zuggi removes broker payment delays by enabling direct shipper payment upon verified POD. Once your driver uploads the delivery e-POD photo and enters the consignee’s 4-digit Delivery PIN, your trip settlement clears directly without weeks of follow-up.'
+          'Zuggi removes broker payment delays by enabling direct bank settlement upon delivery. Once your driver uploads the delivery photo and enters the receiver’s 4-digit Delivery OTP, payment clears directly to your bank account without weeks of follow-up.'
       },
       {
         question: 'What documents are needed to attach my truck on Zuggi Partner?',

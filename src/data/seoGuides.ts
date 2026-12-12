@@ -464,7 +464,7 @@ export const SEO_GUIDES: SeoGuideArticle[] = [
           rows: [
             ['01', 'Eliminate Multi-Tier Broker Cuts', '8% – 14%', 'Post loads directly to KYC-verified fleet owners on Zuggi (0% hidden charges)'],
             ['02', 'Tap Return-Load Liquidity', '10% – 20%', 'Schedule Dibrugarh/Silchar/Agartala dispatches with inbound empty trucks'],
-            ['03', 'Direct-to-Driver POD Payment', '4% – 6%', 'Replace 45-day credit quotes with instant OTP-verified e-POD settlements'],
+            ['03', 'Direct Bank Settlement on Delivery', '4% – 6%', 'Replace 45-day credit quotes with direct bank payment upon photo and OTP delivery proof'],
             ['04', 'Right-Size Vehicle Tier (SXL vs MXL)', '10% – 18%', 'Match exact kg + cubic volume using the Freight Calculator before booking'],
             ['05', 'Consolidate Multi-Drop District Runs', '8% – 15%', 'Combine Jorhat + Sivasagar or Nagaon + Tezpur drops into one 14ft/17ft FTL'],
             ['06', 'Prevent Detention & Gate Delays', '₹1,500–₹3,000/trip', 'Pre-verify E-Way Bill Part-B, LR/Bilty, and dock slots before truck arrival'],
@@ -501,7 +501,7 @@ export const SEO_GUIDES: SeoGuideArticle[] = [
           'Benchmark every route quote against live corridor rates before awarding a truck.',
           'Collect at least 3 direct transporter quotes instead of relying on a single local broker.',
           'Prepare Tax Invoice, E-Way Bill (Part-B ready), and PDF Lorry Receipt before the truck reaches your loading bay.',
-          'Share the 4-digit Delivery POD PIN with the receiver beforehand so unloading and e-POD close within 2 hours.',
+          'Share the 4-digit Delivery OTP with the receiver beforehand so unloading and photo confirmation close within 2 hours.',
           'Archive digital LR + GST Freight Invoice (RCM/FCM) for every trip to ensure 100% ITC compliance.'
         ],
         toolLink: {

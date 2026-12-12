@@ -212,15 +212,15 @@ const HOW_ZUGGI_WORKS = [
   },
   {
     step: '02',
-    title: 'Seedha Verified Transporters Se Quotes',
+    title: 'Direct Quotes from Verified Transporters',
     description:
       'KYC-verified drivers and fleet owners near your loading point quote directly with zero middleman commission.'
   },
   {
     step: '03',
-    title: 'Live Tracking, OTP Se Delivery & Safe Payment',
+    title: 'Live GPS Tracking, OTP Delivery Confirmation & Safe Direct Payment',
     description:
-      'Track your truck live on highway routes, confirm unloading with photo aur OTP se pakka delivery proof, aur seedha transporter ko safe payment karein.'
+      'Track your truck live on highway routes, confirm unloading with instant photo and OTP proof of delivery, and pay directly into the transporter’s bank account with zero middleman fees.'
   }
 ];
 
@@ -233,15 +233,15 @@ const SHIPPER_BENEFITS = [
   },
   {
     icon: Navigation,
-    title: 'Photo aur OTP Se Pakka Delivery Proof',
+    title: 'Instant Photo and OTP Proof of Delivery',
     description:
-      'Live tracking, OTP se delivery confirm, safe payment — follow every pickup and highway milestone until the receiver confirms with photo and 4-digit OTP.'
+      'Live GPS tracking, OTP delivery confirmation, and safe direct payment — follow every pickup and highway milestone until the receiver confirms with photo and 4-digit OTP.'
   },
   {
     icon: IndianRupee,
-    title: 'Seedha Transporter Ke Bank Account Mein Safe Payment',
+    title: 'Direct Bank Settlement with Zero Middleman Fees',
     description:
-      'Upfront market freight rates across Assam and Northeast corridors with direct shipper-to-transporter payment and clean GST invoices.'
+      'Upfront market freight rates across Assam and Northeast corridors with direct shipper-to-transporter bank settlement and clean GST invoices.'
   }
 ];
 
@@ -253,18 +253,18 @@ const TRUST_PROOF_BADGES = [
   },
   {
     icon: FileCheck,
-    title: 'GST & Udyam Registered Platform',
-    subtitle: 'Verified Indian commercial entity'
+    title: 'GST & Udyam Registered',
+    subtitle: 'Verified Indian commercial freight platform'
   },
   {
     icon: IndianRupee,
     title: 'Direct Shipper-to-Transporter Payment',
-    subtitle: 'Seedha transporter ke bank account mein safe payment'
+    subtitle: 'Direct bank settlement with zero middleman fees'
   },
   {
     icon: Navigation,
-    title: 'Live GPS + OTP Delivery Confirmation',
-    subtitle: 'Photo aur OTP se pakka delivery proof'
+    title: 'Live Tracking & OTP Verified Delivery',
+    subtitle: 'Instant photo and OTP proof of delivery'
   }
 ];
 
@@ -584,11 +584,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </p>
 
               <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-[1.12] text-balance">
-                Guwahati aur Northeast Mein Commercial Truck Booking — Seedha Verified Transporters Se
+                Commercial Truck Booking Across Guwahati &amp; Northeast India
               </h1>
 
               <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-2xl">
-                Assam aur poore Northeast ke har route par bina middleman ke truck book karein. Live tracking, OTP se delivery confirm, safe payment.
+                Book verified trucks directly from transporters across Assam and Northeast India with zero broker commission. Live GPS tracking, OTP delivery confirmation, and safe direct payment.
               </p>
 
               {/* Two Prominent Side-by-Side Hero CTAs */}
@@ -602,7 +602,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   }
                   className="min-h-[52px] px-7 py-3.5 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-base font-extrabold shadow-lg shadow-orange-500/25 inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <span>Load Post Karo</span>
+                  <span>Post Load</span>
                   <ArrowRight className="w-5 h-5" />
                 </button>
                 <button
@@ -613,7 +613,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   className="min-h-[52px] px-7 py-3.5 rounded-xl bg-white hover:bg-slate-100 text-[#0B1120] text-base font-extrabold shadow-lg inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Truck className="w-5 h-5 text-[#F97316]" />
-                  <span>Truck Attach Karo</span>
+                  <span>Attach Truck</span>
                 </button>
               </div>
 
@@ -1312,7 +1312,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             >
               <FileCheck className="w-6 h-6 text-[#F97316]" />
               <h3 className="mt-3 text-base font-extrabold text-[#0B1120] group-hover:text-[#F97316] transition">
-                Free Online Bilty / LR Maker
+                Free Bilty Generator
               </h3>
               <p className="mt-1 text-xs sm:text-sm text-slate-600">
                 Generate printable GST Lorry Receipts in PDF for Assam &amp; Northeast shipments.
@@ -1328,10 +1328,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             >
               <Package className="w-6 h-6 text-[#F97316]" />
               <h3 className="mt-3 text-base font-extrabold text-[#0B1120] group-hover:text-[#F97316] transition">
-                Truck Freight Rate Calculator
+                Freight Calculator
               </h3>
               <p className="mt-1 text-xs sm:text-sm text-slate-600">
-                Estimate right truck size and route fare across Guwahati, Assam &amp; Northeast towns.
+                Estimate the right truck size and route fare across Guwahati, Assam &amp; Northeast towns.
               </p>
             </a>
             <a
@@ -1344,7 +1344,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             >
               <IndianRupee className="w-6 h-6 text-[#F97316]" />
               <h3 className="mt-3 text-base font-extrabold text-[#0B1120] group-hover:text-[#F97316] transition">
-                GST Freight Invoice Generator
+                GST Invoice Tool
               </h3>
               <p className="mt-1 text-xs sm:text-sm text-slate-600">
                 Create RCM 5% or FCM 5%/12% GTA transport tax invoices instantly.
@@ -1648,7 +1648,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     }}
                     className="hover:text-white transition"
                   >
-                    Online Bilty / LR Maker (PDF)
+                    Free Bilty Generator
                   </a>
                 </li>
                 <li>
@@ -1660,7 +1660,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     }}
                     className="hover:text-white transition"
                   >
-                    Truck Freight Rate Calculator
+                    Freight Calculator
                   </a>
                 </li>
                 <li>
@@ -1672,7 +1672,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     }}
                     className="hover:text-white transition"
                   >
-                    GST Freight Invoice Generator
+                    GST Invoice Tool
                   </a>
                 </li>
                 <li>

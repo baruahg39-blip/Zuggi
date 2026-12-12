@@ -750,7 +750,7 @@ export function buildCorridorFaqs(corridor: SeoCorridor): CorridorFaqItem[] {
     },
     {
       question: `How do payment, delivery proof, and GST documents work on the ${corridor.originCity}–${corridor.destinationCity} route?`,
-      answer: `Every ${corridor.originCity} to ${corridor.destinationCity} booking on Zuggi uses verified driver KYC, live GPS tracking, and photo + OTP delivery confirmation at the receiver's location — seedha transporter ke bank account mein safe payment. ${permitNote} Route note: ${corridor.highwayNotes}`
+      answer: `Every ${corridor.originCity} to ${corridor.destinationCity} booking on Zuggi uses verified driver KYC, live GPS tracking, and instant photo and OTP proof of delivery at the receiver's location — with direct bank settlement and zero middleman fees. ${permitNote} Route note: ${corridor.highwayNotes}`
     }
   ];
 }
@@ -1022,7 +1022,7 @@ export const GST_INVOICE_FAQS: CorridorFaqItem[] = [
   {
     question: 'Does Zuggi automatically generate GST invoices when I book a truck on the platform?',
     answer:
-      'Yes. Every completed commercial booking on Zuggi automatically generates digital LRs, OTP-verified Proof of Delivery (e-POD), and GST-compliant consignment invoices inside your Shipper Business Dashboard with 0% hidden charges.'
+      'Yes. Every completed commercial booking on Zuggi automatically generates digital LRs, instant photo and OTP proof of delivery, and GST-compliant consignment invoices inside your Shipper Business Dashboard with 0% hidden charges.'
   }
 ];
 

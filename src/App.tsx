@@ -447,9 +447,9 @@ export default function App() {
       });
     } else if (!customerActiveLoadId) {
       applyClientSeo({
-        title: 'Zuggi — Guwahati & Northeast India Commercial Truck Booking',
+        title: 'Zuggi | Commercial Truck Booking Across Guwahati & Northeast India',
         description:
-          'Guwahati aur Northeast India mein seedha verified transporters se truck book karein. Live tracking, OTP se delivery confirm, safe payment.',
+          'Book verified trucks directly from transporters across Assam and Northeast India with zero broker commission. Live GPS tracking, OTP delivery confirmation, and safe direct payment.',
         canonicalPath: '/',
         robots: 'index, follow'
       });

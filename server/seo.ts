@@ -1428,9 +1428,9 @@ function renderPrerenderShell(title: string, subtitle: string, bodyHtml: string,
           <a href="${cleanBase}/corridors" style="color:#d6cfd8;text-decoration:none;">Corridors</a>
           <a href="${cleanBase}/locations/dibrugarh" style="color:#d6cfd8;text-decoration:none;">City Hubs</a>
           <a href="${cleanBase}/fleet" style="color:#d6cfd8;text-decoration:none;">Fleet Network</a>
-          <a href="${cleanBase}/tools/free-bilty-maker" style="color:#f4a7c5;text-decoration:none;">Free Bilty Maker</a>
+          <a href="${cleanBase}/tools/free-bilty-maker" style="color:#f4a7c5;text-decoration:none;">Free Bilty Generator</a>
           <a href="${cleanBase}/tools/freight-calculator" style="color:#f4a7c5;text-decoration:none;">Freight Calculator</a>
-          <a href="${cleanBase}/tools/gst-freight-invoice" style="color:#f4a7c5;text-decoration:none;">GST Invoice Maker</a>
+          <a href="${cleanBase}/tools/gst-freight-invoice" style="color:#f4a7c5;text-decoration:none;">GST Invoice Tool</a>
           <a href="${cleanBase}/guides" style="color:#d6cfd8;text-decoration:none;">Guides</a>
           <a href="${cleanBase}/contact" style="color:#d6cfd8;text-decoration:none;">Contact</a>
         </nav>
@@ -1444,7 +1444,7 @@ function renderPrerenderShell(title: string, subtitle: string, bodyHtml: string,
     <footer style="background:#171318;color:#c5bcc9;padding:28px 24px;font-size:13px;">
       <div style="max-width:1120px;margin:0 auto;line-height:1.8;">
         <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Zuggi Commercial Goods Transportation</strong> — Guwahati, Assam, India</p>
-        <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Free Logistics Tools:</strong> <a href="${cleanBase}/tools/free-bilty-maker" style="color:#f4a7c5;text-decoration:none;">Online Bilty / LR Maker (PDF)</a> · <a href="${cleanBase}/tools/freight-calculator" style="color:#f4a7c5;text-decoration:none;">Truck Freight Rate Calculator</a> · <a href="${cleanBase}/tools/gst-freight-invoice" style="color:#f4a7c5;text-decoration:none;">GST Freight Invoice Generator</a></p>
+        <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Free Logistics Tools:</strong> <a href="${cleanBase}/tools/free-bilty-maker" style="color:#f4a7c5;text-decoration:none;">Free Bilty Generator (PDF)</a> · <a href="${cleanBase}/tools/freight-calculator" style="color:#f4a7c5;text-decoration:none;">Freight Calculator</a> · <a href="${cleanBase}/tools/gst-freight-invoice" style="color:#f4a7c5;text-decoration:none;">GST Invoice Tool</a></p>
         <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Northeast City Hubs:</strong> ${footerCityHubLinks}</p>
         <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Logistics Guides:</strong> ${footerKnowledgeGuideLinks}</p>
         <p style="margin:0 0 8px;"><strong style="color:#ffffff;">Industries We Serve:</strong> ${footerIndustryLinks}</p>
@@ -2366,9 +2366,9 @@ export function resolveRouteSeo(
   // 11. Explicit Homepage (/)
   if (pathname === '/') {
     return {
-      title: 'Zuggi | Guwahati & Northeast India Commercial Truck Booking',
+      title: 'Zuggi | Commercial Truck Booking Across Guwahati & Northeast India',
       description:
-        'Guwahati aur Northeast India mein seedha verified transporters se truck book karein. Live tracking, OTP se delivery confirm, safe payment.',
+        'Book verified trucks directly from transporters across Assam and Northeast India with zero broker commission. Live GPS tracking, OTP delivery confirmation, and safe direct payment.',
       canonicalUrl: `${cleanBase}/`,
       ogType: 'website',
       ogImage: defaultImage,

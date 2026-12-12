@@ -3,12 +3,26 @@ import App from './App.tsx';
 import './index.css';
 
 // Route relative /api/* and /trips/* requests directly to the Render backend in production
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
-if (API_BASE_URL && typeof window !== 'undefined') {
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || 'https://zuggi-568i.onrender.com'
+).trim().replace(/\/+$/, '');
+
+if (API_BASE_URL && typeof window !== 'undefined' && window.location.origin !== API_BASE_URL) {
   const nativeFetch = window.fetch.bind(window);
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-    if (typeof input === 'string' && (input.startsWith('/api/') || input.startsWith('/trips/'))) {
-      return nativeFetch(`${API_BASE_URL}${input}`, init);
+    const rawUrl =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+        ? input.toString()
+        : input.url;
+
+    if (rawUrl.startsWith('/api/') || rawUrl.startsWith('/trips/')) {
+      const targetUrl = `${API_BASE_URL}${rawUrl}`;
+      if (input instanceof Request) {
+        return nativeFetch(new Request(targetUrl, input), init);
+      }
+      return nativeFetch(targetUrl, init);
     }
     return nativeFetch(input, init);
   };

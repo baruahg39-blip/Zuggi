@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zuggi-pwa-v7';
+const CACHE_NAME = 'zuggi-pwa-v8';
 const PRECACHE_ASSETS = [
   '/',
   '/partner',
@@ -15,7 +15,6 @@ const PRECACHE_ASSETS = [
   '/pwa-maskable-512x512.png'
 ];
 
-// Install: Pre-cache critical PWA assets and activate immediately
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
@@ -25,7 +24,6 @@ self.addEventListener('install', (event) => {
   );
 });
 
-// Activate: Purge ALL previous caches and claim clients immediately
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
@@ -41,7 +39,6 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch: Network-First for dynamic app scripts and documents to avoid stale code
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   let url;
@@ -51,8 +48,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never intercept cross-origin requests, non-GET requests, API/telemetry endpoints, assetlinks, SW scripts, or Vite dev modules
+  // Let browser & Cloudflare handle all HTML page navigations directly
   if (
+    request.mode === 'navigate' ||
     request.method !== 'GET' ||
     url.origin !== self.location.origin ||
     url.pathname === '/sw.js' ||
@@ -67,8 +65,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // HTML navigation & scripts: Network-first to always load latest code
-  if (request.mode === 'navigate' || request.destination === 'script') {
+  // Scripts: Network-first
+  if (request.destination === 'script') {
     event.respondWith(
       fetch(request)
         .then((response) => {
@@ -78,9 +76,7 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => {
-          return caches.match(request).then((cached) => cached || caches.match('/') || caches.match('/index.html'));
-        })
+        .catch(() => caches.match(request))
     );
     return;
   }

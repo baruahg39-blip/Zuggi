@@ -74,6 +74,7 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
   const [vehicles, setVehicles] = useState<PublicVehicleItem[]>(SEO_VEHICLE_CATEGORIES);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedCorridorState, setSelectedCorridorState] = useState<string>('All');
 
   const cleanPath = (pathname || '/').replace(/\/+$/, '') || '/';
   const freightDetailMatch = cleanPath.match(/^\/freight\/([^/]+)$/);
@@ -183,9 +184,9 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
 
     if (cleanPath === '/corridors') {
       applyClientSeo({
-        title: 'Assam & Northeast Freight Corridors | Zuggi',
+        title: 'Assam & Northeast Freight Corridors by State | Zuggi',
         description:
-          'Book verified trucks across 12+ high-volume Assam, Northeast India & Pan-India freight corridors including Guwahati, Dibrugarh, Jorhat, Shillong, Dimapur & Kolkata.',
+          'Browse Assam, Meghalaya, Tripura, Nagaland, Arunachal Pradesh, Manipur, Mizoram, and East India truck corridors with distance, transit time, cargo types, and highway notes.',
         canonicalPath: '/corridors',
         ogType: 'website',
         robots: 'index, follow'
@@ -671,17 +672,27 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
               </div>
             </div>
 
-            <div className="space-y-2 text-sm text-[#4b454e]">
+            <div className="space-y-2.5 text-sm text-[#4b454e]">
               <p>
                 <strong className="text-[#171318]">Highway Route:</strong> {selectedCorridor.highway}
               </p>
               <p>
-                <strong className="text-[#171318]">Popular Cargo:</strong> {selectedCorridor.popularCargo}
+                <strong className="text-[#171318]">Common Cargo Types:</strong> {selectedCorridor.popularCargo}
               </p>
               <p>
                 <strong className="text-[#171318]">Recommended Commercial Trucks:</strong>{' '}
                 {selectedCorridor.recommendedVehicles.join(' · ')}
               </p>
+              {selectedCorridor.highwayNotes && (
+                <div className="mt-3 p-4 rounded-2xl bg-[#F8F6F8] border border-gray-200/80 space-y-1">
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#171318]">
+                    Highway &amp; Dispatch Notes ({selectedCorridor.originCity} → {selectedCorridor.destinationCity})
+                  </p>
+                  <p className="text-xs sm:text-sm text-[#4b454e] leading-relaxed">
+                    {selectedCorridor.highwayNotes}
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap gap-3">
@@ -826,9 +837,27 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
       );
     }
 
+    const stateOrder = [
+      'Assam',
+      'Meghalaya',
+      'Tripura',
+      'Nagaland',
+      'Arunachal Pradesh',
+      'Manipur',
+      'Mizoram',
+      'West Bengal'
+    ];
+    const availableStates = stateOrder.filter((st) =>
+      corridors.some((c) => c.destinationState === st)
+    );
+    const visibleStates =
+      selectedCorridorState === 'All'
+        ? availableStates
+        : availableStates.filter((st) => st === selectedCorridorState);
+
     return (
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8">
-        <div className="space-y-2">
+        <div className="space-y-3">
           <button
             type="button"
             onClick={() => navigateSpa('/')}
@@ -836,36 +865,91 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Back to Zuggi Home
           </button>
-          <h1 className="text-2xl sm:text-4xl font-black text-[#171318]">Assam, Northeast &amp; Pan-India Freight Corridors</h1>
+          <h1 className="text-2xl sm:text-4xl font-black text-[#171318]">
+            Guwahati &amp; Northeast Freight Corridors (State-Wise)
+          </h1>
           <p className="text-sm text-[#77717A] max-w-2xl">
-            Daily Parivahan-verified trucks with GPS tracking and transparent rates across {corridors.length} primary Assam, Northeast India &amp; East India routes.
+            Verified commercial truck routes across Assam and Northeast India with route distance, transit time, common cargo types, and practical highway notes.
           </p>
+
+          {/* Interactive State Filter Bar */}
+          <div className="flex flex-wrap items-center gap-1.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setSelectedCorridorState('All')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                selectedCorridorState === 'All'
+                  ? 'bg-[#0B1120] text-white'
+                  : 'bg-white border border-gray-200 text-[#4b454e] hover:border-[#0B1120]'
+              }`}
+            >
+              All States ({corridors.length})
+            </button>
+            {availableStates.map((st) => {
+              const count = corridors.filter((c) => c.destinationState === st).length;
+              return (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setSelectedCorridorState(st)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    selectedCorridorState === st
+                      ? 'bg-[#F97316] text-white'
+                      : 'bg-white border border-gray-200 text-[#4b454e] hover:border-[#F97316]'
+                  }`}
+                >
+                  {st} ({count})
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {corridors.map((c) => (
-            <a
-              key={c.slug}
-              href={`/corridors/${c.slug}`}
-              onClick={(e) => {
-                e.preventDefault();
-                navigateSpa(`/corridors/${c.slug}`);
-              }}
-              className="block bg-white rounded-2xl border border-gray-200 p-5 hover:border-[#E83E83] transition shadow-sm space-y-2"
-            >
-              <div className="flex items-center justify-between text-xs font-bold text-[#E83E83]">
-                <span>{c.distanceKm} km</span>
-                <span>{c.transitHours}</span>
-              </div>
-              <h2 className="text-lg font-black text-[#171318]">
-                {c.originCity} → {c.destinationCity}
-              </h2>
-              <p className="text-xs text-[#77717A]">{c.highway}</p>
-              <p className="text-xs font-extrabold text-[#171318] pt-1">
-                From ₹{c.startingFareInr.toLocaleString('en-IN')} · Direct Quotes →
-              </p>
-            </a>
-          ))}
+        <div className="space-y-10">
+          {visibleStates.map((stateName) => {
+            const stateCorridors = corridors.filter((c) => c.destinationState === stateName);
+            return (
+              <section key={stateName} className="space-y-4">
+                <div className="flex items-baseline justify-between border-b border-gray-200 pb-2">
+                  <h2 className="text-lg sm:text-xl font-black text-[#171318]">
+                    {stateName} Corridors
+                  </h2>
+                  <span className="text-xs font-semibold text-[#77717A] tabular-nums">
+                    {stateCorridors.length} {stateCorridors.length === 1 ? 'route' : 'routes'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {stateCorridors.map((c) => (
+                    <a
+                      key={c.slug}
+                      href={`/corridors/${c.slug}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigateSpa(`/corridors/${c.slug}`);
+                      }}
+                      className="flex flex-col justify-between bg-white rounded-2xl border border-gray-200 p-5 hover:border-[#F97316] transition shadow-sm space-y-3"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs font-bold text-[#F97316] tabular-nums">
+                          <span>{c.distanceKm} km</span>
+                          <span>{c.transitHours}</span>
+                        </div>
+                        <h3 className="text-lg font-black text-[#171318]">
+                          {c.originCity} → {c.destinationCity}
+                        </h3>
+                        <p className="text-xs font-semibold text-[#77717A]">{c.highway}</p>
+                        <p className="text-xs text-[#4b454e] line-clamp-2 pt-1">{c.popularCargo}</p>
+                      </div>
+                      <p className="text-xs font-extrabold text-[#171318] pt-2 border-t border-gray-100">
+                        From ₹{c.startingFareInr.toLocaleString('en-IN')} · Route Details →
+                      </p>
+                    </a>
+                  ))}
+                </div>
+              </section>
+            );
+          })}
         </div>
       </div>
     );
@@ -886,7 +970,7 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
 
         <section className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-8 space-y-6 shadow-sm">
           <div className="space-y-2">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#E83E83]">5,000+ Parivahan-Verified Fleet</p>
+            <p className="text-xs font-bold uppercase tracking-wider text-[#E83E83]">KYC &amp; RC Verified Commercial Fleet</p>
             <h1 className="text-2xl sm:text-4xl font-black text-[#171318]">
               Hire {selectedVehicle.name} ({selectedVehicle.capacityTonnes} MT)
             </h1>
@@ -985,7 +1069,7 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
         >
           <ArrowLeft className="w-3.5 h-3.5" /> Back to Zuggi Home
         </button>
-        <h1 className="text-2xl sm:text-4xl font-black text-[#171318]">5,000+ Verified Commercial Vehicle Fleet</h1>
+        <h1 className="text-2xl sm:text-4xl font-black text-[#171318]">Verified Commercial Truck Fleet for Assam &amp; Northeast</h1>
         <p className="text-sm text-[#77717A] max-w-2xl">
           Choose from 10 commercial vehicle tiers ranging from 500 kg mini loaders to 15 MT 32ft multi-axle containers and cold-chain reefers.
         </p>

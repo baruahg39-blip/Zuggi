@@ -27,7 +27,21 @@ export interface SeoCorridor {
   startingFareInr: number;
   popularCargo: string;
   recommendedVehicles: string[];
+  highwayNotes: string;
 }
+
+export const TOP_PRIORITY_CORRIDOR_SLUGS: string[] = [
+  'guwahati-to-silchar',
+  'guwahati-to-jorhat',
+  'guwahati-to-dibrugarh',
+  'guwahati-to-shillong',
+  'guwahati-to-agartala',
+  'guwahati-to-dimapur',
+  'guwahati-to-tinsukia',
+  'guwahati-to-tezpur',
+  'guwahati-to-itanagar',
+  'guwahati-to-kolkata'
+];
 
 export interface CorridorVehicleFareRow {
   vehicleId: string;
@@ -166,7 +180,6 @@ export const SEO_VEHICLE_CATEGORIES: SeoVehicleCategory[] = [
 ];
 
 export const SEO_CORRIDORS: SeoCorridor[] = [
-  // Original 12 Primary Freight Corridors
   {
     slug: 'guwahati-to-dibrugarh',
     originCity: 'Guwahati',
@@ -178,7 +191,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-27 & NH-37 (Upper Assam Corridor)',
     startingFareInr: 14500,
     popularCargo: 'FMCG, tea garden equipment, construction steel, pharmaceuticals & industrial machinery',
-    recommendedVehicles: ['Eicher Pro 17ft', 'BharatBenz 20ft', '32ft Container']
+    recommendedVehicles: ['Eicher Pro 17ft', 'BharatBenz 20ft', '32ft Container'],
+    highwayNotes: 'Runs from Beltola / Lokhra via Nagaon bypass, Kaziranga speed-restricted stretch (40 km/h animal corridor), Jorhat, and Sivasagar. Heavy trucks plan evening departure from Guwahati to reach Dibrugarh Mancotta / Bogibeel industrial belt by morning.'
   },
   {
     slug: 'dibrugarh-to-guwahati',
@@ -191,7 +205,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-37 & NH-27',
     startingFareInr: 13800,
     popularCargo: 'Assam CTC & Orthodox tea chests, plywood, bamboo products & agricultural bulk',
-    recommendedVehicles: ['Eicher Pro 17ft', 'Eicher Pro 14ft', '32ft Container']
+    recommendedVehicles: ['Eicher Pro 17ft', 'Eicher Pro 14ft', '32ft Container'],
+    highwayNotes: 'Primary return-load lane for Upper Assam tea estates and plywood mills into Guwahati Tea Auction Centre (GTAC) and Changsari warehouses. Closed-body containers or double-tarpaulin sheets are essential during May–September monsoon rains.'
   },
   {
     slug: 'guwahati-to-jorhat',
@@ -204,7 +219,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-27 & NH-715',
     startingFareInr: 10500,
     popularCargo: 'Packaged groceries, tea estate supplies, hardware, tiles & retail stock',
-    recommendedVehicles: ['Tata 407 LCV', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
+    recommendedVehicles: ['Tata 407 LCV', 'Eicher Pro 14ft', 'Eicher Pro 17ft'],
+    highwayNotes: 'Follows four-lane NH-27 past Jagiroad and Nagaon, branching onto NH-715 across Bokakhat and Numaligarh. Allow extra 45 minutes through the Kaziranga elevated wildlife corridor where speed-camera enforcement is active.'
   },
   {
     slug: 'guwahati-to-silchar',
@@ -217,7 +233,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-6 (Barak Valley Corridor)',
     startingFareInr: 13200,
     popularCargo: 'Cement, consumer goods, wholesale grains, beverages & hardware supplies',
-    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 17ft']
+    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 17ft'],
+    highwayNotes: 'Climbs Jorabat–Nongpoh–Byrnihat into Meghalaya before descending via Jowai, Ratacherra, and Badarpur into Barak Valley. Drivers check Meghalaya weighbridge clearances and Sonapur tunnel/landslide advisories during monsoon months.'
   },
   {
     slug: 'guwahati-to-shillong',
@@ -230,7 +247,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-6 (GS Road Hill Corridor)',
     startingFareInr: 4200,
     popularCargo: 'FMCG, packaged spices, edible oil, retail electronics & construction hardware',
-    recommendedVehicles: ['Tata Ace', 'Bolero Maxi Truck', 'Tata 407 LCV']
+    recommendedVehicles: ['Tata Ace', 'Bolero Maxi Truck', 'Tata 407 LCV'],
+    highwayNotes: 'Short steep hill ascent from Khanapara/Jorabat through Byrnihat industrial zone, Nongpoh, and Umiam Barapani. Daytime city no-entry rules apply inside Shillong Police Bazar and Bara Bazar for 6-wheeler+ trucks; Bolero Pickups and 407 LCVs clear faster.'
   },
   {
     slug: 'guwahati-to-dimapur',
@@ -243,7 +261,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-27 & NH-29',
     startingFareInr: 11200,
     popularCargo: 'TMT steel, roofing sheets, FMCG distributors, hardware & timber supplies',
-    recommendedVehicles: ['Eicher Pro 14ft', 'Eicher Pro 17ft', 'BharatBenz 20ft']
+    recommendedVehicles: ['Eicher Pro 14ft', 'Eicher Pro 17ft', 'BharatBenz 20ft'],
+    highwayNotes: 'Runs along NH-27 up to Daboka/Doboka and turns via Lumding–Diphu/Khatkhati checkgate onto NH-29 into Dimapur (Nagaland main commercial railhead). Keep GST e-Way bill and consignee invoice ready for Khatkhati inter-state border inspection.'
   },
   {
     slug: 'tezpur-to-dimapur',
@@ -256,7 +275,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-15 & NH-29',
     startingFareInr: 9200,
     popularCargo: 'TMT steel rebars, galvanized roofing sheets, cement & hardware material',
-    recommendedVehicles: ['Eicher Pro 17ft', 'BharatBenz 20ft']
+    recommendedVehicles: ['Eicher Pro 17ft', 'BharatBenz 20ft'],
+    highwayNotes: 'Crosses the Brahmaputra via Koliabhomora Bridge towards Jakhalabandha and connects south through Bokajan / Khatkhati into Dimapur. Smooth plain-to-foothill highway ideal for steel and cement full truckloads.'
   },
   {
     slug: 'guwahati-to-agartala',
@@ -269,7 +289,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-6 & NH-8 (Tripura Freight Corridor)',
     startingFareInr: 22500,
     popularCargo: 'Medical supplies, packaged foods, rubber industry inputs & retail shipments',
-    recommendedVehicles: ['Eicher Pro 17ft', 'BharatBenz 20ft', '32ft Container']
+    recommendedVehicles: ['Eicher Pro 17ft', 'BharatBenz 20ft', '32ft Container'],
+    highwayNotes: 'Long inter-state corridor through Jorabat, Jowai, Badarpur, Karimganj/Churaibari Tripura border gate, and Ambassa (Atharomura hill pass) to Agartala. Carry complete GST e-Way bill Part-B and vehicle fitness papers for smooth Churaibari checkpost clearance.'
   },
   {
     slug: 'guwahati-to-tezpur',
@@ -282,7 +303,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-27 & NH-15 (North Bank Corridor)',
     startingFareInr: 6500,
     popularCargo: 'Wholesale FMCG, agricultural inputs, iron & hardware, dairy & cold chain',
-    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 14ft']
+    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 14ft'],
+    highwayNotes: 'Two reliable options: via Mangaldoi–Orang on NH-15 (North Bank) or via Nagaon–Koliabhomora Bridge across the Brahmaputra. Ideal for same-day morning dispatch and evening return loads.'
   },
   {
     slug: 'guwahati-to-tinsukia',
@@ -295,7 +317,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-27 & NH-37 (Eastern Assam Commercial Hub)',
     startingFareInr: 16200,
     popularCargo: 'Oilfield spare parts, tea factory supplies, electrical equipment & bulk grains',
-    recommendedVehicles: ['Eicher Pro 17ft', 'BharatBenz 20ft', '32ft Container']
+    recommendedVehicles: ['Eicher Pro 17ft', 'BharatBenz 20ft', '32ft Container'],
+    highwayNotes: 'Extends past Dibrugarh along NH-37/NH-15 to Makum and Tinsukia wholesale market (gateway for Digboi, Duliajan, and eastern Arunachal districts). Overnight highway transit helps avoid urban traffic near Nagaon and Jorhat.'
   },
   {
     slug: 'guwahati-to-siliguri',
@@ -308,7 +331,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-27 (East-West National Corridor)',
     startingFareInr: 14800,
     popularCargo: 'Tea consignments, plywood, agro produce, industrial spares & e-commerce linehaul',
-    recommendedVehicles: ['Eicher Pro 17ft', 'BharatBenz 20ft', '32ft Container']
+    recommendedVehicles: ['Eicher Pro 17ft', 'BharatBenz 20ft', '32ft Container'],
+    highwayNotes: 'Runs along four-lane NH-27 via Nalbari, Barpeta Road, Bongaigaon, Srirampur Assam–Bengal checkgate, and Cooch Behar/Alipurduar to Siliguri (Chicken’s Neck freight gateway). Smooth flat highway supporting 32ft containers and reefers year-round.'
   },
   {
     slug: 'guwahati-to-kolkata',
@@ -321,10 +345,9 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-27 & NH-12 (Northeast–Kolkata Trunk Line)',
     startingFareInr: 36500,
     popularCargo: 'Export tea auctions, bamboo & timber goods, industrial return loads & containers',
-    recommendedVehicles: ['BharatBenz 20ft', '32ft Container', 'Refrigerated Reefer']
+    recommendedVehicles: ['BharatBenz 20ft', '32ft Container', 'Refrigerated Reefer'],
+    highwayNotes: 'Primary East India trunk corridor via Bongaigaon, Srirampur border, Siliguri, Malda, Farakka Barrage, and Dankuni/Kolkata port hubs. Double-driver operation recommended for 30-hour express container commitments.'
   },
-
-  // 20 High-Demand Northeast & Assam Programmatic Corridors
   {
     slug: 'guwahati-to-imphal',
     originCity: 'Guwahati',
@@ -336,7 +359,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-27, NH-29 & NH-2 (Imphal Valley Highway)',
     startingFareInr: 21500,
     popularCargo: 'FMCG cartons, wholesale rice & pulses, pharmaceuticals, hardware & retail stock',
-    recommendedVehicles: ['Eicher Pro 14ft', 'Eicher Pro 17ft', 'BharatBenz 20ft']
+    recommendedVehicles: ['Eicher Pro 14ft', 'Eicher Pro 17ft', 'BharatBenz 20ft'],
+    highwayNotes: 'Travels via Dimapur and climbs through Kohima and Mao Gate checkpost into Manipur valley. Ensure Interstate Permit, Nagaland/Manipur road pass, and waterproof tarpaulin cover for mountain mist and rain stretches.'
   },
   {
     slug: 'guwahati-to-itanagar',
@@ -349,7 +373,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-27, NH-15 & NH-415 via Banderdewa',
     startingFareInr: 12800,
     popularCargo: 'Construction materials, cement, packaged groceries, electrical goods & hardware',
-    recommendedVehicles: ['Bolero Maxi Truck', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
+    recommendedVehicles: ['Bolero Maxi Truck', 'Eicher Pro 14ft', 'Eicher Pro 17ft'],
+    highwayNotes: 'Follows North Bank NH-15 past Tezpur, Biswanath Chariali, and Gohpur before entering Arunachal Pradesh at Banderdewa checkgate onto four-lane NH-415 (Naharlagun–Itanagar). Drivers/crews carry valid ILP/commercial transit documentation at Banderdewa.'
   },
   {
     slug: 'guwahati-to-aizawl',
@@ -362,7 +387,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-6 & NH-306 (Mizoram Hill Freight Corridor)',
     startingFareInr: 21800,
     popularCargo: 'Packaged foods, hardware, pharmaceuticals, ceramic tiles & consumer durables',
-    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 14ft']
+    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 14ft'],
+    highwayNotes: 'Combines NH-6 across Meghalaya and Silchar with the steep winding climb from Vairengte Assam–Mizoram border gate to Kolasib and Aizawl. Medium wheelbase 14ft Eicher, Tata 407, and Bolero Pickups handle Aizawl hill bends most reliably.'
   },
   {
     slug: 'guwahati-to-kohima',
@@ -375,7 +401,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-27 & NH-29 (Dimapur–Kohima Hill Route)',
     startingFareInr: 14800,
     popularCargo: 'Building hardware, packaged groceries, beverages, roofing sheets & retail stock',
-    recommendedVehicles: ['Bolero Maxi Truck', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
+    recommendedVehicles: ['Bolero Maxi Truck', 'Eicher Pro 14ft', 'Eicher Pro 17ft'],
+    highwayNotes: 'Plain highway up to Dimapur followed by the upgraded NH-29 four-lane hill climb via Chümoukedima and Piphema to Kohima. Avoid overloading past hill axle limits; check Kohima town daytime heavy-vehicle restriction hours.'
   },
   {
     slug: 'guwahati-to-nagaon',
@@ -388,7 +415,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-27 (Central Assam Four-Lane Corridor)',
     startingFareInr: 4500,
     popularCargo: 'Agricultural produce, paddy & jute bales, wholesale FMCG, hardware & fertilizers',
-    recommendedVehicles: ['Tata Ace', 'Bolero Maxi Truck', 'Eicher Pro 14ft']
+    recommendedVehicles: ['Tata Ace', 'Bolero Maxi Truck', 'Eicher Pro 14ft'],
+    highwayNotes: 'Fast four-lane divided highway passing Khanapara, Sonapur, Jagiroad, and Raha toll plaza straight to Nagaon bypass. Supports quick half-day turnaround for FMCG and mandi produce trucks.'
   },
   {
     slug: 'guwahati-to-bongaigaon',
@@ -401,7 +429,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-17 & NH-27 (Lower Assam Refinery Corridor)',
     startingFareInr: 6200,
     popularCargo: 'Petrochemical spares, steel fabrication, FMCG cartons & agricultural inputs',
-    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 14ft']
+    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 14ft'],
+    highwayNotes: 'Accessible via four-lane NH-27 (North Bank through Rangiya–Pathsala–Barpeta Road) or NH-17 across Jogighopa/Naranarayan Setu. High return-load availability from New Bongaigaon & Dhaligaon refinery industrial zone.'
   },
   {
     slug: 'guwahati-to-barpeta',
@@ -414,7 +443,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-27 & SH-2 (Lower Assam Agro Belt)',
     startingFareInr: 3600,
     popularCargo: 'Fresh vegetables, wholesale grains, packaged groceries & building hardware',
-    recommendedVehicles: ['Tata Ace', 'Bolero Maxi Truck', 'Tata 407 LCV']
+    recommendedVehicles: ['Tata Ace', 'Bolero Maxi Truck', 'Tata 407 LCV'],
+    highwayNotes: 'Short 2.5-hour agricultural & wholesale market run via Saraighat Bridge, Baihata Chariali, and Pathsala/Howly turnoff. Ideal for morning vegetable mandi and Fancy Bazar grocery dispatches.'
   },
   {
     slug: 'guwahati-to-north-lakhimpur',
@@ -427,7 +457,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-27 & NH-15 (North Bank Assam Highway)',
     startingFareInr: 13400,
     popularCargo: 'Tea garden supplies, packaged foods, cement, electrical goods & agro produce',
-    recommendedVehicles: ['Tata 407 LCV', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
+    recommendedVehicles: ['Tata 407 LCV', 'Eicher Pro 14ft', 'Eicher Pro 17ft'],
+    highwayNotes: 'Travels via Tezpur, Biswanath Chariali, Gohpur, and Banderdewa/Harmuti along NH-15. Drivers watch for seasonal river-crossing diversions near Dikrong and Subansiri during peak monsoon months.'
   },
   {
     slug: 'guwahati-to-sivasagar',
@@ -440,7 +471,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-27 & NH-37 (Upper Assam Oil & Tea Belt)',
     startingFareInr: 12600,
     popularCargo: 'Oilfield equipment, tea factory machinery, TMT steel rods, hardware & FMCG',
-    recommendedVehicles: ['Eicher Pro 14ft', 'Eicher Pro 17ft', 'BharatBenz 20ft']
+    recommendedVehicles: ['Eicher Pro 14ft', 'Eicher Pro 17ft', 'BharatBenz 20ft'],
+    highwayNotes: 'Follows NH-27 to Nagaon and NH-37/NH-715 past Kaziranga, Dergaon, and Jorhat bypass directly into Sivasagar and Nazira ONGC industrial belt. Overnight departure ensures smooth morning gate entry.'
   },
   {
     slug: 'guwahati-to-golaghat',
@@ -453,7 +485,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-27 & NH-715 (Kaziranga–Numaligarh Corridor)',
     startingFareInr: 10200,
     popularCargo: 'Refinery hardware, tea estate inputs, retail cartons & construction materials',
-    recommendedVehicles: ['Tata 407 LCV', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
+    recommendedVehicles: ['Tata 407 LCV', 'Eicher Pro 14ft', 'Eicher Pro 17ft'],
+    highwayNotes: 'Branches south at Numaligarh on NH-715/NH-39 into Golaghat town and Dergaon. Steady industrial demand from Numaligarh Refinery (NRL) expansion contractors and surrounding tea estates.'
   },
   {
     slug: 'guwahati-to-diphu',
@@ -466,7 +499,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-27 & NH-329 (Karbi Anglong Corridor)',
     startingFareInr: 9800,
     popularCargo: 'Ginger & turmeric agro loads, bamboo goods, cement & wholesale groceries',
-    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 14ft']
+    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 14ft'],
+    highwayNotes: 'Uses NH-27 to Daboka/Lumding and winds through Karbi Anglong hill highway via Manja to Diphu. Bolero Pickups and 14ft LCVs perform well on forested curves and rural spice-collection points.'
   },
   {
     slug: 'guwahati-to-goalpara',
@@ -479,7 +513,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-17 (South Bank Lower Assam Highway)',
     startingFareInr: 4900,
     popularCargo: 'Banana & agro produce, timber, retail FMCG, cement & roofing iron sheets',
-    recommendedVehicles: ['Tata Ace', 'Bolero Maxi Truck', 'Eicher Pro 14ft']
+    recommendedVehicles: ['Tata Ace', 'Bolero Maxi Truck', 'Eicher Pro 14ft'],
+    highwayNotes: 'Smooth South Bank NH-17 run past Mirza (LGBI Airport bypass), Chaygaon, Boko, and Dudhnoi into Goalpara and Daranggiri Asia’s largest banana mandi.'
   },
   {
     slug: 'guwahati-to-dhubri',
@@ -492,7 +527,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-17 (Western Assam River Port Route)',
     startingFareInr: 8900,
     popularCargo: 'Jute bales, grains, wholesale trade cargo, construction steel & textiles',
-    recommendedVehicles: ['Tata 407 LCV', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
+    recommendedVehicles: ['Tata 407 LCV', 'Eicher Pro 14ft', 'Eicher Pro 17ft'],
+    highwayNotes: 'Continues west along NH-17 via Dudhnoi, Goalpara, and Naranarayan Setu across the Brahmaputra through Bilasipara/Gauripur to Dhubri river terminal and Gauripur wholesale markets.'
   },
   {
     slug: 'guwahati-to-karimganj',
@@ -505,7 +541,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-6 & NH-37 (Barak Valley Border Corridor)',
     startingFareInr: 13600,
     popularCargo: 'Border trade goods, FMCG stock, wholesale grains, cement & hardware supplies',
-    recommendedVehicles: ['Bolero Maxi Truck', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
+    recommendedVehicles: ['Bolero Maxi Truck', 'Eicher Pro 14ft', 'Eicher Pro 17ft'],
+    highwayNotes: 'Crosses Meghalaya via Jowai and Ratacherra to Malidor, Kalain, and Badarpur Ghat into Karimganj and Sutarkandi border trade hub. Check Barak Valley night convoy movement during heavy monsoon weeks.'
   },
   {
     slug: 'guwahati-to-hailakandi',
@@ -518,7 +555,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-6 & NH-154 (Barak Valley Southern Route)',
     startingFareInr: 14200,
     popularCargo: 'Wholesale groceries, tea estate goods, bamboo & plywood, hardware & cement',
-    recommendedVehicles: ['Bolero Maxi Truck', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
+    recommendedVehicles: ['Bolero Maxi Truck', 'Eicher Pro 14ft', 'Eicher Pro 17ft'],
+    highwayNotes: 'Proceeds along NH-6 through Meghalaya down to Badarpur/Panchgram and south onto NH-154 into Hailakandi and Lala. Narrower approach bridges favour 14ft–17ft single-axle commercial trucks.'
   },
   {
     slug: 'silchar-to-agartala',
@@ -531,7 +569,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-37 & NH-8 (Barak–Tripura Trunk Route)',
     startingFareInr: 11400,
     popularCargo: 'Rubber sheets, packaged foods, medicines, hardware & consumer goods',
-    recommendedVehicles: ['Tata 407 LCV', 'Eicher Pro 14ft', 'Eicher Pro 17ft']
+    recommendedVehicles: ['Tata 407 LCV', 'Eicher Pro 14ft', 'Eicher Pro 17ft'],
+    highwayNotes: 'Crucial Barak–Tripura supply link via Karimganj, Churaibari Tripura border gate, Dharmanagar, Kumarghat, and Ambassa. Watch for hill bends across Baramura and Atharomura ranges.'
   },
   {
     slug: 'silchar-to-aizawl',
@@ -544,7 +583,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-306 (Silchar–Vairengte–Aizawl Highway)',
     startingFareInr: 8600,
     popularCargo: 'Essential groceries, construction materials, hardware & retail distributor stock',
-    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 14ft']
+    recommendedVehicles: ['Bolero Maxi Truck', 'Tata 407 LCV', 'Eicher Pro 14ft'],
+    highwayNotes: 'Primary lifeline into Mizoram from Assam rail/road hub Silchar via Dholai, Vairengte checkpost, Kolasib, and Kawnpui. Keep hill brakes inspected and Mizoram Inner Line / goods entry passes handy at Vairengte.'
   },
   {
     slug: 'silchar-to-imphal',
@@ -557,7 +597,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-37 (Jiribam–Imphal Lifeline Highway)',
     startingFareInr: 12900,
     popularCargo: 'Bulk grains, cement, TMT steel, industrial spares & wholesale FMCG',
-    recommendedVehicles: ['Eicher Pro 14ft', 'Eicher Pro 17ft', 'BharatBenz 20ft']
+    recommendedVehicles: ['Eicher Pro 14ft', 'Eicher Pro 17ft', 'BharatBenz 20ft'],
+    highwayNotes: 'Runs east from Silchar through Lakhipur and Jiribam Manipur gate across Barak, Makru, and Irang bridges through Noney to Imphal. Check convoy timing windows at Jiribam before dispatch.'
   },
   {
     slug: 'jorhat-to-dibrugarh',
@@ -570,7 +611,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-37 (Upper Assam Tea Corridor)',
     startingFareInr: 5200,
     popularCargo: 'Tea chests, oil & gas supplies, plywood, hardware & inter-district FMCG',
-    recommendedVehicles: ['Tata Ace', 'Bolero Maxi Truck', 'Eicher Pro 14ft']
+    recommendedVehicles: ['Tata Ace', 'Bolero Maxi Truck', 'Eicher Pro 14ft'],
+    highwayNotes: 'Direct Upper Assam four-lane link passing Jhanji, Sivasagar bypass, Moranhat, and Lepetkata petrochemical corridor into Dibrugarh. Ideal for quick half-day tea and industrial spares shuttles.'
   },
   {
     slug: 'dimapur-to-imphal',
@@ -583,7 +625,8 @@ export const SEO_CORRIDORS: SeoCorridor[] = [
     highway: 'NH-29 & NH-2 (Kohima–Mao–Imphal Corridor)',
     startingFareInr: 10800,
     popularCargo: 'Railhead transshipment cargo, rice & pulses, steel, medicines & FMCG stock',
-    recommendedVehicles: ['Eicher Pro 14ft', 'Eicher Pro 17ft', 'BharatBenz 20ft']
+    recommendedVehicles: ['Eicher Pro 14ft', 'Eicher Pro 17ft', 'BharatBenz 20ft'],
+    highwayNotes: 'Busiest freight feeder connecting Dimapur railway sidings to Manipur through Kohima bypass, Viswema, Mao checkgate, Senapati, and Kangpokpi. Early-morning dispatch clears Kohima hill traffic smoothly.'
   }
 ];
 
@@ -706,8 +749,8 @@ export function buildCorridorFaqs(corridor: SeoCorridor): CorridorFaqItem[] {
       answer: `Standard road freight transit from ${corridor.originCity} to ${corridor.destinationCity} takes approximately ${corridor.transitHours} across ${corridor.distanceKm} km on ${corridor.highway}. For popular route cargo such as ${corridor.popularCargo}, shippers most frequently book ${topRecommended} with live GPS tracking from loading to unloading.`
     },
     {
-      question: `How do payment, POD verification, and GST documents work on the ${corridor.originCity}–${corridor.destinationCity} route?`,
-      answer: `Every ${corridor.originCity} to ${corridor.destinationCity} booking on Zuggi uses verified driver KYC, live GPS tracking, and OTP-verified Proof of Delivery (POD) at the receiver's location so you can settle directly with drivers on verified POD. ${permitNote}`
+      question: `How do payment, delivery proof, and GST documents work on the ${corridor.originCity}–${corridor.destinationCity} route?`,
+      answer: `Every ${corridor.originCity} to ${corridor.destinationCity} booking on Zuggi uses verified driver KYC, live GPS tracking, and photo + OTP delivery confirmation at the receiver's location — seedha transporter ke bank account mein safe payment. ${permitNote} Route note: ${corridor.highwayNotes}`
     }
   ];
 }

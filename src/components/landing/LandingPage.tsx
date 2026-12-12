@@ -32,15 +32,15 @@ import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 import { generateIdempotencyKey } from '../../utils/idempotency';
 import { showToast } from '../shared/Toast';
-import { SEO_CORRIDORS, SEO_VEHICLE_CATEGORIES } from '../../data/seoCatalog';
+import { SEO_CORRIDORS, TOP_PRIORITY_CORRIDOR_SLUGS } from '../../data/seoCatalog';
 import { SEO_LOCATIONS } from '../../data/seoLocations';
-import { SEO_GUIDES } from '../../data/seoGuides';
 import highwayFleetImg from '../../assets/images/zuggi_highway_fleet_1795160250051.jpg';
 import operationsHubImg from '../../assets/images/zuggi_operations_hub_1795160248893.jpg';
 
 interface LandingPageProps {
   portalMode?: AppPortalMode;
   onOpenAuth: (role: 'customer' | 'driver' | 'admin') => void;
+  onOpenPostLoad?: () => void;
   onOpenInstall?: () => void;
   onSwitchPortal?: (mode: AppPortalMode) => void;
   onInstantBookLoad?: (prefill: {
@@ -212,15 +212,15 @@ const HOW_ZUGGI_WORKS = [
   },
   {
     step: '02',
-    title: 'Receive Verified Fleet Quotes',
+    title: 'Seedha Verified Transporters Se Quotes',
     description:
-      'KYC-verified drivers and fleet owners near your loading point quote directly with zero hidden middlemen markup.'
+      'KYC-verified drivers and fleet owners near your loading point quote directly with zero middleman commission.'
   },
   {
     step: '03',
-    title: 'Track Live & Verify Delivery OTP',
+    title: 'Live Tracking, OTP Se Delivery & Safe Payment',
     description:
-      'Monitor every pickup, highway transit milestone, electronic POD upload, and 4-digit delivery OTP until unloading completes.'
+      'Track your truck live on highway routes, confirm unloading with photo aur OTP se pakka delivery proof, aur seedha transporter ko safe payment karein.'
   }
 ];
 
@@ -233,20 +233,44 @@ const SHIPPER_BENEFITS = [
   },
   {
     icon: Navigation,
-    title: 'Live Trip Milestones & Delivery OTP',
+    title: 'Photo aur OTP Se Pakka Delivery Proof',
     description:
-      'Real-time dispatch checkpoints from loading to unloading, backed by GPS navigation links, photo POD, and receiver OTP sign-off.'
+      'Live tracking, OTP se delivery confirm, safe payment — follow every pickup and highway milestone until the receiver confirms with photo and 4-digit OTP.'
   },
   {
     icon: IndianRupee,
-    title: 'Transparent Pricing & GST Invoices',
+    title: 'Seedha Transporter Ke Bank Account Mein Safe Payment',
     description:
-      'Upfront market freight rates across Assam and Northeast corridors with clean GST-compliant lorry receipts and settlement records.'
+      'Upfront market freight rates across Assam and Northeast corridors with direct shipper-to-transporter payment and clean GST invoices.'
+  }
+];
+
+const TRUST_PROOF_BADGES = [
+  {
+    icon: Building2,
+    title: 'Guwahati, Assam Operations Hub',
+    subtitle: 'Beltola Logistics Hub, GS Road'
+  },
+  {
+    icon: FileCheck,
+    title: 'GST & Udyam Registered Platform',
+    subtitle: 'Verified Indian commercial entity'
+  },
+  {
+    icon: IndianRupee,
+    title: 'Direct Shipper-to-Transporter Payment',
+    subtitle: 'Seedha transporter ke bank account mein safe payment'
+  },
+  {
+    icon: Navigation,
+    title: 'Live GPS + OTP Delivery Confirmation',
+    subtitle: 'Photo aur OTP se pakka delivery proof'
   }
 ];
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   onOpenAuth,
+  onOpenPostLoad,
   onOpenInstall,
   onSwitchPortal,
   onInstantBookLoad
@@ -555,56 +579,54 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
             {/* Left Copy Column */}
             <div className="lg:col-span-7 space-y-6">
-              <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[#F97316]">
-                <Truck className="w-4 h-4 shrink-0" />
-                <span>Assam &amp; Northeast Commercial Freight Network</span>
-              </div>
+              <p className="text-xs sm:text-sm font-semibold text-[#F97316] tracking-wide">
+                Guwahati <span aria-hidden="true">·</span> Assam <span aria-hidden="true">·</span> Meghalaya <span aria-hidden="true">·</span> Tripura <span aria-hidden="true">·</span> Nagaland <span aria-hidden="true">·</span> Arunachal <span aria-hidden="true">·</span> Manipur <span aria-hidden="true">·</span> Mizoram
+              </p>
 
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-[1.12]">
-                Reliable Commercial Truck Booking Across Assam &amp; Northeast India
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-[1.12] text-balance">
+                Guwahati aur Northeast Mein Commercial Truck Booking — Seedha Verified Transporters Se
               </h1>
 
               <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-2xl">
-                Book KYC-verified Tata Ace, Bolero Pickups, 14ft–32ft containers, and multi-axle trailers directly from fleet owners. Live trip milestones, delivery OTP, and transparent freight rates with zero brokerage surprises.
+                Assam aur poore Northeast ke har route par bina middleman ke truck book karein. Live tracking, OTP se delivery confirm, safe payment.
               </p>
 
-              {/* High-Trust Commercial Metrics Strip */}
-              <div className="grid grid-cols-3 gap-4 sm:gap-6 pt-3 border-t border-slate-800 max-w-xl">
-                <div>
-                  <div className="text-2xl sm:text-3xl font-extrabold text-white tabular-nums">5,000+</div>
-                  <div className="text-xs sm:text-sm text-slate-400 mt-0.5">Verified Trucks</div>
-                </div>
-                <div>
-                  <div className="text-2xl sm:text-3xl font-extrabold text-white tabular-nums">180+</div>
-                  <div className="text-xs sm:text-sm text-slate-400 mt-0.5">Northeast Hubs</div>
-                </div>
-                <div>
-                  <div className="text-2xl sm:text-3xl font-extrabold text-[#10B981] tabular-nums">24×7</div>
-                  <div className="text-xs sm:text-sm text-slate-400 mt-0.5">Dispatch Desk</div>
-                </div>
-              </div>
-
-              {/* Secondary Quick Actions */}
-              <div className="flex flex-wrap items-center gap-3 pt-1">
+              {/* Two Prominent Side-by-Side Hero CTAs */}
+              <div className="flex flex-wrap items-center gap-3.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenPostLoad
+                      ? onOpenPostLoad()
+                      : onOpenAuth('customer')
+                  }
+                  className="min-h-[52px] px-7 py-3.5 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-base font-extrabold shadow-lg shadow-orange-500/25 inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <span>Load Post Karo</span>
+                  <ArrowRight className="w-5 h-5" />
+                </button>
                 <button
                   type="button"
                   onClick={() =>
                     onSwitchPortal ? onSwitchPortal('partner') : navigateSpa('/partner')
                   }
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-sm font-semibold text-white transition cursor-pointer"
+                  className="min-h-[52px] px-7 py-3.5 rounded-xl bg-white hover:bg-slate-100 text-[#0B1120] text-base font-extrabold shadow-lg inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <Smartphone className="w-4 h-4 text-[#F97316]" />
-                  <span>Own a Truck? Open Partner App</span>
+                  <Truck className="w-5 h-5 text-[#F97316]" />
+                  <span>Truck Attach Karo</span>
                 </button>
+              </div>
+
+              <div className="pt-1">
                 <a
                   href="/tools/freight-calculator"
                   onClick={(e) => {
                     e.preventDefault();
                     navigateSpa('/tools/freight-calculator');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-semibold text-slate-300 hover:text-white transition"
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-300 hover:text-white transition"
                 >
-                  <span>Estimate Freight Rate</span>
+                  <span>Estimate Northeast Truck Freight Rate</span>
                   <ArrowRight className="w-4 h-4" />
                 </a>
               </div>
@@ -944,6 +966,37 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       </section>
 
       {/* ===================================================================== */}
+      {/* 1B. HONEST OPERATIONAL TRUST PROOF STRIP                              */}
+      {/* ===================================================================== */}
+      <section aria-label="Platform Trust Guarantees" className="bg-white border-b border-slate-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {TRUST_PROOF_BADGES.map((badge) => {
+              const Icon = badge.icon;
+              return (
+                <div
+                  key={badge.title}
+                  className="flex items-start gap-3.5 p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200"
+                >
+                  <div className="w-9 h-9 rounded-lg bg-[#0B1120] text-[#F97316] flex items-center justify-center shrink-0">
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-extrabold text-[#0B1120] leading-snug">
+                      {badge.title}
+                    </div>
+                    <div className="text-xs text-slate-600 mt-0.5 leading-snug">
+                      {badge.subtitle}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* ===================================================================== */}
       {/* 2. NORTHEAST FREIGHT CORRIDORS SHOWCASE                               */}
       {/* ===================================================================== */}
       <section id="corridors" className="py-14 sm:py-20 bg-[#F8FAFC]">
@@ -1278,7 +1331,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 Truck Freight Rate Calculator
               </h3>
               <p className="mt-1 text-xs sm:text-sm text-slate-600">
-                Estimate optimal truck capacity and corridor fare across 180+ regional towns.
+                Estimate right truck size and route fare across Guwahati, Assam &amp; Northeast towns.
               </p>
             </a>
             <a
@@ -1654,7 +1707,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     Guwahati
                   </a>
                 </li>
-                {SEO_LOCATIONS.slice(0, 9).map((hub) => (
+                {SEO_LOCATIONS.slice(0, 7).map((hub) => (
                   <li key={hub.slug}>
                     <a
                       href={hub.path}
@@ -1672,14 +1725,29 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
           </div>
 
-          {/* Compact SEO Corridors & Fleet Index */}
-          <div className="pt-8 border-t border-slate-800/90 space-y-5">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-                Popular Freight Corridors ({SEO_CORRIDORS.length} Routes)
+          {/* Focused Top 10 Northeast Corridors + View All Corridors Link */}
+          <div className="pt-8 border-t border-slate-800/90 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Top Northeast Freight Corridors
               </p>
-              <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-400">
-                {SEO_CORRIDORS.slice(0, 12).map((corridor) => (
+              <a
+                href="/corridors"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateSpa('/corridors');
+                }}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#F97316] hover:text-orange-300 transition whitespace-nowrap"
+              >
+                <span>View All Corridors</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </a>
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-400">
+              {TOP_PRIORITY_CORRIDOR_SLUGS.map((slug) => {
+                const corridor = SEO_CORRIDORS.find((c) => c.slug === slug);
+                if (!corridor) return null;
+                return (
                   <a
                     key={corridor.slug}
                     href={`/corridors/${corridor.slug}`}
@@ -1687,46 +1755,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       e.preventDefault();
                       navigateSpa(`/corridors/${corridor.slug}`);
                     }}
-                    className="hover:text-white transition"
+                    className="hover:text-white transition whitespace-nowrap"
                   >
-                    {corridor.originCity} to {corridor.destinationCity}
+                    {corridor.originCity}–{corridor.destinationCity}
                   </a>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-                Commercial Fleet &amp; B2B Guides
-              </p>
-              <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-400">
-                {SEO_VEHICLE_CATEGORIES.map((vehicle) => (
-                  <a
-                    key={vehicle.id}
-                    href={`/fleet/${vehicle.id}`}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      navigateSpa(`/fleet/${vehicle.id}`);
-                    }}
-                    className="hover:text-white transition"
-                  >
-                    {vehicle.name} ({vehicle.capacityTonnes}T)
-                  </a>
-                ))}
-                {SEO_GUIDES.slice(0, 4).map((guide) => (
-                  <a
-                    key={guide.slug}
-                    href={guide.path}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      navigateSpa(guide.path);
-                    }}
-                    className="hover:text-white transition"
-                  >
-                    {guide.shortTitle}
-                  </a>
-                ))}
-              </div>
+                );
+              })}
             </div>
           </div>
 

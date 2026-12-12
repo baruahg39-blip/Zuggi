@@ -1925,8 +1925,9 @@ export function resolveRouteSeo(
       const bodyHtml = `<section style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:24px;">
         <h2 style="font-size:20px;font-weight:800;margin:0 0 12px;color:#171318;">Route Overview: ${escapeHtml(corridor.originCity)} (${escapeHtml(corridor.originState)}) to ${escapeHtml(corridor.destinationCity)} (${escapeHtml(corridor.destinationState)})</h2>
         <p style="margin:0 0 10px;font-weight:700;">Highway: ${escapeHtml(corridor.highway)} · Distance: ${corridor.distanceKm} km · Estimated Transit: ${escapeHtml(corridor.transitHours)} · Starting Fare: ${escapeHtml(formatInr(corridor.startingFareInr))}</p>
-        <p style="margin:0 0 10px;color:#4b5563;"><strong>Popular Cargo on This Corridor:</strong> ${escapeHtml(corridor.popularCargo)}</p>
-        <p style="margin:0;color:#4b5563;"><strong>Recommended Commercial Vehicles:</strong> ${escapeHtml(corridor.recommendedVehicles.join(', '))}</p>
+        <p style="margin:0 0 10px;color:#4b5563;"><strong>Common Cargo Types:</strong> ${escapeHtml(corridor.popularCargo)}</p>
+        <p style="margin:0 0 10px;color:#4b5563;"><strong>Recommended Commercial Vehicles:</strong> ${escapeHtml(corridor.recommendedVehicles.join(', '))}</p>
+        ${corridor.highwayNotes ? `<p style="margin:12px 0 0;padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;color:#334155;"><strong>Highway &amp; Dispatch Notes:</strong> ${escapeHtml(corridor.highwayNotes)}</p>` : ''}
       </section>
       <section style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:24px;">
         <h2 style="font-size:20px;font-weight:800;margin:0 0 8px;color:#171318;">${escapeHtml(corridor.originCity)} to ${escapeHtml(corridor.destinationCity)} Vehicle-Wise Indicative Fare Table</h2>
@@ -1986,20 +1987,44 @@ export function resolveRouteSeo(
     };
   }
 
-  // 4. Corridors Index: /corridors
+  // 4. Corridors Index: /corridors (neatly grouped by destination state)
   if (pathname === '/corridors') {
     const canonicalUrl = `${cleanBase}/corridors`;
-    const listHtml = SEO_CORRIDORS.map(
-      (c) => `<li style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:14px;margin-bottom:10px;">
-        <a href="${cleanBase}/corridors/${c.slug}" style="font-weight:800;color:#171318;text-decoration:none;">${escapeHtml(c.originCity)} to ${escapeHtml(c.destinationCity)} (${c.distanceKm} km)</a>
-        <span style="display:block;font-size:13px;color:#4b5563;margin-top:4px;">${escapeHtml(c.highway)} · Starting ${escapeHtml(formatInr(c.startingFareInr))} · ${escapeHtml(c.transitHours)}</span>
-      </li>`
-    ).join('\n');
+    const stateOrder = [
+      'Assam',
+      'Meghalaya',
+      'Tripura',
+      'Nagaland',
+      'Arunachal Pradesh',
+      'Manipur',
+      'Mizoram',
+      'West Bengal'
+    ];
+    const groupedHtml = stateOrder
+      .map((stateName) => {
+        const items = SEO_CORRIDORS.filter((c) => c.destinationState === stateName);
+        if (items.length === 0) return '';
+        const itemsHtml = items
+          .map(
+            (c) => `<li style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:14px;margin-bottom:10px;">
+              <a href="${cleanBase}/corridors/${c.slug}" style="font-weight:800;color:#171318;text-decoration:none;">${escapeHtml(c.originCity)} to ${escapeHtml(c.destinationCity)} (${c.distanceKm} km)</a>
+              <span style="display:block;font-size:13px;color:#4b5563;margin-top:4px;">${escapeHtml(c.highway)} · Transit ${escapeHtml(c.transitHours)} · Starting ${escapeHtml(formatInr(c.startingFareInr))}</span>
+              <span style="display:block;font-size:12px;color:#6b7280;margin-top:4px;">Cargo: ${escapeHtml(c.popularCargo)}</span>
+            </li>`
+          )
+          .join('\n');
+        return `<section style="margin-bottom:24px;">
+          <h2 style="font-size:20px;font-weight:800;margin:0 0 12px;color:#171318;">${escapeHtml(stateName)} Freight Corridors</h2>
+          <ul style="list-style:none;padding:0;margin:0;">${itemsHtml}</ul>
+        </section>`;
+      })
+      .filter(Boolean)
+      .join('\n');
 
     return {
-      title: 'Assam & Northeast Freight Corridors | Zuggi',
+      title: 'Assam & Northeast Freight Corridors by State | Zuggi',
       description:
-        'Book verified trucks across 12+ high-volume Assam, Northeast India & Pan-India freight corridors including Guwahati, Dibrugarh, Jorhat, Shillong, Dimapur & Kolkata.',
+        'Browse Assam, Meghalaya, Tripura, Nagaland, Arunachal Pradesh, Manipur, Mizoram, and East India truck corridors with distance, transit time, cargo types, and highway notes.',
       canonicalUrl,
       ogType: 'website',
       ogImage: defaultImage,
@@ -2017,9 +2042,9 @@ export function resolveRouteSeo(
         }))
       },
       prerenderHtml: renderPrerenderShell(
-        'Commercial Freight Corridors — Assam, Northeast & Pan-India',
-        'Direct truck booking with real-time GPS tracking and escrow protection along NH-27, NH-37, NH-6, and national trunk routes.',
-        `<ul style="list-style:none;padding:0;margin:0;">${listHtml}</ul>`,
+        'Guwahati & Northeast Freight Corridors — Grouped by State',
+        'Direct truck booking with live GPS tracking, OTP delivery confirmation, and transparent rates across NH-27, NH-37, NH-6, and Northeast state highways.',
+        groupedHtml,
         cleanBase
       )
     };
@@ -2341,9 +2366,9 @@ export function resolveRouteSeo(
   // 11. Explicit Homepage (/)
   if (pathname === '/') {
     return {
-      title: 'Zuggi | Book Trucks & Commercial Freight Across Assam & Northeast India',
+      title: 'Zuggi | Guwahati & Northeast India Commercial Truck Booking',
       description:
-        'Direct truck booking and verified fleet marketplace connecting Guwahati with Dibrugarh, Jorhat, Silchar, Agartala, Dimapur, Shillong, and Kolkata. Post loads in 10 seconds.',
+        'Guwahati aur Northeast India mein seedha verified transporters se truck book karein. Live tracking, OTP se delivery confirm, safe payment.',
       canonicalUrl: `${cleanBase}/`,
       ogType: 'website',
       ogImage: defaultImage,

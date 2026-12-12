@@ -151,7 +151,7 @@ export const SeoLandingPageView: React.FC<SeoLandingPageViewProps> = ({
                   <span aria-hidden="true">·</span>
                   <span>Live GPS Tracking</span>
                   <span aria-hidden="true">·</span>
-                  <span>OTP &amp; e-POD Confirmation</span>
+                  <span>Photo &amp; OTP Delivery Proof</span>
                   <span aria-hidden="true">·</span>
                   <span>GST Invoicing</span>
                 </div>

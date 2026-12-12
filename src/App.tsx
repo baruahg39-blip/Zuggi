@@ -447,9 +447,9 @@ export default function App() {
       });
     } else if (!customerActiveLoadId) {
       applyClientSeo({
-        title: 'Zuggi — Commercial Truck Booking & Freight Transport India',
+        title: 'Zuggi — Guwahati & Northeast India Commercial Truck Booking',
         description:
-          'Book commercial trucks across Assam, Northeast India & Pan-India on Zuggi. Direct freight bidding, live GPS shipment tracking, OTP e-POD & GST invoicing.',
+          'Guwahati aur Northeast India mein seedha verified transporters se truck book karein. Live tracking, OTP se delivery confirm, safe payment.',
         canonicalPath: '/',
         robots: 'index, follow'
       });
@@ -709,6 +709,10 @@ export default function App() {
             <LandingPage
               portalMode={portalMode}
               onOpenAuth={handleOpenAuthModal}
+              onOpenPostLoad={() => {
+                setRebookPrefill(null);
+                setShowCreateLoadModal(true);
+              }}
               onOpenInstall={() => setShowInstallModal(true)}
               onSwitchPortal={(mode) => navigateToPortal(mode)}
               onInstantBookLoad={(prefill) => {

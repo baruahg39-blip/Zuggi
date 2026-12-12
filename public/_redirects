@@ -1,13 +1,8 @@
-# Backend API & System Routes
-/api/*                  https://zuggi.onrender.com/api/:splat                  200
-/trips/*                https://zuggi.onrender.com/trips/:splat                200
-/.well-known/*          https://zuggi.onrender.com/.well-known/:splat          200
-/sitemap.xml            https://zuggi.onrender.com/sitemap.xml                 200
-/robots.txt             https://zuggi.onrender.com/robots.txt                  200
-
-# Driver App Redirect
-/driver-app             /partner                                               302
-/driver-app/*           /partner                                               302
-
-# React SPA & All SEO Pages Fallback
-/*                      /index.html                                            200
+/api/* https://zuggi.onrender.com/api/:splat 200
+/trips/* https://zuggi.onrender.com/trips/:splat 200
+/.well-known/* https://zuggi.onrender.com/.well-known/:splat 200
+/sitemap.xml https://zuggi.onrender.com/sitemap.xml 200
+/robots.txt https://zuggi.onrender.com/robots.txt 200
+/driver-app /partner 302
+/driver-app/* /partner 302
+/* /index.html 200

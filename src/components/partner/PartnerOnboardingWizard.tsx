@@ -2127,7 +2127,7 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
               <span>Why verification matters</span>
             </div>
             <p className="leading-relaxed text-slate-500">
-              Verified partners get priority access to direct shipper loads, faster POD settlements, and zero-brokerage dispatch across Northeast &amp; East India.
+              Verified partners get priority access to direct shipper loads, faster POD settlements, and direct-to-shipper dispatch across Northeast &amp; East India.
             </p>
           </div>
         </aside>

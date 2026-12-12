@@ -742,7 +742,7 @@ export function buildCorridorFaqs(corridor: SeoCorridor): CorridorFaqItem[] {
   return [
     {
       question: `What is the truck booking rate from ${corridor.originCity} to ${corridor.destinationCity}?`,
-      answer: `Indicative commercial truck rates from ${corridor.originCity} to ${corridor.destinationCity} (${corridor.distanceKm} km via ${corridor.highway}) start around ₹${corridor.startingFareInr.toLocaleString('en-IN')} for light commercial vehicles and typically range between ${sampleFareRange}, depending on cargo weight, body type (open, tarpaulin, or closed container), and seasonal demand. On Zuggi, you receive direct transporter quotes with 0% hidden charges.`
+      answer: `Indicative commercial truck rates from ${corridor.originCity} to ${corridor.destinationCity} (${corridor.distanceKm} km via ${corridor.highway}) start around ₹${corridor.startingFareInr.toLocaleString('en-IN')} for light commercial vehicles and typically range between ${sampleFareRange}, depending on cargo weight, body type (open, tarpaulin, or closed container), and seasonal demand. On Zuggi, you receive transparent direct transporter quotes with no middleman markup.`
     },
     {
       question: `How long does a commercial truck take from ${corridor.originCity} to ${corridor.destinationCity} and which trucks are best?`,
@@ -750,7 +750,7 @@ export function buildCorridorFaqs(corridor: SeoCorridor): CorridorFaqItem[] {
     },
     {
       question: `How do payment, delivery proof, and GST documents work on the ${corridor.originCity}–${corridor.destinationCity} route?`,
-      answer: `Every ${corridor.originCity} to ${corridor.destinationCity} booking on Zuggi uses verified driver KYC, live GPS tracking, and instant photo and OTP proof of delivery at the receiver's location — with direct bank settlement and zero middleman fees. ${permitNote} Route note: ${corridor.highwayNotes}`
+      answer: `Every ${corridor.originCity} to ${corridor.destinationCity} booking on Zuggi uses verified driver KYC, live GPS tracking, and instant photo and OTP proof of delivery at the receiver's location — with transparent pricing directly from verified fleet owners and direct bank settlement. ${permitNote} Route note: ${corridor.highwayNotes}`
     }
   ];
 }
@@ -948,7 +948,7 @@ export const BILTY_MAKER_FAQS: CorridorFaqItem[] = [
   {
     question: 'Can I also book a verified truck for this consignment directly on Zuggi?',
     answer:
-      'Yes. Click the booking banner below the Bilty Maker to post your load on Zuggi with 0% hidden charges, live GPS tracking, OTP Proof of Delivery (POD), and direct driver payment on POD.'
+      'Yes. Click the booking banner below the Bilty Maker to post your load on Zuggi with direct transporter pricing, live GPS tracking, OTP Proof of Delivery (POD), and direct driver payment on POD.'
   }
 ];
 
@@ -969,9 +969,9 @@ export const FREIGHT_CALCULATOR_FAQS: CorridorFaqItem[] = [
       'Hill and interstate corridors like Guwahati–Shillong, Silchar–Aizawl, Silchar–Imphal, and Dimapur–Imphal involve steep gradients, slower average speeds, higher diesel consumption, and interstate permits, which are factored into the calculator’s indicative range.'
   },
   {
-    question: 'Are there any brokerage or hidden charges when I book the recommended truck on Zuggi?',
+    question: 'Are there any middleman markups when I book the recommended truck on Zuggi?',
     answer:
-      'No. Zuggi connects shippers directly with verified truck owners and fleet partners with 0% hidden charges, live GPS tracking, digital LR/GST invoices, and direct driver payment upon OTP-verified POD.'
+      'No. Zuggi connects shippers directly with verified truck owners and fleet partners with transparent direct pricing, live GPS tracking, digital LR/GST invoices, and direct driver payment upon OTP-verified POD.'
   }
 ];
 
@@ -1022,7 +1022,7 @@ export const GST_INVOICE_FAQS: CorridorFaqItem[] = [
   {
     question: 'Does Zuggi automatically generate GST invoices when I book a truck on the platform?',
     answer:
-      'Yes. Every completed commercial booking on Zuggi automatically generates digital LRs, instant photo and OTP proof of delivery, and GST-compliant consignment invoices inside your Shipper Business Dashboard with 0% hidden charges.'
+      'Yes. Every completed commercial booking on Zuggi automatically generates digital LRs, instant photo and OTP proof of delivery, and GST-compliant consignment invoices inside your Shipper Business Dashboard with transparent direct pricing.'
   }
 ];
 

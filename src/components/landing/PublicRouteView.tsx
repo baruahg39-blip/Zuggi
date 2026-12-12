@@ -384,7 +384,7 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
                     ? `₹${selectedListing.targetBudgetInr.toLocaleString('en-IN')}`
                     : 'Open Quotes'}
                 </p>
-                <p className="text-xs text-[#77717A]">0% Brokerage · Escrow</p>
+                <p className="text-xs text-[#77717A]">Direct Quotes · Escrow</p>
               </div>
             </div>
 
@@ -491,7 +491,7 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
               Live Commercial Freight Listings
             </h1>
             <p className="text-sm text-[#77717A] max-w-2xl">
-              Direct commercial freight bookings across Assam, Northeast India, and Pan-India corridors. Inspect specs and bid directly with 0% brokerage.
+              Direct commercial freight bookings across Assam, Northeast India, and Pan-India corridors. Inspect specs and quote directly to shippers with transparent payouts.
             </p>
           </div>
           <div className="flex flex-wrap gap-2.5">
@@ -732,7 +732,7 @@ export const PublicRouteView: React.FC<PublicRouteViewProps> = ({
                 {selectedCorridor.originCity} to {selectedCorridor.destinationCity} Vehicle-Wise Indicative Fare Table
               </h2>
               <p className="text-xs sm:text-sm text-[#77717A]">
-                Estimated full-truckload (FTL) commercial rates for {selectedCorridor.distanceKm} km via {selectedCorridor.highway}. Compare vehicle specs and get direct transporter quotes with 0% hidden charges.
+                Estimated full-truckload (FTL) commercial rates for {selectedCorridor.distanceKm} km via {selectedCorridor.highway}. Compare vehicle specs and get direct transporter quotes with transparent pricing.
               </p>
             </div>
 

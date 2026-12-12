@@ -361,9 +361,9 @@ export function buildClientFreightDirectoryJsonLd(items: PublicFreightItem[]): R
   };
 }
 
-export function buildSeoLandingJsonLd(page: SeoLandingPageConfig): Record<string, any> {
+export function buildSeoLandingJsonLd(page: SeoLandingPageConfig, canonicalPathOverride?: string): Record<string, any> {
   const origin = CANONICAL_SITE_ORIGIN;
-  const canonicalUrl = `${origin}${page.slug}`;
+  const canonicalUrl = `${origin}${canonicalPathOverride || page.slug}`;
 
   return {
     '@context': 'https://schema.org',

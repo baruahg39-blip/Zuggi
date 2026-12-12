@@ -196,7 +196,7 @@ export const CityHubPage: React.FC<CityHubPageProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-gray-400">
-                  <span>0% Hidden Charges</span>
+                  <span>Direct Transporter Rates</span>
                   <span aria-hidden="true">·</span>
                   <span>Direct Driver Payment on POD</span>
                   <span aria-hidden="true">·</span>
@@ -561,7 +561,7 @@ export const CityHubPage: React.FC<CityHubPageProps> = ({
               Ready to dispatch your next load from {cityHub.city}?
             </h2>
             <p className="text-sm text-gray-300 leading-relaxed">
-              Post your load in 60 seconds, compare direct quotes from Parivahan-verified {cityHub.city} transporters with 0% hidden charges, track live GPS, and settle directly on POD.
+              Post your load in 60 seconds, compare direct quotes from Parivahan-verified {cityHub.city} transporters with transparent pricing, track live GPS, and settle directly on POD.
             </p>
           </div>
 

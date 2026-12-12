@@ -810,7 +810,7 @@ export const FreeBiltyMakerPage: React.FC<FreeBiltyMakerPageProps> = ({ onOpenAu
         <div className="space-y-2 max-w-3xl">
           <p className="text-xs font-semibold text-[#f4a7c5]">Direct Commercial Freight Marketplace</p>
           <h2 className="text-lg sm:text-2xl font-extrabold tracking-tight text-balance">
-            Need a verified truck for this load? Book on Zuggi with 0% hidden charges &amp; direct driver payment on POD
+            Need a verified truck for this load? Book direct transporter rates with transparent pricing &amp; direct driver payment on POD
           </h2>
           <p className="text-xs sm:text-sm text-gray-300">
             Post your route in 60 seconds, compare direct quotes from KYC-verified Assam &amp; Northeast transporters, track live GPS, and unlock OTP-verified Proof of Delivery.

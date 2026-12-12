@@ -134,7 +134,7 @@ export const PartnerAppEntry: React.FC<PartnerAppEntryProps> = ({
             <div className="flex flex-wrap items-center gap-2 pt-1 text-xs font-semibold text-slate-200">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/10">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
-                <span>0% Hidden Fees</span>
+                <span>Upfront Rates</span>
               </span>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/10">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981] shrink-0" />

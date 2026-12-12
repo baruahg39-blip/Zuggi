@@ -34,6 +34,7 @@ interface HeaderProps {
   onOpenKyc?: () => void;
   onOpenSupport?: () => void;
   onOpenAuth?: () => void;
+  onOpenPostLoad?: () => void;
   onOpenInstall?: () => void;
 }
 
@@ -44,6 +45,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenKyc,
   onOpenSupport,
   onOpenAuth,
+  onOpenPostLoad,
   onOpenInstall
 }) => {
   const { isInstallable, isInstalled, install } = usePWAInstall();
@@ -373,26 +375,48 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 {portalMode === 'web' && (
                   <a
                     href={getCustomerWhatsAppLoadUrl()}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-400/50 text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-200 text-xs font-bold transition whitespace-nowrap shrink-0"
+                    className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-400/50 text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-200 text-xs font-bold transition whitespace-nowrap shrink-0"
                   >
                     <WhatsAppIcon className="w-4 h-4 shrink-0" />
-                    <span>Post Load on WhatsApp</span>
+                    <span>WhatsApp</span>
                   </a>
                 )}
 
-                <button
-                  onClick={onOpenAuth}
-                  className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-xs sm:text-sm font-bold transition cursor-pointer shadow-md shadow-orange-600/25 whitespace-nowrap shrink-0"
-                >
-                  <LogIn className="w-4 h-4 shrink-0" />
-                  <span>{portalMode === 'partner' ? 'Partner Login' : 'Sign In / Post Load'}</span>
-                </button>
+                {portalMode === 'web' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={onOpenPostLoad || onOpenAuth}
+                      className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-xs sm:text-sm font-extrabold transition cursor-pointer shadow-md shadow-orange-600/25 whitespace-nowrap shrink-0"
+                    >
+                      <Truck className="w-4 h-4 shrink-0" />
+                      <span>Post a Load</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onOpenAuth}
+                      className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl border border-slate-600/80 hover:border-slate-400 text-slate-200 hover:text-white hover:bg-white/10 text-xs sm:text-sm font-semibold transition cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <LogIn className="w-3.5 h-3.5 shrink-0" />
+                      <span>Sign In</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onOpenAuth}
+                    className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-xs sm:text-sm font-bold transition cursor-pointer shadow-md shadow-orange-600/25 whitespace-nowrap shrink-0"
+                  >
+                    <LogIn className="w-4 h-4 shrink-0" />
+                    <span>Partner Login</span>
+                  </button>
+                )}
 
                 {portalMode === 'web' && (
                   <button

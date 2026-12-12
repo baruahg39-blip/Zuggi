@@ -191,7 +191,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
     const publicItems = openLoads.map(loadItemToPublicFreight);
     applyClientSeo({
       title: 'Live Freight Listings & Truck Loads | Zuggi Partner',
-      description: `Browse ${publicItems.length} active commercial truck loads across Assam, Northeast India & Pan-India. Submit direct transporter quotes with 0% brokerage.`,
+      description: `Browse ${publicItems.length} active commercial truck loads across Assam, Northeast India & Pan-India. Submit direct transporter quotes to verified shippers with transparent payouts.`,
       canonicalPath: '/freight',
       jsonLd: buildClientFreightDirectoryJsonLd(publicItems)
     });

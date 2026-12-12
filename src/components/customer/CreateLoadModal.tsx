@@ -15,7 +15,7 @@ import {
   Loader2,
   Building
 } from 'lucide-react';
-import { GoodsCategory, LocationPoint, VehicleCategoryType } from '../../types';
+import { GoodsCategory, LoadItem, LocationPoint, VehicleCategoryType } from '../../types';
 import { logisticsStore } from '../../services/store';
 import { fetchOsrmRoute } from '../../services/osmMapService';
 import { showToast } from '../shared/Toast';
@@ -36,7 +36,7 @@ interface CreateLoadModalProps {
   isOpen: boolean;
   onClose: () => void;
   onLoadCreated: (loadId: string) => void;
-  onRequireAuth?: () => void;
+  onRequireAuth?: (prefillPhone?: string) => void;
   rebookPrefill?: RebookTripPrefill | null;
 }
 
@@ -523,56 +523,74 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
           ? Math.round((routeDurationMins / 60) * 10) / 10
           : estimate.estimatedHours;
 
-      // Single source of truth: route exclusively through idempotent POST /api/loads
-      const syncResult = await logisticsStore.createLoadViaApi(
-        {
-          customerId: currentUser?.id || `shipper_${Date.now()}`,
-          customerName: currentUser?.name || pickupContactName || 'Consignor Shipper',
-          customerPhone: currentUser?.phone || pickupContactPhone || '',
-          customerCompany: currentUser?.businessName || '',
-          customerGstin: currentUser?.gstin || '',
-          pickup: pickupPoint,
-          delivery: deliveryPoint,
-          receiverName: cleanReceiverName,
-          receiverPhone: cleanReceiverPhone,
-          referralCode: cleanedReferral || null,
-          pickupDateTime,
-          expectedDeliveryDateTime: new Date(Date.now() + 1000 * 60 * 60 * (finalDurationHours + 6))
-            .toISOString()
-            .slice(0, 16),
-          goodsCategory,
-          goodsDescription: resolvedDescription,
-          weightKg: actualWeightKg,
-          packageCount: Math.max(1, packageCount || 1),
-          declaredValueInr: Math.max(1000, declaredValueInr || 1000),
-          requiredVehicleCategory,
-          requiredBodyType: coveredTruck ? 'closed_container' : 'open',
-          loadType,
-          specialRequirements: {
-            fragile,
-            coveredTruck,
-            refrigerationNeeded: refrigeration,
-            loadingHelpersNeeded: helpersNeeded,
-            unloadingHelpersNeeded: helpersNeeded,
-            eWayBillAvailable: Boolean(eWayBillNumber),
-            eWayBillNumber
-          },
-          pricingMode,
-          targetBudgetInr: pricingMode === 'instant_fixed' ? estimate.totalEstimate : targetBudgetInr,
-          estimatedDistanceKm: finalDistanceKm,
-          estimatedDurationHours: finalDurationHours
+      const loadPayload: Omit<LoadItem, 'id' | 'createdAt' | 'status' | 'matchedVehicleCount' | 'deliveryOtp'> = {
+        customerId: currentUser?.id || `shipper_${Date.now()}`,
+        customerName: currentUser?.name || pickupContactName || 'Consignor Shipper',
+        customerPhone: currentUser?.phone || pickupContactPhone || '',
+        customerCompany: currentUser?.businessName || '',
+        customerGstin: currentUser?.gstin || '',
+        pickup: pickupPoint,
+        delivery: deliveryPoint,
+        receiverName: cleanReceiverName,
+        receiverPhone: cleanReceiverPhone,
+        referralCode: cleanedReferral || null,
+        pickupDateTime,
+        expectedDeliveryDateTime: new Date(Date.now() + 1000 * 60 * 60 * (finalDurationHours + 6))
+          .toISOString()
+          .slice(0, 16),
+        goodsCategory,
+        goodsDescription: resolvedDescription,
+        weightKg: actualWeightKg,
+        packageCount: Math.max(1, packageCount || 1),
+        declaredValueInr: Math.max(1000, declaredValueInr || 1000),
+        requiredVehicleCategory,
+        requiredBodyType: coveredTruck ? 'closed_container' : 'open',
+        loadType,
+        specialRequirements: {
+          fragile,
+          coveredTruck,
+          refrigerationNeeded: refrigeration,
+          loadingHelpersNeeded: helpersNeeded,
+          unloadingHelpersNeeded: helpersNeeded,
+          eWayBillAvailable: Boolean(eWayBillNumber),
+          eWayBillNumber
         },
-        { idempotencyKey: idempotencyKeyRef.current }
-      );
+        pricingMode,
+        targetBudgetInr: pricingMode === 'instant_fixed' ? estimate.totalEstimate : targetBudgetInr,
+        estimatedDistanceKm: finalDistanceKm,
+        estimatedDurationHours: finalDurationHours
+      };
+
+      const shipperPhone10 = pickupContactPhone.replace(/\D/g, '').slice(-10);
+      const prefillPhone = shipperPhone10.length === 10 ? shipperPhone10 : undefined;
+
+      if (!currentUser) {
+        logisticsStore.queuePendingLoadDraft(loadPayload, {
+          idempotencyKey: idempotencyKeyRef.current
+        });
+        submittedSuccessfully = true;
+        showToast(
+          'Verify your mobile via OTP to publish your load to verified transporters.',
+          'info'
+        );
+        onClose();
+        onRequireAuth?.(prefillPhone);
+        return;
+      }
+
+      // Single source of truth: route exclusively through idempotent POST /api/loads
+      const syncResult = await logisticsStore.createLoadViaApi(loadPayload, {
+        idempotencyKey: idempotencyKeyRef.current
+      });
 
       if (syncResult.authRequired) {
         submittedSuccessfully = true;
         showToast(
-          'Please sign in to publish your load to transporters — it will sync automatically right after sign-in.',
+          'Please verify via OTP to publish your load to transporters — it will sync automatically right after verification.',
           'info'
         );
         onClose();
-        onRequireAuth?.();
+        onRequireAuth?.(prefillPhone);
         return;
       } else if (syncResult.forbidden) {
         showToast(
@@ -1517,7 +1535,7 @@ export const CreateLoadModal: React.FC<CreateLoadModalProps> = ({
               ) : (
                 <>
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Publish Load to Marketplace</span>
+                  <span>{currentUser ? 'Publish Load to Marketplace' : 'Verify OTP & Publish Load'}</span>
                 </>
               )}
             </button>

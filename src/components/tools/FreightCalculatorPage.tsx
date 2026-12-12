@@ -179,7 +179,7 @@ export const FreightCalculatorPage: React.FC<FreightCalculatorPageProps> = ({ on
             Truck Load &amp; Freight Cost Calculator
           </h1>
           <p className="text-sm sm:text-base text-[#4b454e] leading-relaxed">
-            Pick your origin city, destination city, and cargo weight to instantly find the ideal commercial truck size, highway distance, transit time, and indicative fare range with 0% hidden charges.
+            Pick your origin city, destination city, and cargo weight to instantly find the ideal commercial truck size, highway distance, transit time, and indicative fare range at transparent direct transporter rates.
           </p>
         </div>
       </div>
@@ -407,7 +407,7 @@ export const FreightCalculatorPage: React.FC<FreightCalculatorPageProps> = ({ on
                   <p className="text-xl font-black font-mono tabular-nums text-[#171318]">
                     ₹{estimate.recommendedVehicle.basePricePerKm}/km
                   </p>
-                  <p className="text-[11px] text-[#77717A]">0% Hidden Charges · Direct POD</p>
+                  <p className="text-[11px] text-[#77717A]">Direct Transporter Rates · Direct POD</p>
                 </div>
               </div>
 

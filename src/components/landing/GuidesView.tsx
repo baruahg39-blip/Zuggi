@@ -24,9 +24,9 @@ interface GuidesViewProps {
   onOpenAuth: (role: 'customer' | 'driver' | 'admin') => void;
 }
 
-function buildGuideIndexJsonLd(): Record<string, any> {
+function buildGuideIndexJsonLd(indexPath: '/guide' | '/guides' = '/guides'): Record<string, any> {
   const origin = CANONICAL_SITE_ORIGIN;
-  const canonicalUrl = `${origin}/guides`;
+  const canonicalUrl = `${origin}${indexPath}`;
   return {
     '@context': 'https://schema.org',
     '@graph': [
@@ -34,7 +34,10 @@ function buildGuideIndexJsonLd(): Record<string, any> {
         '@type': 'CollectionPage',
         '@id': `${canonicalUrl}#collection`,
         url: canonicalUrl,
-        name: 'Logistics Knowledge Hub & Freight Guides — Assam & Northeast India | Zuggi',
+        name:
+          indexPath === '/guide'
+            ? 'Logistics Guide & Freight Playbooks — Assam & Northeast | Zuggi'
+            : 'Logistics Knowledge Hub & Freight Guides — Assam & Northeast India | Zuggi',
         description:
           'Practical B2B freight guides for shippers and transporters across Assam and Northeast India covering 2026 E-Way Bill rules, GTA GST (5% RCM vs 12% FCM), truck dimensions, and freight cost optimization.',
         inLanguage: 'en-IN',
@@ -64,9 +67,9 @@ function buildGuideIndexJsonLd(): Record<string, any> {
   };
 }
 
-function buildGuideArticleJsonLd(guide: SeoGuideArticle): Record<string, any> {
+function buildGuideArticleJsonLd(guide: SeoGuideArticle, canonicalPathOverride?: string): Record<string, any> {
   const origin = CANONICAL_SITE_ORIGIN;
-  const canonicalUrl = `${origin}${guide.path}`;
+  const canonicalUrl = `${origin}${canonicalPathOverride || guide.path}`;
   return {
     '@context': 'https://schema.org',
     '@graph': [
@@ -130,29 +133,38 @@ export const GuidesView: React.FC<GuidesViewProps> = ({ pathname, onOpenAuth }) 
   const [activeCategory, setActiveCategory] = useState<string>('All');
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
+  const cleanPath = (pathname || '/guides').split('?')[0].split('#')[0].replace(/\/+$/, '').toLowerCase();
+
   useEffect(() => {
     setOpenFaqIndex(0);
     if (guide) {
+      const canonicalPath = cleanPath.startsWith('/guide/') ? `/guide/${guide.slug}` : guide.path;
       applyClientSeo({
         title: guide.seoTitle,
         description: guide.metaDescription,
-        canonicalPath: guide.path,
+        canonicalPath,
         ogType: 'website',
         robots: 'index, follow, max-image-preview:large, max-snippet:-1',
-        jsonLd: buildGuideArticleJsonLd(guide)
+        jsonLd: buildGuideArticleJsonLd(guide, canonicalPath)
       });
     } else {
+      const indexPath: '/guide' | '/guides' = cleanPath === '/guide' ? '/guide' : '/guides';
       applyClientSeo({
-        title: 'Logistics Knowledge Hub & B2B Freight Guides — Northeast India | Zuggi',
+        title:
+          indexPath === '/guide'
+            ? 'Logistics Guide & Freight Playbooks — Assam & Northeast | Zuggi'
+            : 'Logistics Knowledge Hub & B2B Freight Guides — Northeast India | Zuggi',
         description:
-          'Actionable B2B freight guides for shippers and transporters in Assam & Northeast India: 2026 E-Way Bill limits, GTA GST (5% RCM vs 12% FCM), truck dimensions chart & cost reduction.',
-        canonicalPath: '/guides',
+          indexPath === '/guide'
+            ? 'Step-by-step logistics guides for Guwahati & Northeast India shippers and fleet owners covering 2026 E-Way Bill limits, GTA GST (RCM vs FCM), truck dimensions, and direct booking.'
+            : 'Actionable B2B freight guides for shippers and transporters in Assam & Northeast India: 2026 E-Way Bill limits, GTA GST (5% RCM vs 12% FCM), truck dimensions chart & cost reduction.',
+        canonicalPath: indexPath,
         ogType: 'website',
         robots: 'index, follow, max-image-preview:large, max-snippet:-1',
-        jsonLd: buildGuideIndexJsonLd()
+        jsonLd: buildGuideIndexJsonLd(indexPath)
       });
     }
-  }, [guide]);
+  }, [guide, cleanPath]);
 
   // --- VIEW A: /guides KNOWLEDGE HUB INDEX ---
   if (!guide) {

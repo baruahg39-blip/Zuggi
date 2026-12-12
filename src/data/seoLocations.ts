@@ -61,7 +61,7 @@ export const SEO_LOCATIONS: SeoCityHub[] = [
     eyebrow: 'City Transport Hub · Upper Assam (NH-37 & Bogibeel Corridor)',
     h1: 'Truck Booking & Commercial Goods Transport in Dibrugarh',
     heroLead:
-      'Dispatch Assam CTC & Orthodox tea chests, BCPL petrochemical polymers, oilfield equipment, plywood, and wholesale retail cargo across Dibrugarh, Moran, Chabua, and North Bank corridors via Bogibeel Bridge—with 0% hidden charges and direct driver payment upon POD.',
+      'Dispatch Assam CTC & Orthodox tea chests, BCPL petrochemical polymers, oilfield equipment, plywood, and wholesale retail cargo across Dibrugarh, Moran, Chabua, and North Bank corridors via Bogibeel Bridge—with transparent direct transporter rates and driver payment upon POD.',
     primaryCtaLabel: 'Book Truck in Dibrugarh',
     serviceType: 'Commercial Truck Booking & Goods Transport in Dibrugarh, Assam',
     areaServed: ['Dibrugarh', 'Lepetkata', 'Chabua', 'Moran', 'Naharkatia', 'Dhemaji', 'Assam'],
@@ -142,7 +142,7 @@ export const SEO_LOCATIONS: SeoCityHub[] = [
       },
       {
         label: 'Direct Driver Payment on Verified POD',
-        detail: 'Zero broker cuts and instant OTP-verified e-POD handover at Guwahati Tea Auction Centre or factory yards.'
+        detail: 'Direct transporter rates with no middleman markup and instant OTP-verified e-POD handover at Guwahati Tea Auction Centre or factory yards.'
       },
       {
         label: 'Live GPS Along NH-37 & Bogibeel',
@@ -163,7 +163,7 @@ export const SEO_LOCATIONS: SeoCityHub[] = [
       {
         question: 'What is the typical freight rate from Dibrugarh to Guwahati?',
         answer:
-          'Indicative full-truckload rates from Dibrugarh to Guwahati (442 km via NH-37 & NH-27) start around ₹13,800 for compact LCVs and vary by payload for Eicher 17ft, 20ft heavy trucks, and 32ft containers. Use Zuggi’s free Freight Calculator or post your load for exact direct quotes with 0% hidden charges.'
+          'Indicative full-truckload rates from Dibrugarh to Guwahati (442 km via NH-37 & NH-27) start around ₹13,800 for compact LCVs and vary by payload for Eicher 17ft, 20ft heavy trucks, and 32ft containers. Use Zuggi’s free Freight Calculator or post your load for exact direct quotes from verified fleet owners.'
       }
     ],
     relatedCitySlugs: ['tinsukia', 'jorhat', 'tezpur', 'dimapur']
@@ -176,7 +176,7 @@ export const SEO_LOCATIONS: SeoCityHub[] = [
     regionLabel: 'Barak Valley, Mizoram, Tripura & Manipur Transshipment Hub',
     seoTitle: 'Truck Booking & Goods Transport in Silchar, Barak Valley | Zuggi',
     metaDescription:
-      'Hire verified mini trucks, Bolero pickups, Eicher 14ft/17ft & heavy trucks in Silchar, Cachar. Direct freight connectivity to Guwahati, Agartala, Aizawl & Imphal with 0% brokerage.',
+      'Hire verified mini trucks, Bolero pickups, Eicher 14ft/17ft & heavy trucks in Silchar, Cachar. Direct freight connectivity to Guwahati, Agartala, Aizawl & Imphal with transparent pricing.',
     eyebrow: 'City Transport Hub · Barak Valley Commercial Gateway (NH-6, NH-37 & NH-306)',
     h1: 'Truck Booking & Goods Transport in Silchar, Barak Valley',
     heroLead:
@@ -257,11 +257,11 @@ export const SEO_LOCATIONS: SeoCityHub[] = [
       },
       {
         label: 'Seamless Railhead-to-Truck Dispatch',
-        detail: 'Rapid truck placement at Tarapur railway goods shed and Rongpur Transport Nagar with zero broker waiting delays.'
+        detail: 'Rapid truck placement at Tarapur railway goods shed and Rongpur Transport Nagar with direct fleet dispatch and no broker waiting delays.'
       },
       {
         label: 'Direct Shipper-to-Driver POD Settlement',
-        detail: 'Keep interstate freight costs transparent with 0% hidden brokerage and OTP-verified delivery confirmation.'
+        detail: 'Keep interstate freight costs transparent with direct fleet quotes, no middleman markup, and OTP-verified delivery confirmation.'
       },
       {
         label: 'Multi-State E-Way & GST Readiness',
@@ -277,7 +277,7 @@ export const SEO_LOCATIONS: SeoCityHub[] = [
       {
         question: 'Can I book trucks directly from Rongpur Transport Nagar or Silchar Railway Yard?',
         answer:
-          'Yes. Zuggi connects businesses directly with verified fleet owners operating around Rongpur Transport Nagar, Tarapur Freight Yard, and Badarpur, providing direct quotes without multi-tier commission charges.'
+          'Yes. Zuggi connects businesses directly with verified fleet owners operating around Rongpur Transport Nagar, Tarapur Freight Yard, and Badarpur, providing transparent quotes directly from transporters.'
       },
       {
         question: 'How does payment and delivery tracking work for Silchar to Agartala or Guwahati trips?',
@@ -299,7 +299,7 @@ export const SEO_LOCATIONS: SeoCityHub[] = [
     eyebrow: 'City Transport Hub · Assam Tea Capital (NH-715 & NH-37)',
     h1: 'Online Truck Hire & Commercial Logistics in Jorhat, Assam',
     heroLead:
-      'Book verified mini trucks, Tata 407 LCVs, Eicher 14ft/17ft closed containers, and heavy 20ft trucks from Jorhat, Mariani, Titabar, and Teok tea estates directly to Guwahati, Dibrugarh, Golaghat, and Sivasagar—with live GPS and zero hidden charges.',
+      'Book verified mini trucks, Tata 407 LCVs, Eicher 14ft/17ft closed containers, and heavy 20ft trucks from Jorhat, Mariani, Titabar, and Teok tea estates directly to Guwahati, Dibrugarh, Golaghat, and Sivasagar—with live GPS and transparent direct pricing.',
     primaryCtaLabel: 'Book Truck in Jorhat',
     serviceType: 'Online Commercial Truck Hire & Goods Logistics in Jorhat, Assam',
     areaServed: ['Jorhat', 'Mariani', 'Titabar', 'Teok', 'Golaghat', 'Numaligarh', 'Majuli Approach'],
@@ -375,8 +375,8 @@ export const SEO_LOCATIONS: SeoCityHub[] = [
         detail: 'Schedule clean, dry closed-container trucks straight at Cinnamara, Mariani, Titabar, and Teok garden gates.'
       },
       {
-        label: 'Zero Brokerage & Live Bidding',
-        detail: 'Compare transparent direct quotes from verified Jorhat and Upper Assam truck owners with 0% hidden commission.'
+        label: 'Direct Bidding & Transparent Quotes',
+        detail: 'Compare transparent direct quotes from verified Jorhat and Upper Assam truck owners with no middleman markup.'
       },
       {
         label: 'Kaziranga Corridor GPS Monitoring',
@@ -499,7 +499,7 @@ export const SEO_LOCATIONS: SeoCityHub[] = [
       },
       {
         label: 'Direct Driver Payment Upon POD',
-        detail: 'Zero hidden middleman commissions—settle directly upon OTP-verified e-POD at destination warehouses.'
+        detail: 'Direct transporter rates with no middleman markup—settle directly upon OTP-verified e-POD at destination warehouses.'
       },
       {
         label: 'Continuous GPS Over 540+ km Runs',
@@ -537,7 +537,7 @@ export const SEO_LOCATIONS: SeoCityHub[] = [
     eyebrow: 'City Transport Hub · Nagaland Commercial & Railhead Gateway (NH-29 & NH-2)',
     h1: 'Commercial Truck Booking & Transport Service in Dimapur, Nagaland',
     heroLead:
-      'Coordinate rapid truck dispatch from Dimapur Railway Goods Shed, Purana Bazar, Khatkhati (Assam–Nagaland border), and Chümoukedima industrial yards to Kohima, Imphal, Guwahati, and Upper Assam—with Parivahan-verified fleets and 0% hidden charges.',
+      'Coordinate rapid truck dispatch from Dimapur Railway Goods Shed, Purana Bazar, Khatkhati (Assam–Nagaland border), and Chümoukedima industrial yards to Kohima, Imphal, Guwahati, and Upper Assam—with Parivahan-verified fleets and transparent direct pricing.',
     primaryCtaLabel: 'Book Truck in Dimapur',
     serviceType: 'Commercial Truck Booking & Transport Service in Dimapur, Nagaland',
     areaServed: ['Dimapur', 'Chümoukedima', 'Khatkhati', 'Kohima', 'Bokajan', 'Nagaland', 'Manipur Approach'],
@@ -617,8 +617,8 @@ export const SEO_LOCATIONS: SeoCityHub[] = [
         detail: 'Access hill-experienced drivers operating Bolero Pickups, Tata 407, and Eicher 14ft/17ft trucks along NH-29 and NH-2.'
       },
       {
-        label: 'Zero Brokerage & Transparent Quotes',
-        detail: 'Receive direct bids from Nagaland and Assam vehicle owners with 0% hidden charges and verified KYC.'
+        label: 'Direct Bidding & Transparent Quotes',
+        detail: 'Receive direct bids from Nagaland and Assam vehicle owners with transparent pricing, no middleman markup, and verified KYC.'
       },
       {
         label: 'OTP-Verified Delivery & GST Billing',
@@ -637,9 +637,9 @@ export const SEO_LOCATIONS: SeoCityHub[] = [
           'Most load posts in Dimapur receive verified transporter bids within 15–30 minutes, enabling rapid dock-in at Dimapur Railway Yard, Purana Bazar, and Khatkhati warehouses.'
       },
       {
-        question: 'Does Zuggi charge hidden commissions on Dimapur–Guwahati or Dimapur–Imphal loads?',
+        question: 'How does Zuggi price Dimapur–Guwahati and Dimapur–Imphal loads?',
         answer:
-          'No. Zuggi operates with 0% hidden charges and direct shipper-to-driver settlement upon verified POD, helping wholesalers and contractors lower per-trip freight costs.'
+          'Zuggi offers transparent pricing directly from verified fleet owners with no middleman markup and direct shipper-to-driver settlement upon verified POD, helping wholesalers and contractors manage per-trip freight costs reliably.'
       }
     ],
     relatedCitySlugs: ['jorhat', 'tezpur', 'dibrugarh', 'silchar']
@@ -741,7 +741,7 @@ export const SEO_LOCATIONS: SeoCityHub[] = [
       },
       {
         label: 'Direct Driver POD Payment & GST Bills',
-        detail: 'Transparent direct bidding with 0% hidden charges and instant GST-ready freight invoicing.'
+        detail: 'Transparent direct bidding with no middleman markup and instant GST-ready freight invoicing.'
       }
     ],
     faqs: [
@@ -775,7 +775,7 @@ export const SEO_LOCATIONS: SeoCityHub[] = [
     eyebrow: 'City Transport Hub · North Bank Assam Gateway (NH-15 & Kaliabhomora Bridge)',
     h1: 'Truck Hire & Intercity Commercial Transport in Tezpur, Assam',
     heroLead:
-      'Dispatch steel, cement, wholesale FMCG, tea garden cargo, dairy/agro produce, and project supplies from Tezpur, Mission Chariali, Balipara, and Rangapara directly across North Bank Assam, Itanagar (Arunachal Pradesh), Guwahati, and Dimapur—with 0% hidden charges.',
+      'Dispatch steel, cement, wholesale FMCG, tea garden cargo, dairy/agro produce, and project supplies from Tezpur, Mission Chariali, Balipara, and Rangapara directly across North Bank Assam, Itanagar (Arunachal Pradesh), Guwahati, and Dimapur—with transparent direct transporter rates.',
     primaryCtaLabel: 'Book Truck in Tezpur',
     serviceType: 'Commercial Truck Hire & Intercity Goods Transport in Tezpur, Assam',
     areaServed: ['Tezpur', 'Sonitpur', 'Balipara', 'Rangapara', 'Biswanath Chariali', 'Bhalukpong', 'North Bank Assam'],
@@ -855,8 +855,8 @@ export const SEO_LOCATIONS: SeoCityHub[] = [
         detail: 'Same-day 4–6 hour commercial connectivity across Kaliabhomora Bridge with live GPS ETA notifications.'
       },
       {
-        label: 'Transparent Bidding & 0% Hidden Cuts',
-        detail: 'Compare verified quotes directly from Sonitpur and Assam truck owners without broker markups.'
+        label: 'Transparent Direct Bidding',
+        detail: 'Compare verified quotes directly from Sonitpur and Assam truck owners without middleman markups.'
       },
       {
         label: 'Verified e-POD & Instant GST Invoicing',
@@ -979,7 +979,7 @@ export const SEO_LOCATIONS: SeoCityHub[] = [
       },
       {
         label: 'Direct Driver POD Payment & Live GPS',
-        detail: 'Zero broker cuts, live highway GPS updates, and 4-digit Receiver POD PIN verification on delivery.'
+        detail: 'Direct transporter rates with no middleman markup, live highway GPS updates, and 4-digit Receiver POD PIN verification on delivery.'
       }
     ],
     faqs: [
@@ -996,7 +996,7 @@ export const SEO_LOCATIONS: SeoCityHub[] = [
       {
         question: 'Can factories in Byrnihat Industrial Area book daily heavy trucks on Zuggi?',
         answer:
-          'Yes. Steel rolling mills, beverage plants, and cement units in Byrnihat and Umiam use Zuggi to source Parivahan-verified Eicher 17ft and BharatBenz 20ft trucks directly from fleet owners with GST invoicing and 0% hidden charges.'
+          'Yes. Steel rolling mills, beverage plants, and cement units in Byrnihat and Umiam use Zuggi to source Parivahan-verified Eicher 17ft and BharatBenz 20ft trucks directly from fleet owners with GST invoicing and transparent direct rates.'
       }
     ],
     relatedCitySlugs: ['silchar', 'agartala', 'tezpur', 'dimapur']

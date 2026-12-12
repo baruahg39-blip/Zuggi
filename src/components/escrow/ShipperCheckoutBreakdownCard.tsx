@@ -41,7 +41,7 @@ export const ShipperCheckoutBreakdownCard: React.FC<ShipperCheckoutBreakdownCard
               Freight Summary
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Zero Hidden Surcharges · Transparent Direct Settlement
+              Direct Transporter Rates · Transparent Settlement
             </p>
           </div>
         </div>

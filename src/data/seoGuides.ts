@@ -441,7 +441,7 @@ export const SEO_GUIDES: SeoGuideArticle[] = [
     authorName: 'Zuggi Freight Operations Desk',
     seoTitle: '7 Proven Ways to Reduce Freight & Truck Transport Costs in Northeast India | Zuggi',
     metaDescription:
-      'Cut truck transport & logistics costs across Assam & Northeast India by 12%–22%. Practical B2B strategies covering return-load pricing, zero brokerage, right-sizing fleets & faster POD.',
+      'Cut truck transport & logistics costs across Assam & Northeast India by 12%–22%. Practical B2B strategies covering return-load pricing, direct fleet quotes, right-sizing fleets & faster POD.',
     h1: '7 Proven Ways to Reduce Freight & Truck Transport Costs in Northeast India',
     summary:
       'Logistics often accounts for 11%–16% of landed product cost in Assam and the Seven Sisters—significantly higher than mainland India due to empty return miles, multi-tier brokers, and hill-route detention. Here are 7 proven operational levers B2B shippers use to cut freight spend by 12%–22% without sacrificing delivery reliability.',
@@ -462,7 +462,7 @@ export const SEO_GUIDES: SeoGuideArticle[] = [
           caption: '7 Proven Freight Cost-Reduction Levers & Typical Savings Impact',
           headers: ['#', 'Cost-Reduction Lever', 'Typical Savings', 'How to Execute Immediately'],
           rows: [
-            ['01', 'Eliminate Multi-Tier Broker Cuts', '8% – 14%', 'Post loads directly to KYC-verified fleet owners on Zuggi (0% hidden charges)'],
+            ['01', 'Eliminate Multi-Tier Broker Markups', '8% – 14%', 'Post loads directly to KYC-verified fleet owners on Zuggi with transparent pricing'],
             ['02', 'Tap Return-Load Liquidity', '10% – 20%', 'Schedule Dibrugarh/Silchar/Agartala dispatches with inbound empty trucks'],
             ['03', 'Direct Bank Settlement on Delivery', '4% – 6%', 'Replace 45-day credit quotes with direct bank payment upon photo and OTP delivery proof'],
             ['04', 'Right-Size Vehicle Tier (SXL vs MXL)', '10% – 18%', 'Match exact kg + cubic volume using the Freight Calculator before booking'],
@@ -483,7 +483,7 @@ export const SEO_GUIDES: SeoGuideArticle[] = [
         id: 'broker-and-pod',
         heading: '1–3. Cut Broker Commissions, Capture Return Loads & Pay Directly on POD',
         paragraphs: [
-          '1. Cut Multi-Tier Brokerage: In traditional Beltola, Silchar, and Dimapur transport markets, a single factory load frequently passes through two sub-brokers before reaching the actual truck owner—adding ₹2,000–₹4,500 in invisible commissions. Posting directly on a transparent marketplace lets verified truck owners bid competitively with 0% hidden charges.',
+          '1. Eliminate Multi-Tier Broker Markups: In traditional Beltola, Silchar, and Dimapur transport markets, a single factory load frequently passes through two sub-brokers before reaching the actual truck owner—adding ₹2,000–₹4,500 in opaque markups. Posting directly on a transparent marketplace lets verified truck owners bid competitively with direct transporter rates and no middleman markup.',
           '2. Leverage Asymmetric Return Flows: Northeast India imports far more consumer goods from Guwahati and Siliguri than it exports back. As a result, trucks unloading FMCG in Dibrugarh, Tinsukia, Agartala, Silchar, or Dimapur actively hunt for return loads back to Guwahati or Kolkata. Scheduling tea, rubber, plywood, or agro dispatches 12–24 hours ahead unlocks steep return-load discounts.',
           '3. Pay Directly on Verified POD: Fleet owners pay diesel and driver bhatta upfront. When brokers delay balance payments by 30–60 days, transporters pad their freight quotes by 4%–6% to cover working-capital interest. Paying verified drivers directly upon 4-digit Receiver POD OTP immediately earns preferred lower quotes.'
         ]
@@ -531,7 +531,7 @@ export const SEO_GUIDES: SeoGuideArticle[] = [
       {
         question: 'How much can a business save by booking trucks directly instead of through traditional brokers in Assam?',
         answer:
-          'Most B2B shippers in Guwahati, Dibrugarh, and Silchar reduce per-trip freight costs by 8%–15% by eliminating multi-layer broker commissions (0% hidden charges) and receiving competitive direct bids from verified fleet owners.'
+          'Most B2B shippers in Guwahati, Dibrugarh, and Silchar reduce per-trip freight costs by 8%–15% by avoiding multi-layer middleman markups and receiving transparent, competitive direct bids from verified fleet owners.'
       },
       {
         question: 'Why are return-load truck rates cheaper from Upper Assam, Silchar, and Agartala to Guwahati?',
@@ -559,16 +559,20 @@ export const SEO_GUIDE_BY_SLUG: Record<string, SeoGuideArticle> = Object.fromEnt
 
 export function findSeoGuide(pathnameOrSlug: string): SeoGuideArticle | null {
   const clean = (pathnameOrSlug || '').split('?')[0].split('#')[0].replace(/\/+$/, '').toLowerCase();
-  const slug = clean.startsWith('/guides/') ? clean.slice('/guides/'.length) : clean;
+  const slug = clean.startsWith('/guides/')
+    ? clean.slice('/guides/'.length)
+    : clean.startsWith('/guide/')
+      ? clean.slice('/guide/'.length)
+      : clean;
   return SEO_GUIDE_BY_SLUG[slug] || null;
 }
 
 export function isSeoGuideIndexRoute(pathname: string): boolean {
   const clean = (pathname || '/').split('?')[0].split('#')[0].replace(/\/+$/, '').toLowerCase();
-  return clean === '/guides';
+  return clean === '/guides' || clean === '/guide';
 }
 
 export function isSeoGuideRoute(pathname: string): boolean {
-  const clean = (pathname || '/').split('?')[0].split('#')[0].replace(/\/+$/, '').toLowerCase();
-  return clean === '/guides' || Boolean(findSeoGuide(clean));
+  return isSeoGuideIndexRoute(pathname) || Boolean(findSeoGuide(pathname));
 }
+

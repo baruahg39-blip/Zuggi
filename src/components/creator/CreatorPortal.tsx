@@ -185,7 +185,7 @@ export const CreatorPortal: React.FC<CreatorPortalProps> = ({ onBackHome }) => {
   };
 
   const buildWhatsAppShareUrl = (code: string) => {
-    const text = `Book verified commercial trucks across India directly on Zuggi with zero brokerage! Use my Referral Code *${code}* while posting your load at https://zuggi.in`;
+    const text = `Book verified commercial trucks across India directly from fleet owners on Zuggi with no middleman markup! Use my Referral Code *${code}* while posting your load at https://zuggi.in`;
     return `https://wa.me/?text=${encodeURIComponent(text)}`;
   };
 

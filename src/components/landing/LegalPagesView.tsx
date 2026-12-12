@@ -438,7 +438,7 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
                   Headquarters: <strong>{ZUGGI_BUSINESS_INFO.headquarters}</strong>) operates a digital commercial freight
                   exchange connecting commercial shippers/consignors with independent verified vehicle owners, fleet operators,
                   and drivers (&ldquo;Transport Partners&rdquo;). Zuggi facilitates load discovery, transparent direct
-                  quotations with zero hidden brokerage, live GPS tracking, GST documentation, and transparent direct freight settlement.
+                  quotations with no middleman markup, live GPS tracking, GST documentation, and transparent direct freight settlement.
                   Physical carriage of goods is performed by the assigned Transport Partner.
                 </p>
               </section>

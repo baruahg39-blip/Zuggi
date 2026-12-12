@@ -217,7 +217,7 @@ const TRANSPORTER_WORKFLOW_STEPS: SeoWorkflowStep[] = [
     step: '04',
     title: 'Execute Trip & Receive Settlement',
     detail:
-      'Share live GPS progress during transit, capture photo and OTP proof of delivery at unloading, and receive direct bank settlement with zero middleman fees.'
+      'Share live GPS progress during transit, capture photo and OTP proof of delivery at unloading, and receive direct bank settlement with transparent pricing.'
   }
 ];
 
@@ -256,7 +256,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       },
       {
         label: 'OTP Delivery & Direct Payment',
-        detail: 'Verify unloading with instant photo and OTP proof of delivery alongside direct bank settlement with zero middleman fees.'
+        detail: 'Verify unloading with instant photo and OTP proof of delivery alongside direct bank settlement directly from shippers.'
       }
     ],
     sections: [
@@ -366,7 +366,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
     targetKeyword: 'Commercial truck transport Assam',
     seoTitle: 'Truck Transport in Assam – Online Truck Booking & Live Rates | Zuggi',
     metaDescription:
-      'Book mini trucks, Eicher & heavy commercial vehicles across Assam with 0% hidden charges. Direct driver payment on POD. Get instant freight quotes on Zuggi.',
+      'Book mini trucks, Eicher & heavy commercial vehicles across Assam at direct transporter rates with no middleman markup. Direct driver payment on POD. Get instant freight quotes on Zuggi.',
     eyebrow: 'Assam Commercial Freight Network',
     h1: 'Commercial Truck Transport Across Assam',
     heroLead:
@@ -691,7 +691,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
           },
           {
             subheading: 'Documented Compliance & Direct Bank Settlement',
-            body: 'Shippers can attach cargo details and GST invoicing data while paying transporters directly upon verified loading and OTP-confirmed delivery with zero middleman fees.'
+            body: 'Shippers can attach cargo details and GST invoicing data while paying transporters directly upon verified loading and OTP-confirmed delivery with transparent pricing directly from verified fleet owners.'
           }
         ]
       }
@@ -808,7 +808,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       },
       {
         label: 'Direct Bank Settlement & GST',
-        detail: 'Complete direct shipper-to-transporter bank settlement with zero middleman fees and digital GST consignment invoices.'
+        detail: 'Complete direct shipper-to-transporter bank settlement with transparent pricing and digital GST consignment invoices.'
       }
     ],
     sections: [
@@ -838,7 +838,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
           },
           {
             subheading: 'Direct Bank Payments & Digital Invoicing',
-            body: 'Shippers pay directly into the transporter’s bank account upon verified loading and OTP-confirmed delivery with zero middleman fees and GST-compliant tax invoices.'
+            body: 'Shippers pay directly into the transporter’s bank account upon verified loading and OTP-confirmed delivery with transparent pricing and GST-compliant tax invoices.'
           }
         ]
       }
@@ -888,7 +888,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       {
         question: 'How does the payment and delivery verification workflow operate?',
         answer:
-          'Zuggi supports direct shipper-to-transporter bank settlement with zero middleman fees, backed by instant photo and OTP proof of delivery at unloading.'
+          'Zuggi supports direct shipper-to-transporter bank settlement with transparent pricing directly from verified fleet owners, backed by instant photo and OTP proof of delivery at unloading.'
       },
       {
         question: 'Can both small businesses and enterprise shippers use Zuggi?',
@@ -937,7 +937,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       },
       {
         label: 'Direct Bank Payouts',
-        detail: 'Receive direct bank settlement with zero middleman fees after instant photo and OTP proof of delivery.'
+        detail: 'Receive direct bank settlement with transparent pricing after instant photo and OTP proof of delivery.'
       }
     ],
     sections: [
@@ -966,8 +966,8 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
             body: 'Inspect pickup city, delivery city, estimated highway distance, cargo category, weight in kg, full-load vs. part-load requirement, and body type (open, tarpaulin, closed container, flatbed, or refrigerated) upfront.'
           },
           {
-            subheading: 'Direct Bank Settlement with Zero Middleman Fees',
-            body: 'Once your bid is accepted and delivery is verified with instant photo and OTP proof of delivery, you receive direct bank settlement with zero middleman fees.'
+            subheading: 'Direct Bank Settlement Directly From Verified Shippers',
+            body: 'Once your bid is accepted and delivery is verified with instant photo and OTP proof of delivery, you receive direct bank settlement with transparent, upfront pricing.'
           }
         ]
       }
@@ -1031,7 +1031,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       {
         question: 'How do transporters receive freight payments?',
         answer:
-          'Payments settle directly to your bank account with zero middleman fees once unloading is confirmed with instant photo and OTP proof of delivery.'
+          'Payments settle directly to your bank account with transparent pricing once unloading is confirmed with instant photo and OTP proof of delivery.'
       }
     ],
     relatedSlugs: [
@@ -1075,7 +1075,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       },
       {
         label: 'Verified Handover & Direct Payments',
-        detail: 'Combine instant photo and OTP proof of delivery with direct bank settlement and zero middleman fees.'
+        detail: 'Combine instant photo and OTP proof of delivery with direct bank settlement and transparent pricing directly from verified fleet owners.'
       }
     ],
     sections: [
@@ -1192,7 +1192,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
     eyebrow: 'B2B Industry Logistics · FMCG & Consumer Goods',
     h1: 'FMCG & Grocery Distribution Transport Across Northeast India',
     heroLead:
-      'Move packaged food, beverages, edible oils, personal care cartons, and wholesale kirana stock from Guwahati C&F depots to Upper Assam, Barak Valley, Meghalaya, Nagaland, Manipur, and Tripura with weather-protected trucks, 0% hidden charges, and direct-to-driver POD payment.',
+      'Move packaged food, beverages, edible oils, personal care cartons, and wholesale kirana stock from Guwahati C&F depots to Upper Assam, Barak Valley, Meghalaya, Nagaland, Manipur, and Tripura with weather-protected trucks, direct transporter rates with no middleman markup, and direct-to-driver POD payment.',
     heroImageKey: 'hub',
     heroImageAlt: 'Closed container trucks loading packaged FMCG and grocery cartons at a Guwahati C&F distribution hub',
     audience: 'shipper',
@@ -1208,7 +1208,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       },
       {
         label: 'Direct-to-Driver Bank Payment',
-        detail: 'Pay transporters directly upon instant photo and OTP proof of delivery with zero middleman fees and zero billing disputes.'
+        detail: 'Pay transporters directly upon instant photo and OTP proof of delivery with transparent pricing and clear billing records.'
       },
       {
         label: 'On-Time C&F & Super-Stockist Dispatch',
@@ -1231,7 +1231,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
           },
           {
             subheading: 'Peak-Season Truck Shortages & Unpredictable Broker Markups',
-            body: 'During Bihu, Durga Puja, and quarter-end sales pushes, traditional transport brokers inflate ad-hoc freight rates by 15%–25% and delay truck reporting. On Zuggi, your corporate team posts loads directly to Parivahan-verified truck owners and fleet operators running daily Guwahati–Upper Assam and hill lanes, securing transparent market rates with 0% hidden charges.'
+            body: 'During Bihu, Durga Puja, and quarter-end sales pushes, traditional transport brokers inflate ad-hoc freight rates by 15%–25% and delay truck reporting. On Zuggi, your corporate team posts loads directly to Parivahan-verified truck owners and fleet operators running daily Guwahati–Upper Assam and hill lanes, securing direct transporter rates with no middleman markup.'
           }
         ]
       },
@@ -1245,8 +1245,8 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
             body: 'At the distributor godown in Dibrugarh, Silchar, Shillong, or Agartala, the assigned driver captures signed delivery photographs and validates a 4-digit Receiver OTP before final payment—eliminating missing paper LRs and shortage disputes.'
           },
           {
-            subheading: 'Zero Hidden Cuts & Dedicated Corporate Dispatch Desk',
-            body: 'With 0% hidden deductions, drivers prioritize Zuggi FMCG dispatches, giving your C&F warehouse faster truck turnaround, predictable route transit times, and consolidated GST documentation inside the Shipper Business Dashboard.'
+            subheading: 'Transparent Direct Pricing & Dedicated Corporate Dispatch Desk',
+            body: 'With transparent upfront pricing and direct settlement, drivers prioritize Zuggi FMCG dispatches, giving your C&F warehouse faster truck turnaround, predictable route transit times, and consolidated GST documentation inside the Shipper Business Dashboard.'
           }
         ]
       }
@@ -1300,7 +1300,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       {
         question: 'How does direct transporter payment on delivery benefit corporate FMCG shippers?',
         answer:
-          'Direct bank settlement upon instant photo and OTP proof of delivery removes broker delays and hidden cuts, encouraging verified fleet owners to prioritize your warehouse dispatches while protecting your goods until the receiver confirms intact carton delivery.'
+          'Direct bank settlement upon instant photo and OTP proof of delivery removes broker delays and surprise deductions, encouraging verified fleet owners to prioritize your warehouse dispatches while protecting your goods until the receiver confirms intact carton delivery.'
       },
       {
         question: 'Can Zuggi handle recurring weekly or monthly FMCG dispatch schedules with GST billing?',
@@ -1326,7 +1326,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
     eyebrow: 'B2B Industry Logistics · Cement, Steel & Infrastructure',
     h1: 'Cement, Steel & Construction Material Truck Transport in Assam',
     heroLead:
-      'Move OPC/PPC cement bags, TMT steel rebars, GI roofing sheets, ceramic tiles, PVC pipes, and project machinery from plants and stockyards across Guwahati, Lumding, Sonapur, Bongaigaon, and Meghalaya cement belts directly to construction sites with 0% hidden charges.',
+      'Move OPC/PPC cement bags, TMT steel rebars, GI roofing sheets, ceramic tiles, PVC pipes, and project machinery from plants and stockyards across Guwahati, Lumding, Sonapur, Bongaigaon, and Meghalaya cement belts directly to construction sites at direct transporter rates with no middleman markup.',
     heroImageKey: 'highway',
     heroImageAlt: 'Heavy open-body and flatbed commercial trucks transporting cement and TMT steel along an Assam highway',
     audience: 'shipper',
@@ -1342,7 +1342,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       },
       {
         label: 'Direct Bank Payment on Delivery',
-        detail: 'Zero broker cuts and verified site handover via instant photo and OTP proof of delivery so drivers deliver on schedule even at remote project sites.'
+        detail: 'Transparent direct pricing and verified site handover via instant photo and OTP proof of delivery so drivers deliver on schedule even at remote project sites.'
       },
       {
         label: 'Moisture-Safe Cement Tarpaulin Spec',
@@ -1375,7 +1375,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
           'Traditional construction transport brokers frequently withhold driver advances or take opaque per-ton commissions, resulting in mid-route halts and inflated per-bag freight costs.',
         subsections: [
           {
-            subheading: '0% Hidden Cuts & Faster Fleet Availability',
+            subheading: 'Transparent Direct Pricing & Faster Fleet Availability',
             body: 'By paying verified truck owners directly upon POD confirmation at your project site or hardware yard, you eliminate multi-tier brokerage margins and secure consistent truck supply even during peak post-monsoon construction booms.'
           },
           {
@@ -1439,7 +1439,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       {
         question: 'How does payment and delivery verification work at remote construction sites?',
         answer:
-          'Zuggi uses live GPS tracking and a 4-digit Delivery OTP shared with your site engineer or dealer. Once unloading is inspected with instant photo and OTP proof of delivery, payment settles directly to the verified transporter with zero middleman fees and GST documentation.'
+          'Zuggi uses live GPS tracking and a 4-digit Delivery OTP shared with your site engineer or dealer. Once unloading is inspected with instant photo and OTP proof of delivery, payment settles directly to the verified transporter with transparent pricing and GST documentation.'
       }
     ],
     relatedSlugs: [
@@ -1460,7 +1460,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
     eyebrow: 'B2B Industry Logistics · Assam Tea Gardens & Agro Trade',
     h1: 'Tea & Agriculture Goods Transport Across Assam (Dibrugarh, Jorhat to Guwahati)',
     heroLead:
-      'Transport Assam CTC & Orthodox tea sacks, garden machinery, ginger, turmeric, bamboo, plywood, and seasonal harvest loads from Dibrugarh, Tinsukia, Jorhat, Sivasagar, Golaghat, and Nagaon directly to the Guwahati Tea Auction Centre (GTAC), Siliguri, and Kolkata with zero brokerage.',
+      'Transport Assam CTC & Orthodox tea sacks, garden machinery, ginger, turmeric, bamboo, plywood, and seasonal harvest loads from Dibrugarh, Tinsukia, Jorhat, Sivasagar, Golaghat, and Nagaon directly to the Guwahati Tea Auction Centre (GTAC), Siliguri, and Kolkata at direct transporter rates with no middleman markup.',
     heroImageKey: 'highway',
     heroImageAlt: 'Closed container trucks transporting Assam tea chests and agricultural cargo from Dibrugarh and Jorhat toward Guwahati',
     audience: 'shipper',
@@ -1513,7 +1513,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
             body: 'Track every tea consignment from the garden factory gate along NH-37 and NH-27 with live highway GPS and arrival alerts at Guwahati warehousing hubs—ensuring you never miss auction cataloguing cut-offs.'
           },
           {
-            subheading: 'Zero Hidden Cuts & Instant Photo + OTP Proof of Delivery',
+            subheading: 'Transparent Direct Pricing & Instant Photo + OTP Proof of Delivery',
             body: 'Once the warehouse manager verifies bag counts via instant photo and OTP proof of delivery, direct bank settlement releases cleanly to the transporter with GST-compliant freight bills and digital Bilty records.'
           }
         ]
@@ -1568,7 +1568,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       {
         question: 'How does Zuggi help reduce tea and agricultural freight costs from Upper Assam?',
         answer:
-          'Zuggi connects estates and agro traders directly with verified trucks completing outbound deliveries in Upper Assam, eliminating broker commissions (0% hidden charges) and providing direct competitive bids for return loads toward Guwahati and West Bengal.'
+          'Zuggi connects estates and agro traders directly with verified trucks completing outbound deliveries in Upper Assam, eliminating middleman markups and providing transparent direct quotes for return loads toward Guwahati and West Bengal.'
       },
       {
         question: 'How are bag counts and warehouse handovers verified on long-haul tea trips?',
@@ -1594,7 +1594,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
     eyebrow: 'B2B Industry Logistics · E-Commerce & Organized Retail',
     h1: 'E-Commerce & Retail Intercity Linehaul Logistics in Northeast India',
     heroLead:
-      'Run scheduled hub-to-hub mother-warehouse linehaul, apparel and electronics store replenishments, and festival sale surge capacity across Guwahati, Siliguri, Kolkata, Dibrugarh, Shillong, Dimapur, Imphal, and Agartala with sealed containers, live GPS telemetry, and zero brokerage.',
+      'Run scheduled hub-to-hub mother-warehouse linehaul, apparel and electronics store replenishments, and festival sale surge capacity across Guwahati, Siliguri, Kolkata, Dibrugarh, Shillong, Dimapur, Imphal, and Agartala with sealed containers, live GPS telemetry, and direct transporter rates with no middleman markup.',
     heroImageKey: 'hub',
     heroImageAlt: 'Sealed 32ft multi-axle containers and medium closed trucks staged at a Northeast e-commerce fulfillment hub',
     audience: 'shipper',
@@ -1643,7 +1643,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
           'Reliable linehaul depends on motivated fleet owners whose working capital isn’t trapped for months in broker chains.',
         subsections: [
           {
-            subheading: 'Faster Dock-to-Dock Turnaround & Zero Hidden Cuts',
+            subheading: 'Faster Dock-to-Dock Turnaround & Transparent Direct Pricing',
             body: 'Direct shipper-to-transporter payment upon verified delivery ensures transporters keep their best closed containers available for your Guwahati–Siliguri, Guwahati–Dibrugarh, and Guwahati–Imphal runs—cutting ad-hoc sourcing costs by eliminating middleman commissions.'
           },
           {
@@ -1707,7 +1707,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       {
         question: 'Can we book ad-hoc surge vehicles during festive sales without long-term lock-ins?',
         answer:
-          'Yes. Post ad-hoc or scheduled linehaul loads anytime with zero hidden charges, compare direct quotes from KYC-verified fleet owners, and settle directly upon OTP-verified delivery with clean GST invoicing.'
+          'Yes. Post ad-hoc or scheduled linehaul loads anytime with transparent pricing directly from verified fleet owners, compare bids upfront, and settle directly upon OTP-verified delivery with clean GST invoicing.'
       }
     ],
     relatedSlugs: [
@@ -1777,8 +1777,8 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
           'Cold-chain trucks carry higher fuel and refrigeration operating costs. Delayed broker payments frequently cause reefer owners to turn down Northeast hill trips.',
         subsections: [
           {
-            subheading: 'Priority Reefer Placement with Zero Hidden Cuts',
-            body: 'By settling directly with verified reefer and closed-van owners upon OTP-verified delivery, Zuggi keeps specialized cold-chain partners active on Guwahati and inter-state medical routes with transparent, brokerage-free pricing.'
+            subheading: 'Priority Reefer Placement with Transparent Direct Pricing',
+            body: 'By settling directly with verified reefer and closed-van owners upon OTP-verified delivery, Zuggi keeps specialized cold-chain partners active on Guwahati and inter-state medical routes with transparent pricing directly from fleet owners.'
           },
           {
             subheading: 'Strict Chain-of-Custody via Instant Photo & OTP Proof',
@@ -1841,7 +1841,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
       {
         question: 'Are GST-compliant freight bills and Lorry Receipts provided for pharma C&F compliance?',
         answer:
-          'Yes. Completed cold-chain and ambient pharma dispatches generate digital LRs, instant photo and OTP delivery records, and GST tax invoices automatically in your Business Dashboard, with zero hidden charges and direct payment upon delivery.'
+          'Yes. Completed cold-chain and ambient pharma dispatches generate digital LRs, instant photo and OTP delivery records, and GST tax invoices automatically in your Business Dashboard, with transparent pricing and direct payment upon delivery.'
       }
     ],
     relatedSlugs: [
@@ -1860,11 +1860,11 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
     targetKeyword: 'Attach truck in Guwahati and Assam for daily loads',
     seoTitle: 'Attach Truck in Guwahati & Assam – Daily Loads & Zero Payment Delay | Zuggi',
     metaDescription:
-      'Attach your Tata Ace, Bolero, Eicher 14ft/17ft, 20ft truck or 32ft container in Guwahati & Assam on Zuggi. Daily verified loads, 0% hidden cuts & direct shipper payment on delivery.',
+      'Attach your Tata Ace, Bolero, Eicher 14ft/17ft, 20ft truck or 32ft container in Guwahati & Assam on Zuggi. Daily verified loads, transparent direct pricing & direct shipper payment on delivery.',
     eyebrow: 'Zuggi Partner · Fleet Owners, Drivers & Transporters',
     h1: 'Attach Your Truck in Guwahati & Assam — Daily Verified Loads & Zero Payment Delay',
     heroLead:
-      'Stop losing 10%–15% of every trip to transport brokers or waiting weeks for freight balance. Attach your commercial truck or fleet on Zuggi Partner to bid directly on daily loads from Guwahati, Beltola, Changsari, and Upper Assam—with zero hidden cuts and direct bank settlement upon delivery.',
+      'Stop losing 10%–15% of every trip to transport brokers or waiting weeks for freight balance. Attach your commercial truck or fleet on Zuggi Partner to bid directly on daily loads from Guwahati, Beltola, Changsari, and Upper Assam—with transparent pricing and direct bank settlement upon delivery.',
     heroImageKey: 'highway',
     heroImageAlt: 'Commercial trucks and fleet owners in Guwahati and Assam hauling daily verified loads with Zuggi Partner',
     audience: 'transporter',
@@ -1875,12 +1875,12 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
     serviceType: 'Commercial Truck Attachment & Daily Load Marketplace in Guwahati and Assam',
     highlights: [
       {
-        label: 'Zero Hidden Cuts & Broker Commissions',
-        detail: 'Bid directly on verified shipper requirements with full rate transparency—keep the freight margin you quote with zero surprise deductions.'
+        label: 'Transparent Pricing Without Broker Markups',
+        detail: 'Bid directly on verified shipper requirements with full rate transparency—see upfront terms with no surprise middleman deductions.'
       },
       {
         label: 'Direct Bank Settlement on Delivery',
-        detail: 'Eliminate 30-to-60-day payment chases. Receive direct bank settlement with zero middleman fees upon instant photo and OTP proof of delivery.'
+        detail: 'Eliminate 30-to-60-day payment chases. Receive direct bank settlement with transparent pricing upon instant photo and OTP proof of delivery.'
       },
       {
         label: 'Daily Outbound & Return Loads',
@@ -1898,12 +1898,12 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
           'Empty return runs and delayed broker payments destroy fleet profitability across Assam. Zuggi gives owner-cum-drivers and multi-vehicle transport operators direct digital access to verified factories, tea estates, C&F depots, and wholesale shippers.',
         subsections: [
           {
-            subheading: 'Zero Hidden Cuts — Bid Directly With Genuine Shippers',
-            body: 'View complete load specs upfront—pickup hub, drop city, cargo type, weight in kg, and body preference—and submit your direct freight quote inside the Zuggi Partner app. No middleman shaving off per-trip brokerage behind your back.'
+            subheading: 'Transparent Direct Bidding With Genuine Shippers',
+            body: 'View complete load specs upfront—pickup hub, drop city, cargo type, weight in kg, and body preference—and submit your direct freight quote inside the Zuggi Partner app without opaque broker negotiations.'
           },
           {
             subheading: 'Zero Payment Delay — Direct Bank Settlement Upon Delivery',
-            body: 'As soon as your driver unloads at the destination, uploads the delivery photo, and verifies the 4-digit Receiver Delivery OTP, payment settles directly to your bank account with zero middleman fees—keeping your diesel and EMI cash flow healthy.'
+            body: 'As soon as your driver unloads at the destination, uploads the delivery photo, and verifies the 4-digit Receiver Delivery OTP, payment settles directly to your bank account with transparent terms—keeping your diesel and EMI cash flow healthy.'
           }
         ]
       },
@@ -1997,9 +1997,9 @@ export const SEO_LANDING_PAGES: SeoLandingPageConfig[] = [
           'You can attach all major commercial vehicles from Tata Ace (Chota Hathi) and Mahindra Bolero Maxi Truck to Ashok Leyland Dost+, Tata 407 LCV, Eicher Pro 14ft, Eicher Pro 17ft, BharatBenz 20ft/24ft heavy trucks, 32ft SXL/MXL containers, and refrigerated reefers.'
       },
       {
-        question: 'Are there any joining fees or hidden broker cuts when I attach my truck?',
+        question: 'Are there any joining fees or surprise broker markups when I attach my truck?',
         answer:
-          'No. Registering your truck and driver profile on Zuggi Partner is completely free, and Zuggi operates with 0% hidden cuts—you see exact load details and quote your direct rate to verified shippers.'
+          'No. Registering your truck and driver profile on Zuggi Partner is completely free, and Zuggi operates with transparent, upfront pricing—you see exact load details and quote your direct rate to verified shippers.'
       },
       {
         question: 'How fast do truck owners receive payment after delivering a load?',
@@ -2043,7 +2043,11 @@ export function normalizePathname(pathname: string): string {
 }
 
 export function findSeoLandingPage(pathname: string): SeoLandingPageConfig | null {
-  return SEO_LANDING_PAGE_BY_SLUG[normalizePathname(pathname)] || null;
+  const normalized = normalizePathname(pathname);
+  if (normalized === '/book/guwahati') {
+    return SEO_LANDING_PAGE_BY_SLUG['/truck-booking-guwahati'] || null;
+  }
+  return SEO_LANDING_PAGE_BY_SLUG[normalized] || null;
 }
 
 export function isSeoLandingRoute(pathname: string): boolean {

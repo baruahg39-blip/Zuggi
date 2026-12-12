@@ -449,7 +449,7 @@ export default function App() {
       applyClientSeo({
         title: 'Zuggi | Commercial Truck Booking Across Guwahati & Northeast India',
         description:
-          'Book verified trucks directly from transporters across Assam and Northeast India with zero broker commission. Live GPS tracking, OTP delivery confirmation, and safe direct payment.',
+          'Book verified trucks directly from transporters across Assam and Northeast India at direct transporter rates with no middleman markup. Live GPS tracking, OTP delivery confirmation, and safe direct payment.',
         canonicalPath: '/',
         robots: 'index, follow'
       });
@@ -581,6 +581,10 @@ export default function App() {
           onOpenKyc={() => setShowKycModal(true)}
           onOpenSupport={() => handleOpenSupport()}
           onOpenAuth={() => handleOpenAuthModal(portalMode === 'partner' ? 'driver' : 'customer')}
+          onOpenPostLoad={() => {
+            setRebookPrefill(null);
+            setShowCreateLoadModal(true);
+          }}
           onOpenInstall={() => setShowInstallModal(true)}
         />
       )}
@@ -1092,9 +1096,9 @@ export default function App() {
             setRebookPrefill(null);
             setCustomerActiveLoadId(loadId);
           }}
-          onRequireAuth={() => {
+          onRequireAuth={(prefillPhone) => {
             setShowCreateLoadModal(false);
-            handleOpenAuthModal('customer');
+            handleOpenAuthModal('customer', 'otp', prefillPhone, false);
           }}
         />
       )}
@@ -1166,12 +1170,13 @@ export default function App() {
         onLoginSuccess={(user) => {
           setCurrentUser(user);
           setIsAuthOpen(false);
-          void logisticsStore.flushPendingCloudSyncLoads().then((count) => {
-            if (count > 0) {
+          void logisticsStore.flushPendingCloudSyncLoadsWithIds().then((publishedIds) => {
+            if (publishedIds.length > 0) {
               showToast(
-                `${count} saved load${count > 1 ? 's' : ''} automatically published to transporters!`,
+                `${publishedIds.length} saved load${publishedIds.length > 1 ? 's' : ''} automatically published to transporters!`,
                 'success'
               );
+              setCustomerActiveLoadId(publishedIds[0]);
             }
           });
         }}

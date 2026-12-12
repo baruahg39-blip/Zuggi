@@ -208,13 +208,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           name: status.name,
           isChecking: false
         });
-        // Automatically switch returning shippers with a passcode to no-OTP Passcode Login,
-        // but respect explicit OTP selection on Partner Portal ("Driver / Fleet Login (OTP)" / "New Partner Registration")
+        // Automatically switch returning users with a passcode to no-OTP Passcode Login,
+        // unless OTP login was explicitly requested (e.g. final-step load verification or Partner OTP registration)
         if (
           status.hasPasscode &&
           !isResettingPasscode &&
           !isOtpSent &&
-          !(portalMode === 'partner' && initialLoginMethod === 'otp')
+          initialLoginMethod !== 'otp'
         ) {
           setLoginMethod('passcode');
         }

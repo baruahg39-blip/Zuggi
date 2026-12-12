@@ -214,13 +214,13 @@ const HOW_ZUGGI_WORKS = [
     step: '02',
     title: 'Direct Quotes from Verified Transporters',
     description:
-      'KYC-verified drivers and fleet owners near your loading point quote directly with zero middleman commission.'
+      'KYC-verified drivers and fleet owners near your loading point quote directly at transparent market rates.'
   },
   {
     step: '03',
     title: 'Live GPS Tracking, OTP Delivery Confirmation & Safe Direct Payment',
     description:
-      'Track your truck live on highway routes, confirm unloading with instant photo and OTP proof of delivery, and pay directly into the transporter’s bank account with zero middleman fees.'
+      'Track your truck live on highway routes, confirm unloading with instant photo and OTP proof of delivery, and pay directly into the transporter’s bank account with transparent pricing.'
   }
 ];
 
@@ -239,9 +239,9 @@ const SHIPPER_BENEFITS = [
   },
   {
     icon: IndianRupee,
-    title: 'Direct Bank Settlement with Zero Middleman Fees',
+    title: 'Direct Shipper-to-Transporter Pricing',
     description:
-      'Upfront market freight rates across Assam and Northeast corridors with direct shipper-to-transporter bank settlement and clean GST invoices.'
+      'Upfront market freight rates directly from verified fleet owners across Assam and Northeast corridors with direct bank settlement and clean GST invoices.'
   }
 ];
 
@@ -259,7 +259,7 @@ const TRUST_PROOF_BADGES = [
   {
     icon: IndianRupee,
     title: 'Direct Shipper-to-Transporter Payment',
-    subtitle: 'Direct bank settlement with zero middleman fees'
+    subtitle: 'Transparent pricing directly from verified fleet owners'
   },
   {
     icon: Navigation,
@@ -588,7 +588,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </h1>
 
               <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-2xl">
-                Book verified trucks directly from transporters across Assam and Northeast India with zero broker commission. Live GPS tracking, OTP delivery confirmation, and safe direct payment.
+                Book verified trucks directly from transporters across Assam and Northeast India at direct transporter rates with no middleman markup. Live GPS tracking, OTP delivery confirmation, and safe direct payment.
               </p>
 
               {/* Two Prominent Side-by-Side Hero CTAs */}
@@ -602,7 +602,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   }
                   className="min-h-[52px] px-7 py-3.5 rounded-xl bg-[#F97316] hover:bg-orange-600 text-white text-base font-extrabold shadow-lg shadow-orange-500/25 inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <span>Post Load</span>
+                  <span>Post a Load</span>
                   <ArrowRight className="w-5 h-5" />
                 </button>
                 <button
@@ -1210,7 +1210,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   Built for Commercial Shippers
                 </p>
                 <h2 className="mt-2 text-2xl sm:text-3xl font-extrabold text-[#0B1120] tracking-tight">
-                  Zero Commission Leakage. Full Dispatch Accountability.
+                  Direct Transporter Rates. Full Dispatch Accountability.
                 </h2>
               </div>
 

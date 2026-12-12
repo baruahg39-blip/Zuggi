@@ -40,19 +40,27 @@ export const SeoLandingPageView: React.FC<SeoLandingPageViewProps> = ({
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
 
+  const cleanPath = (pathname || '/').split('?')[0].split('#')[0].replace(/\/+$/, '').toLowerCase();
+
   useEffect(() => {
     setHeroImgFailed(false);
     setOpenFaqIndex(0);
     if (!page) return;
+    const isBookGuwahati = cleanPath === '/book/guwahati';
+    const canonicalPath = isBookGuwahati ? '/book/guwahati' : page.slug;
     applyClientSeo({
-      title: page.seoTitle,
-      description: page.metaDescription,
-      canonicalPath: page.slug,
+      title: isBookGuwahati
+        ? 'Book a Truck in Guwahati | Direct Verified Transporters | Zuggi'
+        : page.seoTitle,
+      description: isBookGuwahati
+        ? 'Book verified commercial trucks in Guwahati directly from fleet owners with transparent pricing. Compare Tata Ace, Bolero, Eicher 14ft/17ft & 32ft container quotes with live GPS and OTP delivery.'
+        : page.metaDescription,
+      canonicalPath,
       ogType: 'website',
       robots: 'index, follow, max-image-preview:large, max-snippet:-1',
-      jsonLd: buildSeoLandingJsonLd(page)
+      jsonLd: buildSeoLandingJsonLd(page, canonicalPath)
     });
-  }, [page]);
+  }, [page, cleanPath]);
 
   if (!page) return null;
 

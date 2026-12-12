@@ -995,24 +995,31 @@ class LogisticsStore {
     return runSync;
   }
 
-  public async flushPendingCloudSyncLoads(): Promise<number> {
-    if (this.pendingCloudSyncLoads.size === 0) return 0;
-    const currentUser = this.currentUserMemory;
-    if (!currentUser || (!this.userSessionToken && !this.adminSessionToken)) return 0;
+  public async flushPendingCloudSyncLoadsWithIds(): Promise<string[]> {
+    if (this.pendingCloudSyncLoads.size === 0) return [];
+    let currentUser = this.currentUserMemory || this.getCurrentUser();
+    if (!currentUser || (!this.userSessionToken && !this.adminSessionToken)) {
+      const hydrated = await this.hydrateSessionFromServer(true);
+      if (hydrated) {
+        currentUser = hydrated;
+      }
+    }
+    if (!currentUser) return [];
 
-    let publishedCount = 0;
+    const publishedIds: string[] = [];
     const pending = Array.from(this.pendingCloudSyncLoads.values());
     for (const load of pending) {
       const boundLoad = currentUser.role === 'admin' ? load : this.updateLocalLoadOwner(load, currentUser);
       const res = await this.syncLoadToCloud(boundLoad);
       if (res.ok) {
-        publishedCount++;
+        const savedId = res.load?.id || boundLoad.id;
+        publishedIds.push(savedId);
         const vehicleMeta = this.getVehicleCategories().find(
           (c) => c.id === boundLoad.requiredVehicleCategory
         );
         triggerNewLoadPushNotification(
           {
-            loadId: boundLoad.id,
+            loadId: savedId,
             pickupCity: boundLoad.pickup.city,
             dropCity: boundLoad.delivery.city,
             vehicleType: vehicleMeta?.name || boundLoad.requiredVehicleCategory,
@@ -1022,7 +1029,12 @@ class LogisticsStore {
         );
       }
     }
-    return publishedCount;
+    return publishedIds;
+  }
+
+  public async flushPendingCloudSyncLoads(): Promise<number> {
+    const publishedIds = await this.flushPendingCloudSyncLoadsWithIds();
+    return publishedIds.length;
   }
 
   public async initSupabaseSync(force = false): Promise<void> {
@@ -1632,6 +1644,46 @@ class LogisticsStore {
     }
     this.triggerChange();
     return load;
+  }
+
+  /**
+   * Queues a draft load in memory until OTP authentication finishes,
+   * without writing to local storage or calling POST /api/loads prematurely.
+   */
+  public queuePendingLoadDraft(
+    newLoadData: Omit<LoadItem, 'id' | 'createdAt' | 'status' | 'matchedVehicleCount' | 'deliveryOtp'>,
+    options?: { idempotencyKey?: string }
+  ): LoadItem {
+    const idempotencyKey = (options?.idempotencyKey || generateIdempotencyKey()).trim().toLowerCase();
+    const { pickupOtp, deliveryOtp } = generateDistinctHandoverPins(
+      newLoadData.pickupOtp,
+      newLoadData.deliveryPodPin
+    );
+    const vehicles = this.getVehicles();
+    const matched = vehicles.filter(
+      (v) => v.category === newLoadData.requiredVehicleCategory && v.isOnline && v.isAvailable
+    ).length;
+    const currentUser = this.getCurrentUser();
+    const isTestLoad = Boolean(currentUser?.isTestAccount);
+
+    const draftLoad: LoadItem = {
+      ...newLoadData,
+      id: idempotencyKey,
+      idempotencyKey,
+      createdAt: new Date().toISOString(),
+      status: 'posted',
+      matchedVehicleCount: Math.max(matched, 0),
+      pickupOtp,
+      deliveryOtp,
+      deliveryPodPin: newLoadData.deliveryPodPin || deliveryOtp,
+      receiverName: newLoadData.receiverName || newLoadData.delivery?.contactName || '',
+      receiverPhone: newLoadData.receiverPhone || newLoadData.delivery?.contactPhone || '',
+      referralCode: newLoadData.referralCode?.trim().toUpperCase() || null,
+      isTestLoad
+    };
+
+    this.pendingCloudSyncLoads.set(idempotencyKey, draftLoad);
+    return draftLoad;
   }
 
   /**

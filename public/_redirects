@@ -3,28 +3,11 @@
 /trips/*                https://zuggi.onrender.com/trips/:splat                200
 /.well-known/*          https://zuggi.onrender.com/.well-known/:splat          200
 /sitemap.xml            https://zuggi.onrender.com/sitemap.xml                 200
-/sitemap-freight.xml    https://zuggi.onrender.com/sitemap-freight.xml         200
 /robots.txt             https://zuggi.onrender.com/robots.txt                  200
-
-# SEO Folder Routes (Wildcard)
-/locations/*            https://zuggi.onrender.com/locations/:splat            200
-/guides                 https://zuggi.onrender.com/guides                      200
-/guides/*               https://zuggi.onrender.com/guides/:splat               200
-/freight/*              https://zuggi.onrender.com/freight/:splat              200
-/routes/*               https://zuggi.onrender.com/routes/:splat               200
-
-# SEO Root Landing Pages
-/attach-truck-guwahati          https://zuggi.onrender.com/attach-truck-guwahati          200
-/online-freight-booking         https://zuggi.onrender.com/online-freight-booking         200
-/truck-booking-guwahati         https://zuggi.onrender.com/truck-booking-guwahati         200
-/truck-transport-assam          https://zuggi.onrender.com/truck-transport-assam          200
-/truck-loads                    https://zuggi.onrender.com/truck-loads                    200
-/logistics-companies-assam      https://zuggi.onrender.com/logistics-companies-assam      200
-/northeast-india-transport      https://zuggi.onrender.com/northeast-india-transport      200
 
 # Driver App Redirect
 /driver-app             /partner                                               302
 /driver-app/*           /partner                                               302
 
-# React SPA Fallback (Hamesha sabse neeche rakhein)
+# React SPA & All SEO Pages Fallback
 /*                      /index.html                                            200

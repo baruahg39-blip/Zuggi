@@ -2162,7 +2162,7 @@ export const AdminReportsModule: React.FC<AdminReportsModuleProps> = ({
         c.id,
         c.name,
         c.phone,
-        c.email,
+        c.email && !c.email.trim().toLowerCase().endsWith('@zuggi.in') ? c.email : '',
         c.businessName || '',
         c.gstin || '',
         c.pan || '',

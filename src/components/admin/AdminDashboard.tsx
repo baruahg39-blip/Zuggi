@@ -797,10 +797,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       })
       .filter(({ customer: c }) => {
         if (!q) return true;
+        const searchableEmail =
+          c.email && !c.email.trim().toLowerCase().endsWith('@zuggi.in') ? c.email.toLowerCase() : '';
         return (
           (c.name || '').toLowerCase().includes(q) ||
           (c.phone || '').toLowerCase().includes(q) ||
-          (c.email || '').toLowerCase().includes(q) ||
+          searchableEmail.includes(q) ||
           (c.gstin || '').toLowerCase().includes(q) ||
           (c.pan || '').toLowerCase().includes(q) ||
           (c.businessName || '').toLowerCase().includes(q)
@@ -1870,7 +1872,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 {customer.name || 'Unnamed Shipper'}
                               </div>
                               <div className="text-[11px] text-slate-500 truncate max-w-[240px]">
-                                {[customer.businessName, customer.email].filter(Boolean).join(' · ') || '—'}
+                                {(() => {
+                                  const rawEmail = String(customer.email || '').trim();
+                                  const displayEmail =
+                                    rawEmail && !rawEmail.toLowerCase().endsWith('@zuggi.in') ? rawEmail : '';
+                                  const parts = [customer.businessName, displayEmail].filter(Boolean);
+                                  return parts.length > 0 ? parts.join(' · ') : 'No email provided';
+                                })()}
                               </div>
                             </td>
                             <td className="py-2.5 px-3 align-top font-mono text-slate-800 whitespace-nowrap">

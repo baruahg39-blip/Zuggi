@@ -821,7 +821,9 @@ export const AdminDetailDrawer: React.FC<AdminDetailDrawerProps> = ({
                       <div className="p-2.5 rounded-xl bg-white border border-[#E6DCE4]">
                         <span className="text-[#6B6470] block">Email</span>
                         <span className="font-semibold text-[#171318] truncate block">
-                          {customer.email || '—'}
+                          {customer.email && !customer.email.trim().toLowerCase().endsWith('@zuggi.in')
+                            ? customer.email
+                            : 'No email provided'}
                         </span>
                       </div>
                       <div className="p-2.5 rounded-xl bg-white border border-[#E6DCE4]">

@@ -71,7 +71,8 @@ export const AdminCustomerPodDrawer: React.FC<AdminCustomerPodDrawerProps> = ({
     if (!customer) return;
     setName(customer.name || '');
     setPhone(customer.phone || '');
-    setEmail(customer.email || '');
+    const rawEmail = String(customer.email || '').trim();
+    setEmail(rawEmail && !rawEmail.toLowerCase().endsWith('@zuggi.in') ? rawEmail : '');
     setGstin(customer.gstin || '');
     setPan(customer.pan || '');
     setBusinessName(customer.businessName || '');
@@ -143,7 +144,9 @@ export const AdminCustomerPodDrawer: React.FC<AdminCustomerPodDrawerProps> = ({
       const updates: Record<string, any> = {
         name: name.trim() || customer.name,
         phone: phone.trim() || customer.phone,
-        email: email.trim() || customer.email,
+        email:
+          email.trim() ||
+          (customer.email && !customer.email.trim().toLowerCase().endsWith('@zuggi.in') ? customer.email : ''),
         gstin: gstin.trim().toUpperCase() || undefined,
         pan: pan.trim().toUpperCase() || undefined,
         businessName: businessName.trim() || undefined,

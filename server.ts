@@ -98,7 +98,7 @@ applySecurityHeaders(app);
 app.use(strictCorsMiddleware);
 
 app.use(express.json({
-  limit: '5mb',
+  limit: '8mb',
   verify: (req: any, _res, buf) => {
     req.rawBody = buf.toString();
   }

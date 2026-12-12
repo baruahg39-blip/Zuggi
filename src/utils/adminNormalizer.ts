@@ -41,9 +41,18 @@ export interface NormalizedPartnerRecord {
   role: User['role'];
   dlNumber: string;
   dlExpiry: string;
+  dlVehicleClasses: string;
   panNumber: string;
   aadhaarNumber: string;
+  aadhaarLast4: string;
+  dateOfBirth: string;
+  fatherName: string;
   rcNumber: string;
+  rcOwnerName: string;
+  vehicleClass: string;
+  vehicleFuelType: string;
+  fitnessValidUpto: string;
+  insuranceValidUpto: string;
   bankAccount: string;
   ifsc: string;
   bankName: string;
@@ -56,6 +65,8 @@ export interface NormalizedPartnerRecord {
   insuranceDoc: string;
   selfieDoc: string;
   fitnessDoc: string;
+  bankProofDoc: string;
+  kycExtractedData?: User['kycExtractedData'];
   vehicle: CommercialVehicle | null;
   vehicleNumber: string;
   vehicleCategory: string;
@@ -492,6 +503,72 @@ export function normalizePartner(
 
   const mobile = pickFirstString(src.phone, src.mobile, nested.phone, nested.mobile);
   const uploadedDocCount = [dlDoc, panDoc, aadhaarDoc, rcDoc, insuranceDoc, selfieDoc].filter(Boolean).length;
+  const extractedObj: User['kycExtractedData'] =
+    (src.kycExtractedData && typeof src.kycExtractedData === 'object' ? src.kycExtractedData : undefined) ||
+    (nested.kycExtractedData && typeof nested.kycExtractedData === 'object' ? nested.kycExtractedData : undefined);
+
+  const dateOfBirth = pickFirstString(
+    src.dateOfBirth,
+    src.date_of_birth,
+    nested.dateOfBirth,
+    nested.date_of_birth,
+    extractedObj?.pan?.dateOfBirth,
+    extractedObj?.dl?.dateOfBirth,
+    extractedObj?.aadhaar?.dateOfBirth
+  );
+  const fatherName = pickFirstString(
+    src.fatherName,
+    src.father_name,
+    nested.fatherName,
+    nested.father_name,
+    extractedObj?.pan?.fatherName
+  );
+  const dlVehicleClasses = pickFirstString(
+    src.dlVehicleClasses,
+    src.dl_vehicle_classes,
+    nested.dlVehicleClasses,
+    extractedObj?.dl?.vehicleClasses
+  );
+  const aadhaarLast4 = pickFirstString(
+    src.aadhaarLast4,
+    src.aadhaar_last4,
+    nested.aadhaarLast4,
+    extractedObj?.aadhaar?.aadhaarLast4,
+    baseKyc.aadhaarNumber ? baseKyc.aadhaarNumber.replace(/\D/g, '').slice(-4) : ''
+  );
+  const rcOwnerName = pickFirstString(
+    matchedVehicle?.ownerNameOnRc,
+    (veh as any)?.owner_name_on_rc,
+    vehNested?.ownerNameOnRc,
+    extractedObj?.rc?.ownerName
+  );
+  const vehicleClass = pickFirstString(
+    matchedVehicle?.vehicleClass,
+    vehNested?.vehicleClass,
+    extractedObj?.rc?.vehicleClass
+  );
+  const vehicleFuelType = pickFirstString(
+    extractedObj?.rc?.fuelType,
+    matchedVehicle?.fuelType
+  );
+  const fitnessValidUpto = pickFirstString(
+    matchedVehicle?.fitnessValidUpto,
+    vehNested?.fitnessValidUpto,
+    extractedObj?.rc?.fitnessValidUpto
+  );
+  const insuranceValidUpto = pickFirstString(
+    matchedVehicle?.insuranceValidUpto,
+    vehNested?.insuranceValidUpto,
+    extractedObj?.rc?.insuranceValidUpto
+  );
+  const bankProofDoc = normalizeDocumentUrl(
+    pickFirstString(
+      src.bankProofUrl,
+      src.bank_proof_url,
+      nested.bankProofUrl,
+      nested.bank_proof_url
+    )
+  );
 
   return {
     raw: user,
@@ -506,9 +583,18 @@ export function normalizePartner(
     role: (src.role || nested.role || 'driver') as User['role'],
     dlNumber: baseKyc.dlNumber,
     dlExpiry: baseKyc.dlExpiry,
+    dlVehicleClasses,
     panNumber: baseKyc.pan,
     aadhaarNumber: baseKyc.aadhaarNumber,
+    aadhaarLast4,
+    dateOfBirth,
+    fatherName,
     rcNumber: vehicleNumber || baseKyc.rcNumber,
+    rcOwnerName,
+    vehicleClass,
+    vehicleFuelType,
+    fitnessValidUpto,
+    insuranceValidUpto,
     bankAccount,
     ifsc,
     bankName,
@@ -521,10 +607,12 @@ export function normalizePartner(
     insuranceDoc,
     selfieDoc,
     fitnessDoc,
+    bankProofDoc,
+    kycExtractedData: extractedObj,
     vehicle: matchedVehicle,
     vehicleNumber,
     vehicleCategory,
-    vehicleModel: pickFirstString(matchedVehicle?.modelName, src.vehicleModel, nested.vehicleModel),
+    vehicleModel: pickFirstString(matchedVehicle?.modelName, extractedObj?.rc?.vehicleModel, src.vehicleModel, nested.vehicleModel),
     vehicleCapacityTons,
     vehicleBodyType: pickFirstString(matchedVehicle?.bodyType, 'open'),
     kycStatus,

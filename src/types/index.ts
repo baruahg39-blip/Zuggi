@@ -31,6 +31,53 @@ export type AdminPermissionsMap = Record<AdminModuleKey, AdminModulePermission>;
 
 export type KycDocVerificationState = 'verified' | 'pending' | 'rejected';
 
+export interface KycExtractedDocumentFields {
+  pan?: {
+    fullName?: string;
+    panNumber?: string;
+    dateOfBirth?: string;
+    fatherName?: string;
+    confidence?: number;
+    scannedAt?: string;
+  };
+  dl?: {
+    fullName?: string;
+    dlNumber?: string;
+    dateOfBirth?: string;
+    validUpto?: string;
+    vehicleClasses?: string;
+    confidence?: number;
+    scannedAt?: string;
+  };
+  rc?: {
+    registrationNumber?: string;
+    ownerName?: string;
+    vehicleModel?: string;
+    vehicleClass?: string;
+    fuelType?: string;
+    fitnessValidUpto?: string;
+    insuranceValidUpto?: string;
+    confidence?: number;
+    scannedAt?: string;
+  };
+  aadhaar?: {
+    fullName?: string;
+    aadhaarLast4?: string;
+    dateOfBirth?: string;
+    address?: string;
+    confidence?: number;
+    scannedAt?: string;
+  };
+  bank?: {
+    accountHolderName?: string;
+    accountNumber?: string;
+    ifscCode?: string;
+    bankName?: string;
+    confidence?: number;
+    scannedAt?: string;
+  };
+}
+
 export interface User {
   id: string;
   name: string;
@@ -44,6 +91,8 @@ export interface User {
   aadhaarUrl?: string;
   rcUrl?: string;
   insuranceUrl?: string;
+  fitnessUrl?: string;
+  bankProofUrl?: string;
   kycStatus?: 'NOT_STARTED' | 'PENDING' | 'VERIFIED' | 'APPROVED' | 'REJECTED';
   kyc_status?: string;
   kycRejectionReason?: string;
@@ -52,6 +101,11 @@ export interface User {
   onboardingStep?: number;
   preferredRoutes?: string[];
   dlExpiry?: string;
+  dlVehicleClasses?: string;
+  dateOfBirth?: string;
+  fatherName?: string;
+  aadhaarLast4?: string;
+  kycExtractedData?: KycExtractedDocumentFields;
   hasUnpaidCommission?: boolean;
   pendingCommissionAmount?: number;
   businessName?: string;
@@ -201,6 +255,10 @@ export interface CommercialVehicle {
   rcUrl?: string;
   insuranceUrl?: string;
   fitnessUrl?: string;
+  ownerNameOnRc?: string;
+  vehicleClass?: string;
+  fitnessValidUpto?: string;
+  insuranceValidUpto?: string;
   documents: VehicleDocument[];
   assignedDriverId?: string;
   driverName?: string;

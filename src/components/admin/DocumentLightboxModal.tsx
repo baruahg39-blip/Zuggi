@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   FileText,
   RotateCcw,
@@ -12,6 +14,7 @@ import {
   ZoomOut
 } from 'lucide-react';
 import { normalizeDocumentUrl } from '../../utils/adminNormalizer';
+import { GOVT_KYC_PORTAL_URLS } from '../../services/kycClient';
 
 export interface LightboxDocItem {
   key: string;
@@ -21,11 +24,16 @@ export interface LightboxDocItem {
 }
 
 export interface LightboxKycNumbers {
+  partnerName?: string;
+  dateOfBirth?: string;
+  fatherName?: string;
   dl?: string;
   dlExpiry?: string;
+  dlVehicleClasses?: string;
   pan?: string;
   aadhaar?: string;
   rc?: string;
+  rcOwnerName?: string;
   bankAccount?: string;
   ifsc?: string;
 }
@@ -104,6 +112,31 @@ export const DocumentLightboxModal: React.FC<DocumentLightboxModalProps> = ({
   const [showRejectBox, setShowRejectBox] = useState<boolean>(false);
   const [rejectReason, setRejectReason] = useState<string>('');
   const [imageLoadError, setImageLoadError] = useState<boolean>(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const handleCopyKycField = async (key: string, value?: string) => {
+    const clean = String(value || '').trim();
+    if (!clean) return;
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(clean);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = clean;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1600);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   // Sync active document whenever modal opens or requested doc key changes
   useEffect(() => {
@@ -319,65 +352,155 @@ export const DocumentLightboxModal: React.FC<DocumentLightboxModalProps> = ({
             </div>
 
             {hasAnyKycNumber && (
-              <div className="rounded-xl bg-[#161218] border border-gray-800 p-3 space-y-2">
+              <div className="rounded-xl bg-[#161218] border border-gray-800 p-3 space-y-2.5">
                 <div className="text-[10px] font-extrabold uppercase tracking-wider text-gray-400">
-                  Driver-Entered KYC Numbers
+                  Extracted KYC Fields &amp; Govt Portal Check
                 </div>
-                <div className="space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-gray-400">DL Number</span>
-                    <span className="font-mono font-bold text-white">
-                      {kycNumbers?.dl || '—'}
-                    </span>
-                  </div>
-                  {kycNumbers?.dlExpiry && (
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-gray-400">DL Expiry</span>
-                      <span className="font-mono text-gray-200">{kycNumbers.dlExpiry}</span>
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-gray-400">PAN Number</span>
-                    <span className="font-mono font-bold text-white">
-                      {kycNumbers?.pan || '—'}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-gray-400">Aadhaar No.</span>
-                    <span className="font-mono font-bold text-white">
-                      {kycNumbers?.aadhaar || '—'}
-                    </span>
-                  </div>
-                  {kycNumbers?.rc && (
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-gray-400">Vehicle RC</span>
-                      <span className="font-mono font-bold text-white">{kycNumbers.rc}</span>
-                    </div>
-                  )}
-                  {(kycNumbers?.bankAccount || kycNumbers?.ifsc) && (
-                    <div className="pt-1.5 mt-1.5 border-t border-gray-800 space-y-1">
-                      {kycNumbers?.bankAccount && (
+                <div className="space-y-2 text-xs">
+                  {(kycNumbers?.partnerName || kycNumbers?.dateOfBirth) && (
+                    <div className="pb-2 border-b border-gray-800 space-y-1">
+                      {kycNumbers?.partnerName && (
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-gray-400">Bank A/C</span>
-                          <span className="font-mono font-bold text-white">
-                            {kycNumbers.bankAccount}
-                          </span>
+                          <span className="text-gray-400">Name</span>
+                          <span className="font-bold text-white truncate">{kycNumbers.partnerName}</span>
                         </div>
                       )}
-                      {kycNumbers?.ifsc && (
+                      {kycNumbers?.dateOfBirth && (
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-gray-400">IFSC</span>
-                          <span className="font-mono font-bold text-white">{kycNumbers.ifsc}</span>
+                          <span className="text-gray-400">DOB</span>
+                          <span className="font-mono text-gray-200">{kycNumbers.dateOfBirth}</span>
                         </div>
                       )}
                     </div>
                   )}
+
+                  {/* PAN */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-gray-400">PAN No</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono font-bold text-white">{kycNumbers?.pan || '—'}</span>
+                        {kycNumbers?.pan && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyKycField('pan', kycNumbers.pan)}
+                            className="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-200 inline-flex items-center gap-1 cursor-pointer"
+                            title="Copy PAN"
+                          >
+                            {copiedKey === 'pan' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                            <span>{copiedKey === 'pan' ? 'Copied' : 'Copy'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <a
+                      href={GOVT_KYC_PORTAL_URLS.pan}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[10px] font-bold text-[#FF85B7] hover:underline"
+                    >
+                      <span>Verify PAN on Govt Portal</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+
+                  {/* DL */}
+                  <div className="pt-1.5 border-t border-gray-800 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-gray-400">DL No</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono font-bold text-white">{kycNumbers?.dl || '—'}</span>
+                        {kycNumbers?.dl && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyKycField('dl', kycNumbers.dl)}
+                            className="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-200 inline-flex items-center gap-1 cursor-pointer"
+                            title="Copy DL"
+                          >
+                            {copiedKey === 'dl' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                            <span>{copiedKey === 'dl' ? 'Copied' : 'Copy'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {kycNumbers?.dlExpiry && (
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-gray-400">DL Valid Upto</span>
+                        <span className="font-mono text-gray-200">{kycNumbers.dlExpiry}</span>
+                      </div>
+                    )}
+                    <a
+                      href={GOVT_KYC_PORTAL_URLS.dl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[10px] font-bold text-[#FF85B7] hover:underline"
+                    >
+                      <span>Verify DL on Govt Portal (Sarathi)</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+
+                  {/* RC */}
+                  <div className="pt-1.5 border-t border-gray-800 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-gray-400">RC No</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono font-bold text-white">{kycNumbers?.rc || '—'}</span>
+                        {kycNumbers?.rc && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyKycField('rc', kycNumbers.rc)}
+                            className="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-200 inline-flex items-center gap-1 cursor-pointer"
+                            title="Copy RC"
+                          >
+                            {copiedKey === 'rc' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                            <span>{copiedKey === 'rc' ? 'Copied' : 'Copy'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {kycNumbers?.rcOwnerName && (
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-gray-400">RC Owner</span>
+                        <span className="font-semibold text-gray-200 truncate">{kycNumbers.rcOwnerName}</span>
+                      </div>
+                    )}
+                    <a
+                      href={GOVT_KYC_PORTAL_URLS.rc}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[10px] font-bold text-[#FF85B7] hover:underline"
+                    >
+                      <span>Verify RC on Govt Portal (Vahan)</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+
+                  {/* Aadhaar & Bank */}
+                  <div className="pt-1.5 border-t border-gray-800 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-gray-400">Aadhaar</span>
+                      <span className="font-mono font-bold text-white">{kycNumbers?.aadhaar || '—'}</span>
+                    </div>
+                    {kycNumbers?.bankAccount && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-gray-400">Bank A/C</span>
+                        <span className="font-mono font-bold text-white">{kycNumbers.bankAccount}</span>
+                      </div>
+                    )}
+                    {kycNumbers?.ifsc && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-gray-400">IFSC</span>
+                        <span className="font-mono font-bold text-white">{kycNumbers.ifsc}</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
 
             <p className="text-[11px] text-gray-400 leading-relaxed">
-              Cross-check the driver’s live selfie and typed KYC numbers against the uploaded document on the right.
+              Cross-check the partner’s live selfie and extracted KYC fields against the uploaded document and official Govt portals before approving.
             </p>
           </div>
 

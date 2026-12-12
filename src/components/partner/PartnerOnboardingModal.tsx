@@ -21,7 +21,9 @@ import {
   RefreshCw,
   HelpCircle,
   Eye,
-  AlertTriangle
+  AlertTriangle,
+  Loader2,
+  Sparkles
 } from 'lucide-react';
 import {
   PartnerAccountStatus,
@@ -34,6 +36,7 @@ import {
 } from '../../types';
 import { logisticsStore } from '../../services/store';
 import { uploadToGoogleDrive } from '../../services/driveUpload';
+import { kycClient, type KycOcrDocumentType } from '../../services/kycClient';
 import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 import { CURRENT_AGREEMENT_VERSION, PARTNER_AGREEMENTS } from '../../data/agreementsData';
 import { PartnerAgreementModal } from './PartnerAgreementModal';
@@ -153,9 +156,12 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
   // Agreement Viewer Modal
   const [activeViewingAgreement, setActiveViewingAgreement] = useState<PartnerAgreementType | null>(null);
 
-  // Submission state
+  // Submission & OCR state
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submissionFeedback, setSubmissionFeedback] = useState<string | null>(null);
+  const [scanningDocKey, setScanningDocKey] = useState<string | null>(null);
+  const [autoFilledDocKeys, setAutoFilledDocKeys] = useState<Record<string, boolean>>({});
+  const [ocrNoticeByKey, setOcrNoticeByKey] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const existing = logisticsStore.getPartnerApplicationByUserId(currentUser.id);
@@ -1223,17 +1229,48 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
                         )}
                       </div>
 
+                      {scanningDocKey === doc.id && (
+                        <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px] font-semibold flex items-center gap-2">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                          <span>Scanning document details...</span>
+                        </div>
+                      )}
+
+                      {autoFilledDocKeys[doc.id] && scanningDocKey !== doc.id && (
+                        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300">
+                          <Sparkles className="w-3 h-3" />
+                          <span>Auto-filled from document — please verify</span>
+                        </div>
+                      )}
+
+                      {ocrNoticeByKey[doc.id] && scanningDocKey !== doc.id && (
+                        <div className="px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-amber-700/60 text-amber-200 text-[10px]">
+                          {ocrNoticeByKey[doc.id]}
+                        </div>
+                      )}
+
                       <div className="flex items-center justify-between pt-1 border-t border-slate-800/80">
                         <span className="text-[10px] text-slate-400 flex items-center gap-1 font-mono">
                           <CheckCircle2 className={`w-3 h-3 ${doc.fileUrl ? 'text-emerald-400' : 'text-slate-600'}`} />
                           <span>{doc.fileUrl ? 'File Attached' : 'Upload Required'}</span>
                         </span>
                         <label className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-400 text-[11px] font-semibold transition cursor-pointer flex items-center gap-1">
-                          <Upload className="w-3 h-3" />
-                          <span>{doc.fileUrl ? 'Replace File' : 'Upload File'}</span>
+                          {scanningDocKey === doc.id ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Upload className="w-3 h-3" />
+                          )}
+                          <span>
+                            {scanningDocKey === doc.id
+                              ? 'Scanning...'
+                              : doc.fileUrl
+                              ? 'Replace File'
+                              : 'Upload File'}
+                          </span>
                           <input
                             type="file"
                             accept="image/jpeg,image/png,image/webp,application/pdf"
+                            disabled={scanningDocKey === doc.id}
                             className="hidden"
                             onChange={async (e) => {
                               const file = e.target.files?.[0];
@@ -1243,20 +1280,92 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
                               if (!allowedTypes.has((file.type || '').toLowerCase()) || file.size > 10 * 1024 * 1024) {
                                 return;
                               }
+                              const ocrTypeMap: Partial<Record<string, KycOcrDocumentType>> = {
+                                pan: 'pan',
+                                dl: 'dl',
+                                rc: 'rc',
+                                aadhaar: 'aadhaar',
+                                bank: 'bank'
+                              };
+                              const ocrType = ocrTypeMap[doc.category];
+                              if (ocrType) {
+                                setScanningDocKey(doc.id);
+                                setOcrNoticeByKey((prev) => {
+                                  const next = { ...prev };
+                                  delete next[doc.id];
+                                  return next;
+                                });
+                              }
                               try {
                                 const partnerCode = resolveDisplayPartnerId(currentUser);
                                 const docTag = String(doc.category || 'DOC').toUpperCase();
-                                const uploaded = await uploadToGoogleDrive(file, {
+                                const uploadP = uploadToGoogleDrive(file, {
                                   folder: 'Partner_KYC',
                                   fileName: `${partnerCode}_${docTag}.jpg`
                                 });
+                                const ocrP = ocrType
+                                  ? kycClient.extractDocument(file, ocrType).catch(() => null)
+                                  : Promise.resolve(null);
+                                const [uploadRes, ocrRes] = await Promise.all([uploadP, ocrP]);
+
                                 const updated = [...documents];
-                                updated[idx].fileUrl = uploaded.url;
+                                updated[idx].fileUrl = uploadRes.url;
                                 updated[idx].status = 'pending';
                                 updated[idx].rejectionReason = undefined;
+
+                                if (ocrType && ocrRes) {
+                                  if (ocrRes.success && ocrRes.extractedData) {
+                                    const d = ocrRes.extractedData;
+                                    if (ocrType === 'pan') {
+                                      if (d.panNumber) {
+                                        updated[idx].documentNumber = d.panNumber.toUpperCase();
+                                        setPanNumber(d.panNumber.toUpperCase());
+                                      }
+                                      if (d.fullName && !fullName.trim()) setFullName(d.fullName);
+                                    } else if (ocrType === 'dl') {
+                                      if (d.dlNumber) updated[idx].documentNumber = d.dlNumber.toUpperCase();
+                                      if (d.validUpto) updated[idx].expiryDate = d.validUpto;
+                                      if (d.vehicleClasses) updated[idx].vehicleClass = d.vehicleClasses;
+                                    } else if (ocrType === 'rc') {
+                                      if (d.registrationNumber) {
+                                        updated[idx].documentNumber = d.registrationNumber.toUpperCase();
+                                        setRegisteredVehicles((prev) =>
+                                          prev.map((v, vIdx) =>
+                                            vIdx === 0
+                                              ? {
+                                                  ...v,
+                                                  registrationNumber: d.registrationNumber!.toUpperCase(),
+                                                  modelName: d.vehicleModel || v.modelName,
+                                                  fitnessExpiry: d.fitnessValidUpto || v.fitnessExpiry,
+                                                  insuranceExpiry: d.insuranceValidUpto || v.insuranceExpiry
+                                                }
+                                              : v
+                                          )
+                                        );
+                                      }
+                                      if (d.fitnessValidUpto) updated[idx].expiryDate = d.fitnessValidUpto;
+                                    } else if (ocrType === 'aadhaar') {
+                                      if (d.aadhaarLast4) {
+                                        updated[idx].documentNumber = `XXXX XXXX ${d.aadhaarLast4}`;
+                                        setAadhaarNumber(`XXXX XXXX ${d.aadhaarLast4}`);
+                                      }
+                                      if (d.address && !address.trim()) setAddress(d.address);
+                                    }
+                                    setAutoFilledDocKeys((prev) => ({ ...prev, [doc.id]: true }));
+                                  } else {
+                                    setOcrNoticeByKey((prev) => ({
+                                      ...prev,
+                                      [doc.id]:
+                                        ocrRes.message ||
+                                        'Image appears blurry. Please re-upload a clearer photo or enter details manually.'
+                                    }));
+                                  }
+                                }
                                 setDocuments(updated);
                               } catch {
                                 // ignore upload error
+                              } finally {
+                                setScanningDocKey(null);
                               }
                             }}
                           />

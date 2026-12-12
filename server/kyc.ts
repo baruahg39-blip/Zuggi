@@ -1,6 +1,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import rateLimit from 'express-rate-limit';
+import { GoogleGenAI, Type } from '@google/genai';
 import {
   getSupabaseClient,
   findSupabaseUserById,
@@ -2334,4 +2335,581 @@ kycRouter.post('/kyc/admin/documents/:scope/:docId/provider-verify', async (req,
   }
 
   return res.status(400).json({ success: false, message: 'Invalid scope.' });
+});
+
+// =============================================================================
+// AI-POWERED KYC DOCUMENT AUTO-CAPTURE (OCR) — POST /api/kyc/extract-document
+// Supports both JSON (base64 / data URI) and multipart/form-data uploads.
+// Uses @google/genai (gemini-2.5-flash) with structured JSON output (responseSchema).
+// =============================================================================
+
+type KycOcrDocumentType = 'pan' | 'dl' | 'rc' | 'aadhaar' | 'bank';
+
+const ALLOWED_OCR_DOC_TYPES = new Set<KycOcrDocumentType>(['pan', 'dl', 'rc', 'aadhaar', 'bank']);
+const ALLOWED_OCR_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
+const MAX_OCR_DECODED_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_OCR_MULTIPART_BYTES = 7 * 1024 * 1024; // 7 MB raw stream ceiling
+
+const kycOcrRateLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many document scan attempts. Please wait a minute and try again.'
+  }
+});
+
+function normalizeOcrMimeType(raw?: string | null): string {
+  const clean = String(raw || '').split(';')[0].trim().toLowerCase();
+  if (clean === 'image/jpg') return 'image/jpeg';
+  return clean;
+}
+
+function normalizeExtractedDate(raw: unknown): string {
+  const str = String(raw || '').trim();
+  if (!str) return '';
+  // Already YYYY-MM-DD
+  const iso = str.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (iso) {
+    const [, y, m, d] = iso;
+    const mm = m.padStart(2, '0');
+    const dd = d.padStart(2, '0');
+    const yearNum = Number(y);
+    const monthNum = Number(mm);
+    const dayNum = Number(dd);
+    if (yearNum >= 1900 && yearNum <= 2100 && monthNum >= 1 && monthNum <= 12 && dayNum >= 1 && dayNum <= 31) {
+      return `${y}-${mm}-${dd}`;
+    }
+    return '';
+  }
+  // DD/MM/YYYY or DD-MM-YYYY
+  const dmy = str.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (dmy) {
+    const [, d, m, y] = dmy;
+    const mm = m.padStart(2, '0');
+    const dd = d.padStart(2, '0');
+    const yearNum = Number(y);
+    const monthNum = Number(mm);
+    const dayNum = Number(dd);
+    if (yearNum >= 1900 && yearNum <= 2100 && monthNum >= 1 && monthNum <= 12 && dayNum >= 1 && dayNum <= 31) {
+      return `${y}-${mm}-${dd}`;
+    }
+    return '';
+  }
+  return '';
+}
+
+function cleanTextField(raw: unknown, maxLen = 160): string {
+  const s = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  if (!s || s.toLowerCase() === 'null' || s.toLowerCase() === 'n/a' || s.toLowerCase() === 'none') {
+    return '';
+  }
+  return s.slice(0, maxLen);
+}
+
+/**
+ * Lightweight RFC-7578 multipart/form-data parser using Node Buffers (no extra dependency needed).
+ */
+async function readRawRequestBuffer(req: express.Request, maxBytes: number): Promise<Buffer> {
+  return new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let settled = false;
+
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+
+    req.on('data', (chunk: Buffer | string) => {
+      if (settled) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buf.length;
+      if (total > maxBytes) {
+        fail(Object.assign(new Error('Uploaded file exceeds maximum allowed size (5 MB).'), { statusCode: 413 }));
+        req.resume();
+        return;
+      }
+      chunks.push(buf);
+    });
+    req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks));
+    });
+    req.on('error', (err) => fail(err));
+  });
+}
+
+function parseMultipartFormData(
+  rawBody: Buffer,
+  contentTypeHeader: string
+): { fields: Record<string, string>; file?: { buffer: Buffer; mimeType: string; fileName: string } } {
+  const boundaryMatch = contentTypeHeader.match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
+  const boundary = boundaryMatch ? (boundaryMatch[1] || boundaryMatch[2]) : '';
+  if (!boundary) {
+    throw Object.assign(new Error('Invalid multipart/form-data boundary.'), { statusCode: 400 });
+  }
+
+  const delimiter = Buffer.from(`--${boundary}`);
+  const headerSeparator = Buffer.from('\r\n\r\n');
+  const fields: Record<string, string> = {};
+  let file: { buffer: Buffer; mimeType: string; fileName: string } | undefined;
+
+  let pos = rawBody.indexOf(delimiter);
+  while (pos !== -1) {
+    pos += delimiter.length;
+    if (rawBody.slice(pos, pos + 2).equals(Buffer.from('--'))) break; // closing boundary
+    if (rawBody.slice(pos, pos + 2).equals(Buffer.from('\r\n'))) pos += 2;
+
+    const nextDelim = rawBody.indexOf(delimiter, pos);
+    if (nextDelim === -1) break;
+
+    const partBuf = rawBody.slice(pos, nextDelim);
+    const sepIdx = partBuf.indexOf(headerSeparator);
+    if (sepIdx !== -1) {
+      const headersText = partBuf.slice(0, sepIdx).toString('utf8');
+      let bodyBuf = partBuf.slice(sepIdx + 4);
+      if (bodyBuf.length >= 2 && bodyBuf[bodyBuf.length - 2] === 13 && bodyBuf[bodyBuf.length - 1] === 10) {
+        bodyBuf = bodyBuf.slice(0, bodyBuf.length - 2);
+      }
+
+      const nameMatch = headersText.match(/name="([^"]+)"/i);
+      const fileNameMatch = headersText.match(/filename="([^"]*)"/i);
+      const ctMatch = headersText.match(/content-type:\s*([^\r\n]+)/i);
+      const fieldName = nameMatch ? nameMatch[1] : '';
+
+      if (fileNameMatch || ctMatch) {
+        if (!file && bodyBuf.length > 0) {
+          file = {
+            buffer: bodyBuf,
+            mimeType: normalizeOcrMimeType(ctMatch ? ctMatch[1] : ''),
+            fileName: fileNameMatch ? fileNameMatch[1] : 'document'
+          };
+        }
+      } else if (fieldName) {
+        fields[fieldName] = bodyBuf.toString('utf8').trim();
+      }
+    }
+    pos = nextDelim;
+  }
+
+  return { fields, file };
+}
+
+function buildOcrSchemaAndPrompt(documentType: KycOcrDocumentType): {
+  prompt: string;
+  responseSchema: any;
+} {
+  const baseInstructions =
+    'You are an accurate Indian KYC document OCR extractor for a commercial logistics onboarding platform. ' +
+    'Inspect the image carefully. If the image is too blurry, dark, cropped, upside-down/illegible, or is clearly NOT the requested document type, set isReadable=false, confidence<=0.2, provide a brief helpful unreadableReason asking the user to upload a clearer well-lit photo, and leave all fields as empty strings "". ' +
+    'Never guess, fabricate, or hallucinate any values. Return "" for any field not clearly printed on the document. ' +
+    'Format every date strictly as YYYY-MM-DD (convert DD/MM/YYYY or DD-MM-YYYY to YYYY-MM-DD).';
+
+  if (documentType === 'pan') {
+    return {
+      prompt:
+        `${baseInstructions} Extract fields from this Indian PAN Card: ` +
+        'fullName (cardholder full name), panNumber (10-character uppercase format [A-Z]{5}[0-9]{4}[A-Z]), ' +
+        'dateOfBirth (YYYY-MM-DD), fatherName (father\'s full name printed below holder name).',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          isReadable: { type: Type.BOOLEAN },
+          unreadableReason: { type: Type.STRING },
+          confidence: { type: Type.NUMBER },
+          fullName: { type: Type.STRING },
+          panNumber: { type: Type.STRING },
+          dateOfBirth: { type: Type.STRING },
+          fatherName: { type: Type.STRING }
+        },
+        required: ['isReadable', 'unreadableReason', 'confidence', 'fullName', 'panNumber', 'dateOfBirth', 'fatherName']
+      }
+    };
+  }
+
+  if (documentType === 'dl') {
+    return {
+      prompt:
+        `${baseInstructions} Extract fields from this Indian Driving Licence (DL): ` +
+        'fullName (licence holder name), dlNumber (uppercase DL number), dateOfBirth (YYYY-MM-DD), ' +
+        'validUpto (prefer Transport/TR validity date if shown, else Non-Transport/NT validity date, in YYYY-MM-DD), ' +
+        'vehicleClasses (comma-separated classes of vehicles e.g. "LMV, TRANS, HMV").',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          isReadable: { type: Type.BOOLEAN },
+          unreadableReason: { type: Type.STRING },
+          confidence: { type: Type.NUMBER },
+          fullName: { type: Type.STRING },
+          dlNumber: { type: Type.STRING },
+          dateOfBirth: { type: Type.STRING },
+          validUpto: { type: Type.STRING },
+          vehicleClasses: { type: Type.STRING }
+        },
+        required: ['isReadable', 'unreadableReason', 'confidence', 'fullName', 'dlNumber', 'dateOfBirth', 'validUpto', 'vehicleClasses']
+      }
+    };
+  }
+
+  if (documentType === 'rc') {
+    return {
+      prompt:
+        `${baseInstructions} Extract fields from this Indian Vehicle Registration Certificate (RC): ` +
+        'registrationNumber (uppercase alphanumeric with NO spaces or hyphens, e.g. AS01EC4921), ' +
+        'ownerName (registered owner full name), vehicleModel (maker and model name), ' +
+        'vehicleClass (vehicle class e.g. GOODS CARRIER / LGV / HGV / LMV), ' +
+        'fuelType (e.g. DIESEL, PETROL, CNG, ELECTRIC), ' +
+        'fitnessValidUpto (REG/Fitness valid upto date in YYYY-MM-DD), ' +
+        'insuranceValidUpto (insurance validity date if printed, else "", in YYYY-MM-DD).',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          isReadable: { type: Type.BOOLEAN },
+          unreadableReason: { type: Type.STRING },
+          confidence: { type: Type.NUMBER },
+          registrationNumber: { type: Type.STRING },
+          ownerName: { type: Type.STRING },
+          vehicleModel: { type: Type.STRING },
+          vehicleClass: { type: Type.STRING },
+          fuelType: { type: Type.STRING },
+          fitnessValidUpto: { type: Type.STRING },
+          insuranceValidUpto: { type: Type.STRING }
+        },
+        required: [
+          'isReadable',
+          'unreadableReason',
+          'confidence',
+          'registrationNumber',
+          'ownerName',
+          'vehicleModel',
+          'vehicleClass',
+          'fuelType',
+          'fitnessValidUpto',
+          'insuranceValidUpto'
+        ]
+      }
+    };
+  }
+
+  if (documentType === 'aadhaar') {
+    return {
+      prompt:
+        `${baseInstructions} Extract fields from this Indian Aadhaar Card (front or back): ` +
+        'fullName (holder full name), aadhaarLast4 (CRITICAL COMPLIANCE: return ONLY the LAST 4 DIGITS of the Aadhaar number, e.g. "9012" — NEVER output the full 12-digit number), ' +
+        'dateOfBirth (YYYY-MM-DD if full DOB is shown, else ""), address (residential address if visible, else "").',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          isReadable: { type: Type.BOOLEAN },
+          unreadableReason: { type: Type.STRING },
+          confidence: { type: Type.NUMBER },
+          fullName: { type: Type.STRING },
+          aadhaarLast4: { type: Type.STRING },
+          dateOfBirth: { type: Type.STRING },
+          address: { type: Type.STRING }
+        },
+        required: ['isReadable', 'unreadableReason', 'confidence', 'fullName', 'aadhaarLast4', 'dateOfBirth', 'address']
+      }
+    };
+  }
+
+  // bank
+  return {
+    prompt:
+      `${baseInstructions} Extract bank account details from this Indian Cancelled Cheque, Bank Passbook, or Bank Statement photo: ` +
+      'accountHolderName (account holder full name), accountNumber (digits only, no spaces), ' +
+      'ifscCode (11-character uppercase IFSC code e.g. SBIN0001234), bankName (bank name e.g. State Bank of India).',
+    responseSchema: {
+      type: Type.OBJECT,
+      properties: {
+        isReadable: { type: Type.BOOLEAN },
+        unreadableReason: { type: Type.STRING },
+        confidence: { type: Type.NUMBER },
+        accountHolderName: { type: Type.STRING },
+        accountNumber: { type: Type.STRING },
+        ifscCode: { type: Type.STRING },
+        bankName: { type: Type.STRING }
+      },
+      required: ['isReadable', 'unreadableReason', 'confidence', 'accountHolderName', 'accountNumber', 'ifscCode', 'bankName']
+    }
+  };
+}
+
+function sanitizeExtractedPayload(
+  documentType: KycOcrDocumentType,
+  raw: Record<string, any>
+): { extractedData: Record<string, string>; hasMeaningfulField: boolean } {
+  if (documentType === 'pan') {
+    const rawPan = cleanTextField(raw.panNumber, 20).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const panNumber = /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(rawPan) ? rawPan : '';
+    const fullName = cleanTextField(raw.fullName, 120);
+    const dateOfBirth = normalizeExtractedDate(raw.dateOfBirth);
+    const fatherName = cleanTextField(raw.fatherName, 120);
+    const extractedData = { fullName, panNumber, dateOfBirth, fatherName };
+    return {
+      extractedData,
+      hasMeaningfulField: Boolean(panNumber || fullName)
+    };
+  }
+
+  if (documentType === 'dl') {
+    const fullName = cleanTextField(raw.fullName, 120);
+    const dlNumber = cleanTextField(raw.dlNumber, 40).toUpperCase().replace(/[^A-Z0-9\-\s]/g, '').trim();
+    const dateOfBirth = normalizeExtractedDate(raw.dateOfBirth);
+    const validUpto = normalizeExtractedDate(raw.validUpto);
+    const vehicleClasses = cleanTextField(raw.vehicleClasses, 100).toUpperCase();
+    const extractedData = { fullName, dlNumber, dateOfBirth, validUpto, vehicleClasses };
+    return {
+      extractedData,
+      hasMeaningfulField: Boolean(dlNumber || fullName)
+    };
+  }
+
+  if (documentType === 'rc') {
+    const registrationNumber = cleanTextField(raw.registrationNumber, 30)
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '');
+    const ownerName = cleanTextField(raw.ownerName, 120);
+    const vehicleModel = cleanTextField(raw.vehicleModel, 120);
+    const vehicleClass = cleanTextField(raw.vehicleClass, 80);
+    const fuelType = cleanTextField(raw.fuelType, 40).toUpperCase();
+    const fitnessValidUpto = normalizeExtractedDate(raw.fitnessValidUpto);
+    const insuranceValidUpto = normalizeExtractedDate(raw.insuranceValidUpto);
+    const extractedData = {
+      registrationNumber,
+      ownerName,
+      vehicleModel,
+      vehicleClass,
+      fuelType,
+      fitnessValidUpto,
+      insuranceValidUpto
+    };
+    return {
+      extractedData,
+      hasMeaningfulField: Boolean(registrationNumber || ownerName)
+    };
+  }
+
+  if (documentType === 'aadhaar') {
+    const fullName = cleanTextField(raw.fullName, 120);
+    // Strict compliance: keep ONLY the last 4 digits regardless of model output
+    const digitsOnly = String(raw.aadhaarLast4 || '').replace(/\D/g, '');
+    const aadhaarLast4 = digitsOnly.length >= 4 ? digitsOnly.slice(-4) : '';
+    const dateOfBirth = normalizeExtractedDate(raw.dateOfBirth);
+    const address = cleanTextField(raw.address, 260);
+    const extractedData = { fullName, aadhaarLast4, dateOfBirth, address };
+    return {
+      extractedData,
+      hasMeaningfulField: Boolean(aadhaarLast4 || fullName)
+    };
+  }
+
+  // bank
+  const accountHolderName = cleanTextField(raw.accountHolderName, 120);
+  const accountNumber = String(raw.accountNumber || '').replace(/\D/g, '').slice(0, 22);
+  const rawIfsc = cleanTextField(raw.ifscCode, 20).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 11);
+  const ifscCode = /^[A-Z]{4}0[A-Z0-9]{6}$/.test(rawIfsc) ? rawIfsc : rawIfsc.length === 11 ? rawIfsc : '';
+  const bankName = cleanTextField(raw.bankName, 120);
+  const extractedData = { accountHolderName, accountNumber, ifscCode, bankName };
+  return {
+    extractedData,
+    hasMeaningfulField: Boolean(accountNumber || ifscCode || bankName || accountHolderName)
+  };
+}
+
+kycRouter.post('/kyc/extract-document', kycOcrRateLimiter, async (req, res) => {
+  try {
+    if (!isCsrfSafeMutation(req)) {
+      return res.status(403).json({ success: false, message: 'Cross-site request blocked.' });
+    }
+    const userSession = verifyUserTokenFromReq(req);
+    const isAdmin = verifyAdminTokenFromReq(req);
+    if (!userSession && !isAdmin) {
+      return res.status(401).json({ success: false, message: 'Please sign in to scan KYC documents.' });
+    }
+
+    let rawDocType = '';
+    let base64Data = '';
+    let mimeType = '';
+    let decodedByteLength = 0;
+
+    const contentType = String(req.headers['content-type'] || '').toLowerCase();
+    if (contentType.includes('multipart/form-data')) {
+      const rawBuf = await readRawRequestBuffer(req, MAX_OCR_MULTIPART_BYTES);
+      const parsed = parseMultipartFormData(rawBuf, String(req.headers['content-type'] || ''));
+      rawDocType = (parsed.fields.documentType || parsed.fields.document_type || '').trim().toLowerCase();
+      if (!parsed.file || !parsed.file.buffer.length) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please attach a document image file.'
+        });
+      }
+      decodedByteLength = parsed.file.buffer.length;
+      mimeType = normalizeOcrMimeType(parsed.file.mimeType || parsed.fields.mimeType || 'image/jpeg');
+      base64Data = parsed.file.buffer.toString('base64');
+    } else {
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, any>;
+      rawDocType = String(body.documentType || body.document_type || '').trim().toLowerCase();
+      const rawInput = String(
+        body.imageBase64 || body.image || body.file_base64 || body.dataUrl || ''
+      ).trim();
+      const explicitMime = normalizeOcrMimeType(body.mimeType || body.mime_type || '');
+
+      if (!rawInput) {
+        return res.status(400).json({
+          success: false,
+          message: 'Missing document image data.'
+        });
+      }
+
+      const dataUrlMatch = rawInput.match(/^data:([^;]+);base64,(.+)$/is);
+      if (dataUrlMatch) {
+        mimeType = normalizeOcrMimeType(dataUrlMatch[1]);
+        base64Data = dataUrlMatch[2].replace(/\s+/g, '');
+      } else {
+        mimeType = explicitMime || 'image/jpeg';
+        base64Data = rawInput.replace(/\s+/g, '');
+      }
+
+      try {
+        const buf = Buffer.from(base64Data, 'base64');
+        decodedByteLength = buf.length;
+      } catch {
+        return res.status(400).json({ success: false, message: 'Invalid base64 image payload.' });
+      }
+    }
+
+    if (!ALLOWED_OCR_DOC_TYPES.has(rawDocType as KycOcrDocumentType)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Unsupported documentType. Allowed values: pan, dl, rc, aadhaar, bank.'
+      });
+    }
+    const documentType = rawDocType as KycOcrDocumentType;
+
+    if (!ALLOWED_OCR_MIMES.has(mimeType)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Unsupported file format. Please upload a clear JPG, PNG, WebP, or PDF document.'
+      });
+    }
+
+    if (decodedByteLength <= 0 || decodedByteLength > MAX_OCR_DECODED_BYTES) {
+      return res.status(413).json({
+        success: false,
+        message: 'Document image must be under 5 MB. Please upload a smaller or clearer photo.'
+      });
+    }
+
+    const geminiApiKey = String(process.env.GEMINI_API_KEY || '').trim();
+    if (!geminiApiKey) {
+      return res.status(503).json({
+        success: false,
+        message: 'Document auto-scan is not configured right now. You can enter your document details manually.'
+      });
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey: geminiApiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+    });
+
+    const { prompt, responseSchema } = buildOcrSchemaAndPrompt(documentType);
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: {
+        parts: [
+          {
+            inlineData: {
+              data: base64Data,
+              mimeType
+            }
+          },
+          { text: prompt }
+        ]
+      },
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema,
+        temperature: 0.1
+      }
+    });
+
+    const rawText = String(response.text || '').trim();
+    if (!rawText) {
+      return res.status(200).json({
+        success: false,
+        unreadable: true,
+        confidence: 0,
+        extractedData: {},
+        message: 'Could not read details from this image. Please upload a clearer, well-lit photo of the document.'
+      });
+    }
+
+    let parsedJson: Record<string, any> = {};
+    try {
+      parsedJson = JSON.parse(rawText);
+    } catch {
+      return res.status(200).json({
+        success: false,
+        unreadable: true,
+        confidence: 0,
+        extractedData: {},
+        message: 'The photo appears blurry or unreadable. Please re-upload a clearer photo of the document.'
+      });
+    }
+
+    const rawConfidence = Number(parsedJson.confidence);
+    const confidence = Number.isFinite(rawConfidence)
+      ? Math.max(0, Math.min(1, Number(rawConfidence.toFixed(2))))
+      : 0;
+    const isReadable = parsedJson.isReadable !== false;
+    const { extractedData, hasMeaningfulField } = sanitizeExtractedPayload(documentType, parsedJson);
+
+    if (!isReadable || !hasMeaningfulField || confidence < 0.25) {
+      const reason = cleanTextField(parsedJson.unreadableReason, 220);
+      return res.status(200).json({
+        success: false,
+        unreadable: true,
+        confidence,
+        extractedData,
+        message:
+          reason ||
+          'This document photo looks blurry, glare-affected, or cropped. Please re-upload a clearer, well-lit photo or enter the details manually.'
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      documentType,
+      extractedData,
+      confidence
+    });
+  } catch (err: any) {
+    const statusCode = Number(err?.statusCode || err?.status || 0);
+    if (statusCode === 413 || statusCode === 400) {
+      return res.status(statusCode).json({
+        success: false,
+        message: err?.message || 'Invalid document image.'
+      });
+    }
+    if (statusCode === 429) {
+      return res.status(429).json({
+        success: false,
+        message: 'Document scanning is temporarily busy. Please try again in a few seconds or fill details manually.'
+      });
+    }
+    console.error('[kyc/extract-document] error:', err?.message || err);
+    return res.status(502).json({
+      success: false,
+      unreadable: true,
+      message: 'Could not scan this document right now. Please re-upload a clearer photo or fill in the fields manually.'
+    });
+  }
 });

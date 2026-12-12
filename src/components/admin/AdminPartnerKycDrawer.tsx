@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Building2,
+  Check,
   CheckCircle2,
+  Copy,
+  ExternalLink,
   Eye,
   FileText,
   Loader2,
@@ -23,6 +26,7 @@ import {
 import { VEHICLE_CATEGORIES } from '../../data/mockData';
 import { logisticsStore } from '../../services/store';
 import { zuggiOpsClient } from '../../services/zuggiOpsClient';
+import { GOVT_KYC_PORTAL_URLS } from '../../services/kycClient';
 import {
   sanitizeOversizedImagesInRecord,
   uploadToGoogleDrive
@@ -118,6 +122,16 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
   const [vehiclePermit, setVehiclePermit] = useState<CommercialVehicle['permitType']>('all_northeast');
 
   const [dlExpiry, setDlExpiry] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [fatherName, setFatherName] = useState('');
+  const [dlVehicleClasses, setDlVehicleClasses] = useState('');
+  const [rcOwnerName, setRcOwnerName] = useState('');
+  const [aadhaarLast4, setAadhaarLast4] = useState('');
+  const [fitnessValidUpto, setFitnessValidUpto] = useState('');
+  const [insuranceValidUpto, setInsuranceValidUpto] = useState('');
+  const [bankProofDoc, setBankProofDoc] = useState('');
+  const [activePreviewKey, setActivePreviewKey] = useState<string>('pan');
+  const [copiedField, setCopiedField] = useState<string | null>(null);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxInitialKey, setLightboxInitialKey] = useState<string | null>(null);
   const [showRejectPrompt, setShowRejectPrompt] = useState(false);
@@ -128,6 +142,36 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
     null
   );
   const [uploadingDocKey, setUploadingDocKey] = useState<DocKey | null>(null);
+
+  const handleCopyValue = async (key: string, label: string, value: string) => {
+    const clean = String(value || '').trim();
+    if (!clean) {
+      showToast(`No ${label} available to copy.`, 'info');
+      return;
+    }
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(clean);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = clean;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedField(key);
+      showToast(`${label} copied (${clean})`, 'success');
+      window.setTimeout(() => {
+        setCopiedField((prev) => (prev === key ? null : prev));
+      }, 1800);
+    } catch {
+      showToast(`Could not copy ${label}.`, 'error');
+    }
+  };
 
   useEffect(() => {
     if (!partner) return;
@@ -160,6 +204,30 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
       aadhaar: norm.aadhaarNumber
     });
     setDlExpiry(norm.dlExpiry);
+    setDateOfBirth(norm.dateOfBirth);
+    setFatherName(norm.fatherName);
+    setDlVehicleClasses(norm.dlVehicleClasses);
+    setRcOwnerName(norm.rcOwnerName);
+    setAadhaarLast4(norm.aadhaarLast4);
+    setFitnessValidUpto(norm.fitnessValidUpto);
+    setInsuranceValidUpto(norm.insuranceValidUpto);
+    setBankProofDoc(norm.bankProofDoc);
+    const firstAvailableDoc = (['pan', 'dl', 'rc', 'aadhaar', 'selfie', 'insurance'] as DocKey[]).find((k) =>
+      Boolean(
+        k === 'pan'
+          ? norm.panDoc
+          : k === 'dl'
+          ? norm.dlDoc
+          : k === 'rc'
+          ? norm.rcDoc
+          : k === 'aadhaar'
+          ? norm.aadhaarDoc
+          : k === 'selfie'
+          ? norm.selfieDoc
+          : norm.insuranceDoc
+      )
+    );
+    setActivePreviewKey(firstAvailableDoc || 'pan');
     setDocStatuses({
       dl: norm.docStatuses.dl,
       pan: norm.docStatuses.pan,
@@ -497,13 +565,26 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
     })),
     ...(vehicle?.fitnessUrl
       ? [{ key: 'fitness', label: 'Vehicle Fitness Certificate', url: normalizeDocumentUrl(vehicle.fitnessUrl) }]
+      : []),
+    ...(bankProofDoc
+      ? [{ key: 'bank', label: 'Bank Proof / Cancelled Cheque', url: normalizeDocumentUrl(bankProofDoc) }]
       : [])
   ];
+
+  const activePreviewDoc =
+    lightboxDocs.find((d) => d.key === activePreviewKey) ||
+    lightboxDocs.find((d) => Boolean(d.url)) ||
+    lightboxDocs[0];
+  const activePreviewUrl = activePreviewDoc?.url || '';
+  const activePreviewIsPdf =
+    activePreviewUrl.toLowerCase().startsWith('data:application/pdf') ||
+    activePreviewUrl.toLowerCase().endsWith('.pdf');
+  const resolvedRcNumber = (vehicleReg || docNumbers.rc || '').trim();
 
   return (
     <>
       <div className="fixed inset-0 z-[110] bg-slate-950/60 backdrop-blur-[2px] flex justify-end">
-        <div className="bg-white w-full max-w-2xl h-full flex flex-col border-l border-slate-200 shadow-2xl">
+        <div className="bg-white w-full max-w-3xl h-full flex flex-col border-l border-slate-200 shadow-2xl">
           {/* Header */}
           <div className="px-6 py-4 bg-[#111318] text-white flex items-center justify-between gap-3 shrink-0">
             <div className="min-w-0">
@@ -692,67 +773,276 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
                 </span>
               </div>
 
-              {/* Partner-Entered KYC, Bank & Fleet Identifiers Summary Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                <div>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    DL Number
-                  </div>
-                  <div className="font-mono text-xs font-bold text-slate-900 mt-0.5 break-all">
-                    {docNumbers.dl || <span className="text-slate-400 font-normal">Not entered</span>}
-                  </div>
-                  {dlExpiry && (
-                    <div className="text-[10px] font-mono text-slate-500">Exp: {dlExpiry}</div>
-                  )}
-                </div>
-                <div>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    PAN Number
-                  </div>
-                  <div className="font-mono text-xs font-bold text-slate-900 mt-0.5 break-all">
-                    {docNumbers.pan || <span className="text-slate-400 font-normal">Not entered</span>}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    Aadhaar Number
-                  </div>
-                  <div className="font-mono text-xs font-bold text-slate-900 mt-0.5 break-all">
-                    {docNumbers.aadhaar || <span className="text-slate-400 font-normal">Not entered</span>}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    Bank A/C &amp; IFSC
-                  </div>
-                  <div className="font-mono text-xs font-bold text-slate-900 mt-0.5 break-all">
-                    {accountNumber ? (
-                      <>
-                        {accountNumber}
-                        {ifscCode ? <span className="text-slate-500 font-semibold"> · {ifscCode}</span> : null}
-                      </>
-                    ) : (
-                      <span className="text-slate-400 font-normal">Not entered</span>
-                    )}
+              {/* Side-by-Side Document Preview + Extracted Fields & 1-Click Govt Portal Quick-Verify */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 overflow-hidden">
+                <div className="px-3.5 py-2.5 bg-slate-100/90 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-800">
+                    Side-by-Side KYC Visual &amp; Govt Portal Verification
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {lightboxDocs.map((d) => {
+                      const active = activePreviewDoc?.key === d.key;
+                      return (
+                        <button
+                          key={d.key}
+                          type="button"
+                          onClick={() => setActivePreviewKey(d.key)}
+                          className={`px-2 py-1 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                            active
+                              ? 'bg-[#111318] text-white'
+                              : d.url
+                              ? 'bg-white border border-slate-200 text-slate-700 hover:border-slate-400'
+                              : 'bg-slate-100 text-slate-400 border border-transparent'
+                          }`}
+                        >
+                          {d.key.toUpperCase()}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
-                <div>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    Vehicle No. (RC)
+
+                <div className="p-3.5 grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+                  {/* Left: Uploaded Document Preview */}
+                  <div className="md:col-span-5 space-y-2">
+                    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden aspect-[4/3] flex items-center justify-center relative">
+                      {!activePreviewUrl ? (
+                        <div className="text-center p-4 text-[11px] text-slate-400 space-y-1">
+                          <FileText className="w-6 h-6 mx-auto opacity-50" />
+                          <div>{activePreviewDoc?.label || 'Document'} not uploaded</div>
+                        </div>
+                      ) : activePreviewIsPdf ? (
+                        <div className="text-center p-4 space-y-2">
+                          <FileText className="w-8 h-8 mx-auto text-slate-500" />
+                          <div className="text-[11px] font-semibold text-slate-700">
+                            {activePreviewDoc?.label} (PDF)
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openLightboxFor(activePreviewDoc?.key || null)}
+                            className="px-3 py-1.5 rounded-lg bg-[#111318] text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            Open Full Preview
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openLightboxFor(activePreviewDoc?.key || null)}
+                          className="w-full h-full cursor-zoom-in group relative"
+                          title="Click to zoom & rotate"
+                        >
+                          <img
+                            src={activePreviewUrl}
+                            alt={activePreviewDoc?.label || 'Uploaded KYC document'}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-contain bg-slate-950/5"
+                          />
+                          <span className="absolute bottom-2 right-2 px-2 py-1 rounded-md bg-black/75 text-white text-[10px] font-semibold inline-flex items-center gap-1 opacity-90 group-hover:opacity-100">
+                            <Eye className="w-3 h-3" />
+                            Zoom
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 px-0.5">
+                      <span className="font-semibold truncate">{activePreviewDoc?.label}</span>
+                      {activePreviewUrl && (
+                        <button
+                          type="button"
+                          onClick={() => openLightboxFor(activePreviewDoc?.key || null)}
+                          className="text-[#E83E83] hover:underline font-semibold cursor-pointer shrink-0"
+                        >
+                          Full View
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="font-mono text-xs font-bold text-slate-900 mt-0.5 break-all">
-                    {vehicleReg || docNumbers.rc || (
-                      <span className="text-slate-400 font-normal">Not entered</span>
-                    )}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    Category &amp; Capacity
-                  </div>
-                  <div className="text-xs font-bold text-slate-900 mt-0.5 truncate">
-                    {selectedCategoryMeta?.name || vehicleCategory}
-                    {vehicleCapacityTons ? ` · ${vehicleCapacityTons}T` : ''}
+
+                  {/* Right: Extracted Fields + Copy + Direct Govt Portal Verify Links */}
+                  <div className="md:col-span-7 space-y-2.5">
+                    {/* Identity Row: Name & DOB */}
+                    <div className="grid grid-cols-2 gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          Name
+                        </div>
+                        <div className="text-xs font-bold text-slate-900 mt-0.5 truncate">
+                          {name || <span className="text-slate-400 font-normal">Not entered</span>}
+                        </div>
+                        {fatherName && (
+                          <div className="text-[10px] text-slate-500 truncate">S/O: {fatherName}</div>
+                        )}
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          DOB
+                        </div>
+                        <div className="font-mono text-xs font-bold text-slate-900 mt-0.5">
+                          {dateOfBirth || <span className="text-slate-400 font-normal">Not extracted</span>}
+                        </div>
+                        {aadhaarLast4 && (
+                          <div className="text-[10px] font-mono text-slate-500">
+                            Aadhaar: •••• {aadhaarLast4}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* PAN Verification Card */}
+                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          PAN No
+                        </div>
+                        <div className="font-mono text-xs font-bold text-slate-900 mt-0.5 break-all">
+                          {docNumbers.pan || <span className="text-slate-400 font-normal">Not entered</span>}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={!docNumbers.pan}
+                          onClick={() => void handleCopyValue('pan', 'PAN Number', docNumbers.pan)}
+                          className="px-2 py-1 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 text-[11px] font-semibold text-slate-800 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          {copiedField === 'pan' ? (
+                            <Check className="w-3 h-3 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-3 h-3 text-slate-500" />
+                          )}
+                          <span>{copiedField === 'pan' ? 'Copied' : 'Copy'}</span>
+                        </button>
+                        <a
+                          href={GOVT_KYC_PORTAL_URLS.pan}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[11px] font-bold inline-flex items-center gap-1"
+                        >
+                          <span>Verify on Govt Portal</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    </div>
+
+                    {/* Driving Licence Verification Card */}
+                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          DL No
+                        </div>
+                        <div className="font-mono text-xs font-bold text-slate-900 mt-0.5 break-all">
+                          {docNumbers.dl || <span className="text-slate-400 font-normal">Not entered</span>}
+                        </div>
+                        {(dlExpiry || dlVehicleClasses) && (
+                          <div className="text-[10px] font-mono text-slate-500">
+                            {dlExpiry ? `Valid upto: ${dlExpiry}` : ''}
+                            {dlExpiry && dlVehicleClasses ? ' · ' : ''}
+                            {dlVehicleClasses || ''}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={!docNumbers.dl}
+                          onClick={() => void handleCopyValue('dl', 'DL Number', docNumbers.dl)}
+                          className="px-2 py-1 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 text-[11px] font-semibold text-slate-800 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          {copiedField === 'dl' ? (
+                            <Check className="w-3 h-3 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-3 h-3 text-slate-500" />
+                          )}
+                          <span>{copiedField === 'dl' ? 'Copied' : 'Copy'}</span>
+                        </button>
+                        <a
+                          href={GOVT_KYC_PORTAL_URLS.dl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[11px] font-bold inline-flex items-center gap-1"
+                        >
+                          <span>Verify on Govt Portal</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    </div>
+
+                    {/* Vehicle RC Verification Card */}
+                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          RC No &amp; RC Owner Name
+                        </div>
+                        <div className="font-mono text-xs font-bold text-slate-900 mt-0.5 break-all">
+                          {resolvedRcNumber || <span className="text-slate-400 font-normal">Not entered</span>}
+                        </div>
+                        <div className="text-[10px] text-slate-600 truncate">
+                          Owner: <strong>{rcOwnerName || 'Not extracted'}</strong>
+                          {vehicleModel ? ` · ${vehicleModel}` : ''}
+                        </div>
+                        {(fitnessValidUpto || insuranceValidUpto) && (
+                          <div className="text-[10px] font-mono text-slate-500">
+                            {fitnessValidUpto ? `Fitness: ${fitnessValidUpto}` : ''}
+                            {fitnessValidUpto && insuranceValidUpto ? ' · ' : ''}
+                            {insuranceValidUpto ? `Ins: ${insuranceValidUpto}` : ''}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={!resolvedRcNumber}
+                          onClick={() => void handleCopyValue('rc', 'RC Number', resolvedRcNumber)}
+                          className="px-2 py-1 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 text-[11px] font-semibold text-slate-800 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          {copiedField === 'rc' ? (
+                            <Check className="w-3 h-3 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-3 h-3 text-slate-500" />
+                          )}
+                          <span>{copiedField === 'rc' ? 'Copied' : 'Copy'}</span>
+                        </button>
+                        <a
+                          href={GOVT_KYC_PORTAL_URLS.rc}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[11px] font-bold inline-flex items-center gap-1"
+                        >
+                          <span>Verify on Govt Portal</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    </div>
+
+                    {/* Bank Summary Row */}
+                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          Bank A/C &amp; IFSC
+                        </div>
+                        <div className="font-mono font-bold text-slate-900 mt-0.5 break-all">
+                          {accountNumber ? (
+                            <>
+                              {accountNumber}
+                              {ifscCode ? <span className="text-slate-500 font-semibold"> · {ifscCode}</span> : null}
+                            </>
+                          ) : (
+                            <span className="text-slate-400 font-normal">Not entered</span>
+                          )}
+                        </div>
+                      </div>
+                      {bankProofDoc && (
+                        <button
+                          type="button"
+                          onClick={() => openLightboxFor('bank')}
+                          className="px-2 py-1 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-800 inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <Eye className="w-3 h-3 text-slate-500" />
+                          <span>Bank Proof</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1252,11 +1542,16 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
         documents={lightboxDocs}
         initialDocKey={lightboxInitialKey}
         kycNumbers={{
+          partnerName: name,
+          dateOfBirth,
+          fatherName,
           dl: docNumbers.dl,
           dlExpiry,
+          dlVehicleClasses,
           pan: docNumbers.pan,
-          aadhaar: docNumbers.aadhaar,
+          aadhaar: aadhaarLast4 ? `XXXX XXXX ${aadhaarLast4}` : docNumbers.aadhaar,
           rc: vehicleReg || docNumbers.rc,
+          rcOwnerName,
           bankAccount: accountNumber,
           ifsc: ifscCode
         }}

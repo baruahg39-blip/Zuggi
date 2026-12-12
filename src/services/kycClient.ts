@@ -467,5 +467,135 @@ export const kycClient = {
       `/api/kyc/admin/documents/${scope}/${encodeURIComponent(docId)}/provider-verify`,
       { method: 'POST', body: JSON.stringify({}) }
     );
+  },
+
+  async extractDocument(
+    file: File,
+    documentType: KycOcrDocumentType
+  ): Promise<KycExtractDocumentResponse> {
+    const { imageBase64, mimeType } = await prepareFileForOcr(file);
+    const headers: Record<string, string> = {
+      ...logisticsStore.buildAuthHeaders(true),
+      'Content-Type': 'application/json'
+    };
+    const resp = await fetch('/api/kyc/extract-document', {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: JSON.stringify({
+        documentType,
+        imageBase64,
+        mimeType
+      })
+    });
+    const data = (await resp.json().catch(() => ({
+      success: false,
+      unreadable: true,
+      message: 'Could not read document details right now. Please try again or enter manually.'
+    }))) as KycExtractDocumentResponse;
+
+    if (!resp.ok && !data.unreadable) {
+      return {
+        success: false,
+        unreadable: true,
+        confidence: 0,
+        extractedData: {},
+        message: data.message || `Document scan failed (${resp.status}). You can enter details manually.`
+      };
+    }
+    return data;
   }
 };
+
+export type KycOcrDocumentType = 'pan' | 'dl' | 'rc' | 'aadhaar' | 'bank';
+
+export interface PanOcrData {
+  fullName?: string;
+  panNumber?: string;
+  dateOfBirth?: string;
+  fatherName?: string;
+}
+
+export interface DlOcrData {
+  fullName?: string;
+  dlNumber?: string;
+  dateOfBirth?: string;
+  validUpto?: string;
+  vehicleClasses?: string;
+}
+
+export interface RcOcrData {
+  registrationNumber?: string;
+  ownerName?: string;
+  vehicleModel?: string;
+  vehicleClass?: string;
+  fuelType?: string;
+  fitnessValidUpto?: string;
+  insuranceValidUpto?: string;
+}
+
+export interface AadhaarOcrData {
+  fullName?: string;
+  aadhaarLast4?: string;
+  dateOfBirth?: string;
+  address?: string;
+}
+
+export interface BankOcrData {
+  accountHolderName?: string;
+  accountNumber?: string;
+  ifscCode?: string;
+  bankName?: string;
+}
+
+export interface KycExtractDocumentResponse {
+  success: boolean;
+  documentType?: KycOcrDocumentType;
+  extractedData?: PanOcrData & DlOcrData & RcOcrData & AadhaarOcrData & BankOcrData & Record<string, string>;
+  confidence?: number;
+  unreadable?: boolean;
+  message?: string;
+}
+
+export const GOVT_KYC_PORTAL_URLS = {
+  pan: 'https://eportal.incometax.gov.in/iec/foservices/#/pre-login/verifyYourPAN',
+  dl: 'https://parivahan.gov.in/rcdlstatus/?pur_cd=101',
+  rc: 'https://parivahan.gov.in/rcdlstatus/?pur_cd=102'
+} as const;
+
+async function prepareFileForOcr(file: File): Promise<{ imageBase64: string; mimeType: string }> {
+  const rawMime = String(file.type || '').toLowerCase();
+  if (rawMime === 'application/pdf') {
+    const dataUrl = await fileToDataUrl(file);
+    return { imageBase64: dataUrl, mimeType: 'application/pdf' };
+  }
+  const dataUrl = await fileToDataUrl(file);
+  if (!rawMime.startsWith('image/') || rawMime.includes('svg')) {
+    return { imageBase64: dataUrl, mimeType: rawMime || 'image/jpeg' };
+  }
+  // Resize oversized camera photos to max 1600px JPEG @ 0.86 for crisp OCR & fast upload
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Invalid image'));
+      el.src = dataUrl;
+    });
+    const maxDim = 1600;
+    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+    if (scale === 1 && file.size <= 1.5 * 1024 * 1024 && (rawMime === 'image/jpeg' || rawMime === 'image/png' || rawMime === 'image/webp')) {
+      return { imageBase64: dataUrl, mimeType: rawMime };
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { imageBase64: dataUrl, mimeType: rawMime };
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return { imageBase64: canvas.toDataURL('image/jpeg', 0.86), mimeType: 'image/jpeg' };
+  } catch {
+    return { imageBase64: dataUrl, mimeType: rawMime || 'image/jpeg' };
+  }
+}

@@ -2,7 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
+  Check,
   CheckCircle2,
+  Copy,
+  ExternalLink,
   Eye,
   FileCheck2,
   History,
@@ -19,6 +22,7 @@ import {
 import {
   kycClient,
   syncKycNotificationsToStore,
+  GOVT_KYC_PORTAL_URLS,
   PARTNER_DOC_LABELS,
   VEHICLE_DOC_LABELS,
   type AdminKycOverviewResponse,
@@ -60,8 +64,34 @@ export const AdminKycVerificationPanel: React.FC = () => {
   const [remarks, setRemarks] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // Signed Document Viewer
+  // Signed Document Viewer & Copy state
   const [viewerModal, setViewerModal] = useState<{ url: string; fileName: string; mimeType: string } | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const handleCopyNumber = async (key: string, label: string, value?: string | null) => {
+    const clean = String(value || '').trim();
+    if (!clean) return;
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(clean);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = clean;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedId(key);
+      showToast(`${label} copied (${clean})`, 'success');
+      window.setTimeout(() => setCopiedId((prev) => (prev === key ? null : prev)), 1600);
+    } catch {
+      showToast(`Could not copy ${label}.`, 'error');
+    }
+  };
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -337,11 +367,59 @@ export const AdminKycVerificationPanel: React.FC = () => {
                       )}
                     </div>
                     <p className="text-gray-600">
-                      Phone: <strong>{profile.mobile_number}</strong> • PAN: <span className="font-mono">{profile.pan_number || '—'}</span>
-                      {profile.driving_licence_number && ` • DL: ${profile.driving_licence_number} (${profile.driving_licence_class || ''})`}
+                      Phone: <strong>{profile.mobile_number}</strong>
+                      {profile.date_of_birth && ` • DOB: ${profile.date_of_birth}`}
                       {profile.legal_business_name && ` • Business: ${profile.legal_business_name}`}
                       {profile.gst_registered && profile.gstin ? ` • GSTIN: ${profile.gstin}` : profile.partner_type === 'fleet_partner' ? ' • GST: Unregistered / Exempt' : ''}
                     </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {profile.pan_number && (
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200">
+                          <span className="text-slate-500 font-semibold">PAN:</span>
+                          <span className="font-mono font-bold text-[#171318]">{profile.pan_number}</span>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyNumber(`pan-${profile.id}`, 'PAN', profile.pan_number)}
+                            className="text-slate-600 hover:text-slate-900 inline-flex items-center gap-0.5 font-semibold cursor-pointer"
+                          >
+                            {copiedId === `pan-${profile.id}` ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                            <span>{copiedId === `pan-${profile.id}` ? 'Copied' : 'Copy'}</span>
+                          </button>
+                          <a
+                            href={GOVT_KYC_PORTAL_URLS.pan}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="ml-1 text-indigo-700 hover:underline font-bold inline-flex items-center gap-0.5"
+                          >
+                            <span>Verify on Govt Portal</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
+                      )}
+                      {profile.driving_licence_number && (
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200">
+                          <span className="text-slate-500 font-semibold">DL:</span>
+                          <span className="font-mono font-bold text-[#171318]">{profile.driving_licence_number}</span>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyNumber(`dl-${profile.id}`, 'DL', profile.driving_licence_number)}
+                            className="text-slate-600 hover:text-slate-900 inline-flex items-center gap-0.5 font-semibold cursor-pointer"
+                          >
+                            {copiedId === `dl-${profile.id}` ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                            <span>{copiedId === `dl-${profile.id}` ? 'Copied' : 'Copy'}</span>
+                          </button>
+                          <a
+                            href={GOVT_KYC_PORTAL_URLS.dl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="ml-1 text-indigo-700 hover:underline font-bold inline-flex items-center gap-0.5"
+                          >
+                            <span>Verify on Govt Portal</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
+                      )}
+                    </div>
                     <p className="text-[11px] text-gray-500">
                       Address: {profile.address} • Linked Vehicles: <strong>{partnerVehs.length}</strong> (verified independently)
                     </p>
@@ -495,6 +573,23 @@ export const AdminKycVerificationPanel: React.FC = () => {
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-base font-black font-mono text-[#171318]">{veh.registration_number}</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyNumber(`rc-${veh.id}`, 'RC Number', veh.registration_number)}
+                        className="px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedId === `rc-${veh.id}` ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedId === `rc-${veh.id}` ? 'Copied' : 'Copy'}</span>
+                      </button>
+                      <a
+                        href={GOVT_KYC_PORTAL_URLS.rc}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[11px] font-bold inline-flex items-center gap-1"
+                      >
+                        <span>Verify on Govt Portal</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
                       <span className={`px-2.5 py-0.5 rounded-md border font-bold ${STATUS_BADGE[veh.approval_status]}`}>
                         {veh.approval_status}
                       </span>
@@ -505,7 +600,7 @@ export const AdminKycVerificationPanel: React.FC = () => {
                       )}
                     </div>
                     <p className="text-gray-500 mt-0.5">
-                      Partner User: <span className="font-mono">{veh.user_id}</span> • Category: {veh.vehicle_category} • Owner on RC: {veh.owner_name_on_rc || '—'}
+                      Partner User: <span className="font-mono">{veh.user_id}</span> • Category: {veh.vehicle_category} • Owner on RC: <strong>{veh.owner_name_on_rc || '—'}</strong>
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 flex-wrap">

@@ -22,17 +22,19 @@ import {
   Navigation,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Truck,
   Upload,
   UserCheck,
   X
 } from 'lucide-react';
-import type { CommercialVehicle, User, VehicleCategoryType } from '../../types';
+import type { CommercialVehicle, KycExtractedDocumentFields, User, VehicleCategoryType } from '../../types';
 import { logisticsStore } from '../../services/store';
 import {
   sanitizeOversizedImagesInRecord,
   uploadToGoogleDrive
 } from '../../services/driveUpload';
+import { kycClient, type KycExtractDocumentResponse, type KycOcrDocumentType } from '../../services/kycClient';
 import { showToast } from '../shared/Toast';
 import {
   PARTNER_OPERATING_HUBS,
@@ -164,15 +166,48 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
   const initialKyc = extractPartnerKycFields(liveUser, existingVehicle);
   const [panNumber, setPanNumber] = useState<string>(initialKyc.pan);
   const [panUrl, setPanUrl] = useState<string>(initialKyc.panUrl);
+  const [dateOfBirth, setDateOfBirth] = useState<string>(
+    liveUser.dateOfBirth ||
+      liveUser.kycExtractedData?.pan?.dateOfBirth ||
+      liveUser.kycExtractedData?.dl?.dateOfBirth ||
+      ''
+  );
+  const [fatherName, setFatherName] = useState<string>(
+    liveUser.fatherName || liveUser.kycExtractedData?.pan?.fatherName || ''
+  );
   const [aadhaarNumber, setAadhaarNumber] = useState<string>(initialKyc.aadhaarNumber);
+  const [aadhaarLast4, setAadhaarLast4] = useState<string>(
+    liveUser.aadhaarLast4 || liveUser.kycExtractedData?.aadhaar?.aadhaarLast4 || ''
+  );
   const [aadhaarUrl, setAadhaarUrl] = useState<string>(initialKyc.aadhaarUrl);
   const [dlNumber, setDlNumber] = useState<string>(initialKyc.dlNumber);
   const [dlExpiry, setDlExpiry] = useState<string>(initialKyc.dlExpiry);
+  const [dlVehicleClasses, setDlVehicleClasses] = useState<string>(
+    liveUser.dlVehicleClasses || liveUser.kycExtractedData?.dl?.vehicleClasses || ''
+  );
   const [dlUrl, setDlUrl] = useState<string>(initialKyc.dlUrl);
 
   // Step 3: Vehicle Details & Documents
   const [vehicleNumber, setVehicleNumber] = useState<string>(
     existingVehicle?.vehicleNumber || existingVehicle?.registrationNumber || initialKyc.rcNumber || ''
+  );
+  const [rcOwnerName, setRcOwnerName] = useState<string>(
+    existingVehicle?.ownerNameOnRc || liveUser.kycExtractedData?.rc?.ownerName || ''
+  );
+  const [vehicleModel, setVehicleModel] = useState<string>(
+    existingVehicle?.modelName || liveUser.kycExtractedData?.rc?.vehicleModel || ''
+  );
+  const [vehicleClass, setVehicleClass] = useState<string>(
+    existingVehicle?.vehicleClass || liveUser.kycExtractedData?.rc?.vehicleClass || ''
+  );
+  const [rcFuelType, setRcFuelType] = useState<string>(
+    liveUser.kycExtractedData?.rc?.fuelType || existingVehicle?.fuelType || ''
+  );
+  const [fitnessValidUpto, setFitnessValidUpto] = useState<string>(
+    existingVehicle?.fitnessValidUpto || liveUser.kycExtractedData?.rc?.fitnessValidUpto || ''
+  );
+  const [insuranceValidUpto, setInsuranceValidUpto] = useState<string>(
+    existingVehicle?.insuranceValidUpto || liveUser.kycExtractedData?.rc?.insuranceValidUpto || ''
   );
   const [vehicleTypeLabel, setVehicleTypeLabel] = useState<string>(() => {
     if (existingVehicle?.vehicleTypeLabel) return existingVehicle.vehicleTypeLabel;
@@ -184,9 +219,9 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
     if (existingVehicle?.capacityKg) return String(Number((existingVehicle.capacityKg / 1000).toFixed(1)));
     return '6.5';
   });
-  const [rcUrl, setRcUrl] = useState<string>(existingVehicle?.rcUrl || '');
-  const [insuranceUrl, setInsuranceUrl] = useState<string>(existingVehicle?.insuranceUrl || '');
-  const [fitnessUrl, setFitnessUrl] = useState<string>(existingVehicle?.fitnessUrl || '');
+  const [rcUrl, setRcUrl] = useState<string>(existingVehicle?.rcUrl || liveUser.rcUrl || '');
+  const [insuranceUrl, setInsuranceUrl] = useState<string>(existingVehicle?.insuranceUrl || liveUser.insuranceUrl || '');
+  const [fitnessUrl, setFitnessUrl] = useState<string>(existingVehicle?.fitnessUrl || liveUser.fitnessUrl || '');
 
   // Step 4: Live Selfie Verification
   const [selfieUrl, setSelfieUrl] = useState<string>(liveUser.selfieUrl || '');
@@ -196,6 +231,7 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
   const streamRef = useRef<MediaStream | null>(null);
 
   // Step 5: Bank Account & Payout Details
+  const [bankProofUrl, setBankProofUrl] = useState<string>(liveUser.bankProofUrl || '');
   const [accountHolderName, setAccountHolderName] = useState<string>(
     liveUser.bankDetails?.accountHolderName || liveUser.name || ''
   );
@@ -220,6 +256,14 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
   const [acceptedCommissionAndPod, setAcceptedCommissionAndPod] = useState<boolean>(
     Boolean(liveUser.agreementAccepted)
   );
+
+  // AI Document OCR Auto-Fill State
+  const [kycExtractedData, setKycExtractedData] = useState<KycExtractedDocumentFields>(
+    liveUser.kycExtractedData || {}
+  );
+  const [scanningField, setScanningField] = useState<string | null>(null);
+  const [autoFilledDocs, setAutoFilledDocs] = useState<Record<string, boolean>>({});
+  const [scanWarnings, setScanWarnings] = useState<Record<string, string>>({});
 
   // UI & Save States
   const [savingStep, setSavingStep] = useState<boolean>(false);
@@ -572,7 +616,188 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
     rc: 'RC',
     insurance: 'Insurance',
     fitness: 'Fitness',
+    bank: 'BankProof',
     selfie: 'Selfie'
+  };
+
+  const OCR_SUPPORTED_FIELDS = new Set<KycOcrDocumentType>(['pan', 'aadhaar', 'dl', 'rc', 'bank']);
+
+  const applyExtractedOcrFields = (
+    docType: KycOcrDocumentType,
+    data: Record<string, string>,
+    confidence?: number
+  ) => {
+    const scannedAt = new Date().toISOString();
+    let populatedCount = 0;
+
+    if (docType === 'pan') {
+      if (data.panNumber) {
+        setPanNumber(data.panNumber.toUpperCase());
+        populatedCount++;
+      }
+      if (data.fullName) {
+        setFullName(data.fullName);
+        populatedCount++;
+      }
+      if (data.dateOfBirth) {
+        setDateOfBirth(data.dateOfBirth);
+        populatedCount++;
+      }
+      if (data.fatherName) {
+        setFatherName(data.fatherName);
+        populatedCount++;
+      }
+      setKycExtractedData((prev) => ({
+        ...prev,
+        pan: {
+          fullName: data.fullName || prev.pan?.fullName,
+          panNumber: data.panNumber || prev.pan?.panNumber,
+          dateOfBirth: data.dateOfBirth || prev.pan?.dateOfBirth,
+          fatherName: data.fatherName || prev.pan?.fatherName,
+          confidence,
+          scannedAt
+        }
+      }));
+    } else if (docType === 'dl') {
+      if (data.dlNumber) {
+        setDlNumber(data.dlNumber.toUpperCase());
+        populatedCount++;
+      }
+      if (data.validUpto) {
+        setDlExpiry(data.validUpto);
+        populatedCount++;
+      }
+      if (data.vehicleClasses) {
+        setDlVehicleClasses(data.vehicleClasses);
+        populatedCount++;
+      }
+      if (data.dateOfBirth && !dateOfBirth) {
+        setDateOfBirth(data.dateOfBirth);
+        populatedCount++;
+      }
+      if (data.fullName && !fullName.trim()) {
+        setFullName(data.fullName);
+        populatedCount++;
+      }
+      setKycExtractedData((prev) => ({
+        ...prev,
+        dl: {
+          fullName: data.fullName || prev.dl?.fullName,
+          dlNumber: data.dlNumber || prev.dl?.dlNumber,
+          dateOfBirth: data.dateOfBirth || prev.dl?.dateOfBirth,
+          validUpto: data.validUpto || prev.dl?.validUpto,
+          vehicleClasses: data.vehicleClasses || prev.dl?.vehicleClasses,
+          confidence,
+          scannedAt
+        }
+      }));
+    } else if (docType === 'rc') {
+      if (data.registrationNumber) {
+        setVehicleNumber(data.registrationNumber.toUpperCase());
+        populatedCount++;
+      }
+      if (data.ownerName) {
+        setRcOwnerName(data.ownerName);
+        populatedCount++;
+      }
+      if (data.vehicleModel) {
+        setVehicleModel(data.vehicleModel);
+        populatedCount++;
+      }
+      if (data.vehicleClass) {
+        setVehicleClass(data.vehicleClass);
+        populatedCount++;
+      }
+      if (data.fuelType) {
+        setRcFuelType(data.fuelType);
+        populatedCount++;
+      }
+      if (data.fitnessValidUpto) {
+        setFitnessValidUpto(data.fitnessValidUpto);
+        populatedCount++;
+      }
+      if (data.insuranceValidUpto) {
+        setInsuranceValidUpto(data.insuranceValidUpto);
+        populatedCount++;
+      }
+      setKycExtractedData((prev) => ({
+        ...prev,
+        rc: {
+          registrationNumber: data.registrationNumber || prev.rc?.registrationNumber,
+          ownerName: data.ownerName || prev.rc?.ownerName,
+          vehicleModel: data.vehicleModel || prev.rc?.vehicleModel,
+          vehicleClass: data.vehicleClass || prev.rc?.vehicleClass,
+          fuelType: data.fuelType || prev.rc?.fuelType,
+          fitnessValidUpto: data.fitnessValidUpto || prev.rc?.fitnessValidUpto,
+          insuranceValidUpto: data.insuranceValidUpto || prev.rc?.insuranceValidUpto,
+          confidence,
+          scannedAt
+        }
+      }));
+    } else if (docType === 'aadhaar') {
+      if (data.aadhaarLast4) {
+        setAadhaarLast4(data.aadhaarLast4);
+        populatedCount++;
+      }
+      if (data.fullName && !fullName.trim()) {
+        setFullName(data.fullName);
+        populatedCount++;
+      }
+      if (data.dateOfBirth && !dateOfBirth) {
+        setDateOfBirth(data.dateOfBirth);
+        populatedCount++;
+      }
+      setKycExtractedData((prev) => ({
+        ...prev,
+        aadhaar: {
+          fullName: data.fullName || prev.aadhaar?.fullName,
+          aadhaarLast4: data.aadhaarLast4 || prev.aadhaar?.aadhaarLast4,
+          dateOfBirth: data.dateOfBirth || prev.aadhaar?.dateOfBirth,
+          address: data.address || prev.aadhaar?.address,
+          confidence,
+          scannedAt
+        }
+      }));
+    } else if (docType === 'bank') {
+      if (data.accountHolderName) {
+        setAccountHolderName(data.accountHolderName);
+        populatedCount++;
+      }
+      if (data.accountNumber) {
+        setAccountNumber(data.accountNumber);
+        setConfirmAccountNumber(data.accountNumber);
+        populatedCount++;
+      }
+      if (data.ifscCode) {
+        setIfscCode(data.ifscCode.toUpperCase());
+        populatedCount++;
+      }
+      if (data.bankName) {
+        setBankName(data.bankName);
+        populatedCount++;
+      }
+      setKycExtractedData((prev) => ({
+        ...prev,
+        bank: {
+          accountHolderName: data.accountHolderName || prev.bank?.accountHolderName,
+          accountNumber: data.accountNumber || prev.bank?.accountNumber,
+          ifscCode: data.ifscCode || prev.bank?.ifscCode,
+          bankName: data.bankName || prev.bank?.bankName,
+          confidence,
+          scannedAt
+        }
+      }));
+    }
+
+    if (populatedCount > 0) {
+      setAutoFilledDocs((prev) => ({ ...prev, [docType]: true }));
+      setScanWarnings((prev) => {
+        const next = { ...prev };
+        delete next[docType];
+        return next;
+      });
+    }
+    return populatedCount;
   };
 
   const handlePhotoSelect = async (
@@ -583,26 +808,87 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
     if (!file) return;
     setStepError('');
     setUploadingField(fieldKey);
+    const shouldScanOcr = OCR_SUPPORTED_FIELDS.has(fieldKey as KycOcrDocumentType);
+    if (shouldScanOcr) {
+      setScanningField(fieldKey);
+      setScanWarnings((prev) => {
+        const next = { ...prev };
+        delete next[fieldKey];
+        return next;
+      });
+    }
+
     try {
       const docTag = DOC_FILENAME_LABEL[fieldKey] || fieldKey.toUpperCase();
       const fileName = `${partnerCode}_${docTag}.jpg`;
-      const result = await uploadToGoogleDrive(file, {
+
+      const uploadPromise = uploadToGoogleDrive(file, {
         folder: 'Partner_KYC',
         fileName
       });
-      setter(result.url);
-      showToast(
-        result.uploadedToDrive
-          ? `${docTag} uploaded securely to Google Drive.`
-          : `${docTag} compressed and attached.`,
-        'success'
-      );
+
+      const ocrPromise: Promise<KycExtractDocumentResponse | null> = shouldScanOcr
+        ? kycClient
+            .extractDocument(file, fieldKey as KycOcrDocumentType)
+            .catch((): KycExtractDocumentResponse => ({
+              success: false,
+              documentType: fieldKey as KycOcrDocumentType,
+              extractedData: {},
+              confidence: 0,
+              unreadable: true,
+              message: 'Could not scan this photo automatically. You can re-upload a clearer photo or enter details manually.'
+            }))
+        : Promise.resolve(null);
+
+      const [uploadOutcome, ocrOutcome] = await Promise.allSettled([uploadPromise, ocrPromise]);
+
+      if (uploadOutcome.status === 'fulfilled') {
+        const result = uploadOutcome.value;
+        setter(result.url);
+        if (!shouldScanOcr) {
+          showToast(
+            result.uploadedToDrive
+              ? `${docTag} uploaded securely to Google Drive.`
+              : `${docTag} compressed and attached.`,
+            'success'
+          );
+        }
+      } else {
+        const msg = uploadOutcome.reason?.message || 'Could not process image file.';
+        setStepError(msg);
+        showToast(msg, 'error');
+      }
+
+      if (shouldScanOcr && ocrOutcome.status === 'fulfilled' && ocrOutcome.value) {
+        const res = ocrOutcome.value;
+        if (res.success && res.extractedData) {
+          const filled = applyExtractedOcrFields(
+            fieldKey as KycOcrDocumentType,
+            res.extractedData,
+            res.confidence
+          );
+          if (filled > 0) {
+            showToast(`${docTag} details auto-filled — please verify before continuing.`, 'success');
+          } else {
+            const msg = `${docTag} uploaded. Could not read text clearly — please fill fields manually or upload a clearer photo.`;
+            setScanWarnings((prev) => ({ ...prev, [fieldKey]: msg }));
+            showToast(msg, 'info');
+          }
+        } else {
+          const warnMsg =
+            res.message ||
+            'Photo looks blurry or unreadable. Please re-upload a clearer, well-lit photo or enter details manually.';
+          setScanWarnings((prev) => ({ ...prev, [fieldKey]: warnMsg }));
+          showToast(warnMsg, 'info');
+        }
+      }
     } catch (err: any) {
       const msg = err?.message || 'Could not process image file.';
       setStepError(msg);
       showToast(msg, 'error');
     } finally {
       setUploadingField(null);
+      setScanningField(null);
     }
   };
 
@@ -701,8 +987,9 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
         return 'Please upload a clear photo of your PAN card.';
       }
       const cleanAadhaar = aadhaarNumber.replace(/\D/g, '');
-      if (cleanAadhaar.length !== 12) {
-        return 'Enter a valid 12-digit Aadhaar card number.';
+      const hasValidAadhaarLast4 = /^\d{4}$/.test(aadhaarLast4.trim());
+      if (cleanAadhaar.length !== 12 && !hasValidAadhaarLast4) {
+        return 'Enter your 12-digit Aadhaar number or upload a clear Aadhaar photo to capture the last 4 digits.';
       }
       if (!aadhaarUrl) {
         return 'Please upload a clear photo of your Aadhaar card.';
@@ -798,21 +1085,85 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
       const parsedTons = Math.max(0.5, Number(parseFloat(capacityTons) || selectedTypeObj.defaultTons));
       const bothAgreementsChecked = acceptedTermsAndPrivacy && acceptedCommissionAndPod;
 
-      // Build updated user payload for zuggi_users
+      // Build updated user payload for zuggi_users (preserving both extracted structured fields & Google Drive URLs)
+      const normalizedFuel: CommercialVehicle['fuelType'] = (() => {
+        const f = rcFuelType.trim().toLowerCase();
+        if (f.includes('cng')) return 'cng';
+        if (f.includes('ev') || f.includes('elec')) return 'ev';
+        if (f.includes('petrol')) return 'petrol';
+        return 'diesel';
+      })();
+
+      const mergedExtractedData: KycExtractedDocumentFields = {
+        ...kycExtractedData,
+        pan: {
+          ...(kycExtractedData.pan || {}),
+          fullName: fullName.trim() || kycExtractedData.pan?.fullName,
+          panNumber: cleanPan || kycExtractedData.pan?.panNumber,
+          dateOfBirth: dateOfBirth || kycExtractedData.pan?.dateOfBirth,
+          fatherName: fatherName.trim() || kycExtractedData.pan?.fatherName
+        },
+        dl: {
+          ...(kycExtractedData.dl || {}),
+          fullName: fullName.trim() || kycExtractedData.dl?.fullName,
+          dlNumber: cleanDl || kycExtractedData.dl?.dlNumber,
+          dateOfBirth: dateOfBirth || kycExtractedData.dl?.dateOfBirth,
+          validUpto: dlExpiry || kycExtractedData.dl?.validUpto,
+          vehicleClasses: dlVehicleClasses.trim() || kycExtractedData.dl?.vehicleClasses
+        },
+        rc: {
+          ...(kycExtractedData.rc || {}),
+          registrationNumber: cleanReg || kycExtractedData.rc?.registrationNumber,
+          ownerName: rcOwnerName.trim() || kycExtractedData.rc?.ownerName,
+          vehicleModel: vehicleModel.trim() || kycExtractedData.rc?.vehicleModel,
+          vehicleClass: vehicleClass.trim() || kycExtractedData.rc?.vehicleClass,
+          fuelType: rcFuelType.trim() || kycExtractedData.rc?.fuelType,
+          fitnessValidUpto: fitnessValidUpto || kycExtractedData.rc?.fitnessValidUpto,
+          insuranceValidUpto: insuranceValidUpto || kycExtractedData.rc?.insuranceValidUpto
+        },
+        aadhaar: {
+          ...(kycExtractedData.aadhaar || {}),
+          fullName: fullName.trim() || kycExtractedData.aadhaar?.fullName,
+          aadhaarLast4:
+            aadhaarLast4.trim() ||
+            (cleanAadhaar.length >= 4 ? cleanAadhaar.slice(-4) : kycExtractedData.aadhaar?.aadhaarLast4),
+          dateOfBirth: dateOfBirth || kycExtractedData.aadhaar?.dateOfBirth
+        },
+        bank: {
+          ...(kycExtractedData.bank || {}),
+          accountHolderName: accountHolderName.trim() || kycExtractedData.bank?.accountHolderName,
+          accountNumber: accountNumber.replace(/\s+/g, '') || kycExtractedData.bank?.accountNumber,
+          ifscCode: ifscCode.trim().toUpperCase() || kycExtractedData.bank?.ifscCode,
+          bankName: bankName.trim() || kycExtractedData.bank?.bankName
+        }
+      };
+
+      const resolvedAadhaarLast4 =
+        aadhaarLast4.trim() || (cleanAadhaar.length >= 4 ? cleanAadhaar.slice(-4) : liveUser.aadhaarLast4 || '');
+
       const updatedUser: User = {
         ...liveUser,
         partnerCode,
         name: fullName.trim() || liveUser.name,
         city: resolvedCity || liveUser.city || 'Guwahati',
         preferredRoutes,
+        dateOfBirth: dateOfBirth || liveUser.dateOfBirth,
+        fatherName: fatherName.trim() || liveUser.fatherName,
         pan: cleanPan || liveUser.pan,
         panUrl: panUrl || liveUser.panUrl,
-        aadhaarNumber: cleanAadhaar || liveUser.aadhaarNumber,
+        aadhaarNumber: cleanAadhaar || (resolvedAadhaarLast4 ? `XXXX XXXX ${resolvedAadhaarLast4}` : liveUser.aadhaarNumber),
+        aadhaarLast4: resolvedAadhaarLast4 || liveUser.aadhaarLast4,
         aadhaarUrl: aadhaarUrl || liveUser.aadhaarUrl,
         dlNumber: cleanDl || liveUser.dlNumber,
         dlExpiry: dlExpiry || liveUser.dlExpiry,
+        dlVehicleClasses: dlVehicleClasses.trim() || liveUser.dlVehicleClasses,
         dlUrl: dlUrl || liveUser.dlUrl,
         rcNumber: cleanReg || liveUser.rcNumber,
+        rcUrl: rcUrl || liveUser.rcUrl,
+        insuranceUrl: insuranceUrl || liveUser.insuranceUrl,
+        fitnessUrl: fitnessUrl || liveUser.fitnessUrl,
+        bankProofUrl: bankProofUrl || liveUser.bankProofUrl,
+        kycExtractedData: mergedExtractedData,
         selfieUrl: selfieUrl || liveUser.selfieUrl,
         avatarUrl: selfieUrl || liveUser.avatarUrl,
         devicePermissions: {
@@ -869,8 +1220,8 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
             bodyType: selectedTypeObj.bodyType,
             capacityKg: Math.round(parsedTons * 1000),
             capacityTons: parsedTons,
-            modelName: selectedTypeObj.label,
-            fuelType: 'diesel',
+            modelName: vehicleModel.trim() || selectedTypeObj.label,
+            fuelType: normalizedFuel,
             permitType: 'all_northeast',
             currentLocation: {
               lat: 26.1445,
@@ -897,7 +1248,12 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
           vehicleTypeLabel: selectedTypeObj.label,
           category: selectedTypeObj.category,
           bodyType: existingVehicle?.bodyType || selectedTypeObj.bodyType,
-          modelName: selectedTypeObj.label,
+          modelName: vehicleModel.trim() || selectedTypeObj.label,
+          fuelType: normalizedFuel,
+          ownerNameOnRc: rcOwnerName.trim() || existingVehicle?.ownerNameOnRc,
+          vehicleClass: vehicleClass.trim() || existingVehicle?.vehicleClass,
+          fitnessValidUpto: fitnessValidUpto || existingVehicle?.fitnessValidUpto,
+          insuranceValidUpto: insuranceValidUpto || existingVehicle?.insuranceValidUpto,
           capacityTons: parsedTons,
           capacityKg: Math.round(parsedTons * 1000),
           rcUrl: rcUrl || existingVehicle?.rcUrl,
@@ -1463,19 +1819,53 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
   // ============================================================================
   // VIEW B: 5-STEP PROGRESSIVE PARTNER ONBOARDING WIZARD
   // ============================================================================
+  const renderAutoFilledBadge = (docKey: string) => {
+    if (!autoFilledDocs[docKey]) return null;
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-700">
+        <Sparkles className="w-3 h-3 shrink-0" />
+        <span>Auto-filled from document — please verify</span>
+      </span>
+    );
+  };
+
   const renderDocUploadBox = (
     fieldKey: string,
     label: string,
     hint: string,
     value: string,
-    setter: (val: string) => void
+    setter: (val: string) => void,
+    optional = false
   ) => {
     const busy = uploadingField === fieldKey;
+    const isScanning = scanningField === fieldKey;
+    const supportsOcr = OCR_SUPPORTED_FIELDS.has(fieldKey as KycOcrDocumentType);
+    const scanWarning = scanWarnings[fieldKey];
+    const isAutoFilled = Boolean(autoFilledDocs[fieldKey]);
+
     return (
       <div className="space-y-2">
-        <label className="block text-xs font-semibold text-[#171318]">
-          {label} <span className="text-[#E83E83]">*</span>
-        </label>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="block text-xs font-semibold text-[#171318]">
+            {label}{' '}
+            {!optional && <span className="text-[#E83E83]">*</span>}
+            {optional && <span className="text-slate-400 font-normal">(Optional)</span>}
+          </label>
+          {supportsOcr && !isScanning && !value && (
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+              <Sparkles className="w-3 h-3 text-[#F97316]" />
+              <span>Auto-fills details on upload</span>
+            </span>
+          )}
+        </div>
+
+        {isScanning && (
+          <div className="rounded-xl border border-orange-200 bg-orange-50/80 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-semibold text-orange-900">
+            <Loader2 className="w-4 h-4 animate-spin text-[#F97316] shrink-0" />
+            <span>Scanning document details...</span>
+          </div>
+        )}
+
         {value ? (
           <div className="relative rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 flex items-center gap-3">
             <img
@@ -1487,15 +1877,21 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
             <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold text-emerald-800 flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span className="truncate">Document photo ready</span>
+                <span className="truncate">
+                  {isScanning ? 'Scanning document details...' : 'Document photo ready'}
+                </span>
               </div>
               <p className="text-[11px] text-slate-500 mt-0.5">{hint}</p>
+              {isAutoFilled && !isScanning && (
+                <div className="mt-1.5">{renderAutoFilledBadge(fieldKey)}</div>
+              )}
               <div className="mt-2 flex items-center gap-3">
                 <label className="text-xs font-semibold text-[#E83E83] hover:text-[#c72d6c] cursor-pointer">
                   Replace photo
                   <input
                     type="file"
                     accept="image/*"
+                    disabled={busy || isScanning}
                     className="sr-only"
                     onChange={(e) => {
                       void handlePhotoSelect(fieldKey, e.target.files?.[0] || null, setter);
@@ -1505,7 +1901,15 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
                 </label>
                 <button
                   type="button"
-                  onClick={() => setter('')}
+                  onClick={() => {
+                    setter('');
+                    setAutoFilledDocs((prev) => ({ ...prev, [fieldKey]: false }));
+                    setScanWarnings((prev) => {
+                      const next = { ...prev };
+                      delete next[fieldKey];
+                      return next;
+                    });
+                  }}
                   className="text-xs font-medium text-slate-500 hover:text-rose-600 cursor-pointer"
                 >
                   Remove
@@ -1515,19 +1919,23 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
           </div>
         ) : (
           <label className="flex flex-col items-center justify-center gap-1.5 min-h-[104px] px-4 py-4 rounded-xl border border-dashed border-slate-300 hover:border-[#E83E83] bg-slate-50/70 hover:bg-[#FFF5F9]/40 transition cursor-pointer text-center">
-            {busy ? (
-              <Loader2 className="w-5 h-5 animate-spin text-[#E83E83]" />
+            {busy || isScanning ? (
+              <Loader2 className="w-5 h-5 animate-spin text-[#F97316]" />
             ) : (
               <Upload className="w-5 h-5 text-slate-500" />
             )}
             <span className="text-xs font-semibold text-[#171318]">
-              {busy ? 'Optimizing photo...' : `Upload ${label}`}
+              {isScanning
+                ? 'Scanning document details...'
+                : busy
+                ? 'Uploading photo...'
+                : `Upload or Snap ${label}`}
             </span>
             <span className="text-[11px] text-slate-500">{hint}</span>
             <input
               type="file"
               accept="image/*"
-              disabled={busy}
+              disabled={busy || isScanning}
               className="sr-only"
               onChange={(e) => {
                 void handlePhotoSelect(fieldKey, e.target.files?.[0] || null, setter);
@@ -1535,6 +1943,13 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
               }}
             />
           </label>
+        )}
+
+        {scanWarning && !isScanning && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 flex items-start gap-2">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+            <span>{scanWarning}</span>
+          </div>
         )}
       </div>
     );
@@ -1891,48 +2306,101 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
             <div className="space-y-6">
               {/* PAN Section */}
               <div className="space-y-3 pb-5 border-b border-slate-100">
-                <div>
-                  <label className="block text-xs font-semibold text-[#171318] mb-1.5">
-                    PAN Card Number <span className="text-[#E83E83]">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={10}
-                    value={panNumber}
-                    onChange={(e) => setPanNumber(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
-                    placeholder="ABCDE1234F"
-                    className="w-full sm:max-w-xs min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono uppercase text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
-                  />
+                {renderDocUploadBox('pan', 'PAN Card Photo', 'Clear front photo — auto-fills PAN, Name & DOB', panUrl, setPanUrl)}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                      PAN Card Number <span className="text-[#E83E83]">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={10}
+                      value={panNumber}
+                      onChange={(e) => setPanNumber(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                      placeholder="ABCDE1234F"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono uppercase text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                      Date of Birth
+                    </label>
+                    <input
+                      type="date"
+                      value={dateOfBirth}
+                      onChange={(e) => setDateOfBirth(e.target.value)}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono tabular-nums text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                      Name as on PAN
+                    </label>
+                    <input
+                      type="text"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Full legal name"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                      Father&apos;s Name
+                    </label>
+                    <input
+                      type="text"
+                      value={fatherName}
+                      onChange={(e) => setFatherName(e.target.value)}
+                      placeholder="As printed on PAN"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                    />
+                  </div>
                 </div>
-                {renderDocUploadBox('pan', 'PAN Card Photo', 'Clear front photo, all 10 characters legible', panUrl, setPanUrl)}
               </div>
 
               {/* Aadhaar Section */}
               <div className="space-y-3 pb-5 border-b border-slate-100">
-                <div>
-                  <label className="block text-xs font-semibold text-[#171318] mb-1.5">
-                    Aadhaar Card Number (12 Digits) <span className="text-[#E83E83]">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={14}
-                    value={aadhaarNumber}
-                    onChange={(e) => {
-                      const digits = e.target.value.replace(/\D/g, '').slice(0, 12);
-                      const grouped = digits.replace(/(\d{4})(?=\d)/g, '$1 ');
-                      setAadhaarNumber(grouped);
-                    }}
-                    placeholder="1234 5678 9012"
-                    className="w-full sm:max-w-xs min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono tabular-nums text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
-                  />
+                {renderDocUploadBox('aadhaar', 'Aadhaar Card Photo', 'Front side photo — captures only last 4 digits for privacy', aadhaarUrl, setAadhaarUrl)}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                      Aadhaar Card Number (12 Digits or Last 4) <span className="text-[#E83E83]">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={14}
+                      value={aadhaarNumber}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, '').slice(0, 12);
+                        const grouped = digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+                        setAadhaarNumber(grouped);
+                        if (digits.length >= 4) {
+                          setAadhaarLast4(digits.slice(-4));
+                        }
+                      }}
+                      placeholder={aadhaarLast4 ? `XXXX XXXX ${aadhaarLast4}` : '1234 5678 9012'}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono tabular-nums text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                    />
+                  </div>
+                  {aadhaarLast4 && (
+                    <div className="flex flex-col justify-end">
+                      <div className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+                        <span className="text-slate-600 font-medium">Captured Aadhaar Last 4</span>
+                        <span className="font-mono font-bold text-[#171318] tabular-nums">
+                          •••• •••• {aadhaarLast4}
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                {renderDocUploadBox('aadhaar', 'Aadhaar Card Photo', 'Front side photo with name & number clear', aadhaarUrl, setAadhaarUrl)}
               </div>
 
               {/* Driving License Section */}
               <div className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {renderDocUploadBox('dl', 'Driving License Photo', 'Commercial / LMV-TR / HMV front photo — auto-fills DL No & Validity', dlUrl, setDlUrl)}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-1">
                   <div>
                     <label className="block text-xs font-semibold text-[#171318] mb-1.5">
                       Driving License (DL) Number <span className="text-[#E83E83]">*</span>
@@ -1956,8 +2424,19 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
                       className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono tabular-nums text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
                     />
                   </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                      Vehicle Classes (COV)
+                    </label>
+                    <input
+                      type="text"
+                      value={dlVehicleClasses}
+                      onChange={(e) => setDlVehicleClasses(e.target.value.toUpperCase())}
+                      placeholder="LMV, TRANS, HMV"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono uppercase text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                    />
+                  </div>
                 </div>
-                {renderDocUploadBox('dl', 'Driving License Photo', 'Commercial / LMV-TR / HMV license front photo', dlUrl, setDlUrl)}
               </div>
             </div>
           )}
@@ -1965,6 +2444,12 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
           {/* STEP 3: VEHICLE DETAILS & DOCUMENTS */}
           {step === 3 && (
             <div className="space-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {renderDocUploadBox('rc', 'RC Document', 'Registration Certificate — auto-fills Vehicle No & Owner', rcUrl, setRcUrl)}
+                {renderDocUploadBox('insurance', 'Insurance Policy', 'Active motor insurance', insuranceUrl, setInsuranceUrl)}
+                {renderDocUploadBox('fitness', 'Fitness Certificate', 'Valid RTO fitness copy', fitnessUrl, setFitnessUrl)}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-[#171318] mb-1.5">
@@ -1974,8 +2459,32 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
                     type="text"
                     value={vehicleNumber}
                     onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
-                    placeholder="AS-01-EC-4921"
+                    placeholder="AS01EC4921"
                     className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono uppercase text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                    Registered Owner Name (as on RC)
+                  </label>
+                  <input
+                    type="text"
+                    value={rcOwnerName}
+                    onChange={(e) => setRcOwnerName(e.target.value)}
+                    placeholder="Auto-filled from RC or enter owner name"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                    Vehicle Make &amp; Model
+                  </label>
+                  <input
+                    type="text"
+                    value={vehicleModel}
+                    onChange={(e) => setVehicleModel(e.target.value)}
+                    placeholder="e.g. Tata Intra V30 / Eicher Pro 2059"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
                   />
                 </div>
                 <div>
@@ -1993,6 +2502,32 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
                     className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono tabular-nums text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
                   />
                 </div>
+                {(fitnessValidUpto || insuranceValidUpto) && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                        Fitness Valid Upto
+                      </label>
+                      <input
+                        type="date"
+                        value={fitnessValidUpto}
+                        onChange={(e) => setFitnessValidUpto(e.target.value)}
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono tabular-nums text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#171318] mb-1.5">
+                        Insurance Valid Upto
+                      </label>
+                      <input
+                        type="date"
+                        value={insuranceValidUpto}
+                        onChange={(e) => setInsuranceValidUpto(e.target.value)}
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono tabular-nums text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                      />
+                    </div>
+                  </>
+                )}
               </div>
 
               <div>
@@ -2024,12 +2559,6 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
                     );
                   })}
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-                {renderDocUploadBox('rc', 'RC Document', 'Registration Certificate', rcUrl, setRcUrl)}
-                {renderDocUploadBox('insurance', 'Insurance Policy', 'Active motor insurance', insuranceUrl, setInsuranceUrl)}
-                {renderDocUploadBox('fitness', 'Fitness Certificate', 'Valid RTO fitness copy', fitnessUrl, setFitnessUrl)}
               </div>
             </div>
           )}
@@ -2162,9 +2691,18 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-start gap-2.5">
                 <Building2 className="w-4 h-4 text-[#171318] shrink-0 mt-0.5" />
                 <span>
-                  Used by Zuggi Finance for direct freight payouts and settlements. Ensure the account holder name matches your PAN card.
+                  Used by Zuggi Finance for direct freight payouts and settlements. Upload a cancelled cheque or bank passbook photo to auto-fill your account details, then verify before continuing.
                 </span>
               </div>
+
+              {renderDocUploadBox(
+                'bank',
+                'Cancelled Cheque / Bank Passbook Photo',
+                'Auto-fills Account Holder, Account Number, IFSC & Bank Name',
+                bankProofUrl,
+                setBankProofUrl,
+                true
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="sm:col-span-2">

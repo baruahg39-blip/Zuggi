@@ -6,3 +6,4 @@
 /robots.txt             https://zuggi.onrender.com/robots.txt                  200
 /driver-app             /partner                                               302
 /driver-app/*           /partner                                               302
+/*    /index.html   200

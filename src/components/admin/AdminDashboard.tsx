@@ -534,7 +534,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   );
 
   const adminStaffUsers = useMemo(
-    () => users.filter((u) => u.role === 'admin'),
+    () => users.filter((u) => u.role === 'admin' || String(u.role || '').toLowerCase() === 'super_admin'),
     [users]
   );
 

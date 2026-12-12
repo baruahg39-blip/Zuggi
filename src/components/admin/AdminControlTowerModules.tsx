@@ -2343,14 +2343,16 @@ export const AdminStaffRolesModule: React.FC<AdminStaffRolesModuleProps> = ({
   const adminStaff = useMemo(() => {
     const map = new Map<string, User>();
     for (const u of users) {
-      if (u.role === 'admin') {
+      const r = String(u.role || '').toLowerCase();
+      if (r === 'admin' || r === 'super_admin') {
         map.set(u.id, u);
       }
     }
     for (const s of staffDirectory) {
-      if (s.role === 'admin') {
+      const r = String(s.role || '').toLowerCase();
+      if (r === 'admin' || r === 'super_admin') {
         const prev = map.get(s.id);
-        map.set(s.id, { ...(prev || {}), ...s });
+        map.set(s.id, { ...(prev || {}), ...s, role: 'admin' });
       }
     }
     return Array.from(map.values()).sort((a, b) => {

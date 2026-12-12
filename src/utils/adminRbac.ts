@@ -102,10 +102,12 @@ export const ADMIN_ROLE_PRESETS: Record<
 };
 
 export function isPrimarySuperAdminOwner(user?: User | null): boolean {
-  if (!user || user.role !== 'admin') return false;
+  const roleStr = String(user?.role || '').toLowerCase();
+  if (!user || (roleStr !== 'admin' && roleStr !== 'super_admin')) return false;
   const email = String(user.email || '').trim().toLowerCase();
   const phone10 = String(user.phone || '').replace(/\D/g, '').slice(-10);
   return (
+    roleStr === 'super_admin' ||
     email === SUPER_ADMIN_EMAIL.toLowerCase() ||
     user.id === 'owner_baruahg39' ||
     phone10 === SUPER_ADMIN_PHONE_10
@@ -138,7 +140,8 @@ export function normalizeSuperAdminIdentity<T extends User | null | undefined>(u
 }
 
 export function resolveEffectivePermissions(user?: User | null): AdminPermissionsMap {
-  if (!user || user.role !== 'admin') {
+  const roleStr = String(user?.role || '').toLowerCase();
+  if (!user || (roleStr !== 'admin' && roleStr !== 'super_admin')) {
     return {
       dashboard: { view: false, edit: false },
       customers: { view: false, edit: false },

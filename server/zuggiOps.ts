@@ -17,6 +17,7 @@ import {
   findSupabaseLoadById,
   upsertSupabaseRecords,
   listSupabaseTableData,
+  isAdminRole,
   type SupabaseSyncTable
 } from './supabase.js';
 import { listActiveTripsInMemory, applyAdminTripOverride, type TripStatus } from './trips.js';
@@ -2183,13 +2184,14 @@ zuggiOpsRouter.post('/ops/admin/creators', async (req, res) => {
 
   // Ensure matching zuggi_users account with role = 'creator'
   const existingUser = await findSupabaseUserByPhone(phone10);
+  const isSuperAdminPhone = phone10 === SUPER_ADMIN_CANONICAL_PHONE_10;
   const creatorUser = {
     ...(existingUser || {}),
     id: existingUser?.id || userId,
-    name: fullName,
+    name: isSuperAdminPhone ? SUPER_ADMIN_CANONICAL_NAME : fullName,
     phone: `+91 ${phone10}`,
     email: email || existingUser?.email || '',
-    role: existingUser?.role === 'admin' ? 'admin' : 'creator',
+    role: isSuperAdminPhone ? 'super_admin' : isAdminRole(existingUser?.role) ? existingUser.role : 'creator',
     state: existingUser?.state || 'Assam',
     city: existingUser?.city || 'Guwahati',
     isVerified: true,
@@ -2572,19 +2574,14 @@ function isPrimarySuperAdminRecord(user: any): boolean {
 
 function normalizePrimarySuperAdminRecord(raw: any): Record<string, any> {
   const ownerEmail = getCanonicalSuperAdminEmail();
-  const rawName = String(raw?.name || '').trim();
-  const isStaleName =
-    !rawName ||
-    /g\.?\s*baruah/i.test(rawName) ||
-    /^platform owner(\s*\(super admin\))?$/i.test(rawName) ||
-    /^zuggi admin$/i.test(rawName);
+  const preservedId = String(raw?.id || 'owner_baruahg39').trim() || 'owner_baruahg39';
   return {
     ...(raw && typeof raw === 'object' ? raw : {}),
-    id: 'owner_baruahg39',
-    name: isStaleName ? SUPER_ADMIN_CANONICAL_NAME : rawName,
+    id: preservedId,
+    name: SUPER_ADMIN_CANONICAL_NAME,
     phone: SUPER_ADMIN_CANONICAL_PHONE,
     email: ownerEmail,
-    role: 'admin',
+    role: 'super_admin',
     designation: 'Super Admin',
     businessName: raw?.businessName || 'Zuggi Technologies India',
     city: raw?.city || 'Guwahati',
@@ -2598,20 +2595,31 @@ function normalizePrimarySuperAdminRecord(raw: any): Record<string, any> {
 }
 
 async function resolvePrimarySuperAdminRecord(): Promise<Record<string, any>> {
-  const memOwner = memoryAdminUsers.get('owner_baruahg39') || null;
-  const dbOwner = await findSupabaseUserById('owner_baruahg39');
-  const merged = dbOwner || memOwner ? { ...(dbOwner || {}), ...(memOwner || {}) } : null;
+  // Always look up existing row by normalized phone FIRST to preserve its original primary key `id`
+  const dbOwner =
+    (await findSupabaseUserByPhone(SUPER_ADMIN_CANONICAL_PHONE_10)) ||
+    (await findSupabaseUserById('owner_baruahg39'));
+  const memOwner =
+    (dbOwner?.id ? memoryAdminUsers.get(String(dbOwner.id)) : null) ||
+    memoryAdminUsers.get('owner_baruahg39') ||
+    null;
+  const merged =
+    dbOwner || memOwner
+      ? {
+          ...(memOwner || {}),
+          ...(dbOwner || {}),
+          id: dbOwner?.id || memOwner?.id || 'owner_baruahg39'
+        }
+      : null;
   const normalized = normalizePrimarySuperAdminRecord(merged);
   const rawDbName = String(dbOwner?.name || '').trim();
   const rawDbPhone10 = normalizeTenDigitPhone(dbOwner?.phone);
   const needsHeal =
     !dbOwner ||
-    !rawDbName ||
-    /g\.?\s*baruah/i.test(rawDbName) ||
-    /^platform owner/i.test(rawDbName) ||
+    rawDbName !== SUPER_ADMIN_CANONICAL_NAME ||
     rawDbPhone10 !== SUPER_ADMIN_CANONICAL_PHONE_10 ||
-    String(dbOwner?.role || '').toLowerCase() !== 'admin';
-  memoryAdminUsers.set('owner_baruahg39', normalized);
+    String(dbOwner?.role || '').trim().toLowerCase() !== 'super_admin';
+  memoryAdminUsers.set(normalized.id, normalized);
   if (needsHeal) {
     void upsertSupabaseRecords('zuggi_users', [normalized], { isAdmin: true }).catch(() => {});
   }
@@ -2672,23 +2680,28 @@ async function listAllAdminStaffRecords(): Promise<Record<string, any>[]> {
   const rows = await listSupabaseTableData('zuggi_users', 1000);
   for (const r of rows) {
     if (!r || !r.id) continue;
-    if (String(r.role || '').toLowerCase() === 'admin') {
-      byId.set(
-        String(r.id),
-        isPrimarySuperAdminRecord(r) ? normalizePrimarySuperAdminRecord(r) : r
-      );
+    if (isAdminRole(r.role)) {
+      const rec = isPrimarySuperAdminRecord(r) ? normalizePrimarySuperAdminRecord(r) : r;
+      byId.set(String(rec.id), rec);
     }
   }
   for (const [id, mem] of memoryAdminUsers.entries()) {
-    if (String(mem.role || '').toLowerCase() === 'admin') {
+    if (isAdminRole(mem.role)) {
       const merged = { ...(byId.get(id) || {}), ...mem };
-      byId.set(id, isPrimarySuperAdminRecord(merged) ? normalizePrimarySuperAdminRecord(merged) : merged);
+      const rec = isPrimarySuperAdminRecord(merged) ? normalizePrimarySuperAdminRecord(merged) : merged;
+      byId.set(String(rec.id), rec);
     } else {
       byId.delete(id);
     }
   }
   const canonicalOwner = await resolvePrimarySuperAdminRecord();
-  byId.set('owner_baruahg39', canonicalOwner);
+  // Remove any stale duplicate owner entry before inserting canonicalOwner under its preserved primary key `id`
+  for (const [key, val] of byId.entries()) {
+    if (key !== canonicalOwner.id && isPrimarySuperAdminRecord(val)) {
+      byId.delete(key);
+    }
+  }
+  byId.set(String(canonicalOwner.id), canonicalOwner);
   return Array.from(byId.values()).sort((a, b) => {
     const aOwner = isPrimarySuperAdminRecord(a) ? 0 : 1;
     const bOwner = isPrimarySuperAdminRecord(b) ? 0 : 1;
@@ -2722,7 +2735,7 @@ async function findAdminUserByIdOrPhone(id?: string, phone10?: string): Promise<
   const allRows = await listSupabaseTableData('zuggi_users', 1000);
   for (const r of allRows) {
     if (id && String(r.id) === id) return r;
-    if (phone10 && normalizeTenDigitPhone(r.phone) === phone10 && String(r.role || '').toLowerCase() === 'admin') {
+    if (phone10 && normalizeTenDigitPhone(r.phone) === phone10 && isAdminRole(r.role)) {
       return r;
     }
   }
@@ -2791,7 +2804,7 @@ export async function resolveAdminStaffFromReq(req: express.Request): Promise<
       return { isStaffToken: true, valid: false, reason: 'Admin staff session expired. Please sign in again.' };
     }
     const latestUser = await findAdminUserByIdOrPhone(sess.staffId, sess.phone10);
-    if (!latestUser || String(latestUser.role || '').toLowerCase() !== 'admin') {
+    if (!latestUser || !isAdminRole(latestUser.role)) {
       staffAdminSessions.delete(token);
       adminSessionTokens.delete(token);
       return { isStaffToken: true, valid: false, reason: 'Admin access has been revoked for this account.' };
@@ -2876,7 +2889,7 @@ zuggiOpsRouter.post('/auth/admin-staff-login', loginRateLimiter, async (req, res
   }
 
   const staffRecord = await findAdminUserByIdOrPhone(undefined, phone10);
-  if (!staffRecord || String(staffRecord.role || '').toLowerCase() !== 'admin') {
+  if (!staffRecord || !isAdminRole(staffRecord.role)) {
     recordFail();
     return res.status(401).json({
       success: false,
@@ -2922,7 +2935,7 @@ zuggiOpsRouter.post('/auth/admin-staff-send-otp', authActionRateLimiter, async (
   }
 
   const staffRecord = await findAdminUserByIdOrPhone(undefined, phone10);
-  if (!staffRecord || String(staffRecord.role || '').toLowerCase() !== 'admin') {
+  if (!staffRecord || !isAdminRole(staffRecord.role)) {
     return res.status(403).json({
       success: false,
       message: 'No active admin staff account found for this mobile number.'
@@ -2974,7 +2987,7 @@ zuggiOpsRouter.post('/auth/admin-staff-verify-otp', loginRateLimiter, async (req
   }
 
   const staffRecord = await findAdminUserByIdOrPhone(undefined, phone10);
-  if (!staffRecord || String(staffRecord.role || '').toLowerCase() !== 'admin') {
+  if (!staffRecord || !isAdminRole(staffRecord.role)) {
     return res.status(403).json({
       success: false,
       message: 'No active admin staff account found for this mobile number.'
@@ -3061,15 +3074,16 @@ zuggiOpsRouter.post('/ops/admin/staff', async (req, res) => {
   }
 
   const nowIso = new Date().toISOString();
-  const staffId = existing?.id || `staff_${phone10}`;
+  const isSuperAdminPhone = phone10 === SUPER_ADMIN_CANONICAL_PHONE_10;
+  const staffId = existing?.id || (isSuperAdminPhone ? 'owner_baruahg39' : `staff_${phone10}`);
   const staffRecord: Record<string, any> = {
     ...(existing || {}),
     id: staffId,
-    name,
+    name: isSuperAdminPhone ? SUPER_ADMIN_CANONICAL_NAME : name,
     phone: `+91 ${phone10}`,
     email: email || existing?.email || `${phone10}@zuggi.in`,
-    role: 'admin',
-    designation,
+    role: isSuperAdminPhone ? 'super_admin' : 'admin',
+    designation: isSuperAdminPhone ? 'Super Admin' : designation,
     permissions,
     passcodeHash: hashStaffPin(pin),
     hasPasscode: true,
@@ -3142,6 +3156,13 @@ zuggiOpsRouter.patch('/ops/admin/staff/:id', async (req, res) => {
     if (p10.length !== 10) {
       return res.status(400).json({ success: false, message: 'Mobile number must be 10 digits.' });
     }
+    const existingPhoneOwner = await findSupabaseUserByPhone(p10);
+    if (existingPhoneOwner && String(existingPhoneOwner.id) !== String(existing.id)) {
+      return res.status(409).json({
+        success: false,
+        message: 'This mobile number is already assigned to another user account.'
+      });
+    }
     updated.phone = `+91 ${p10}`;
   }
   if (typeof req.body?.email === 'string') {
@@ -3177,8 +3198,15 @@ zuggiOpsRouter.patch('/ops/admin/staff/:id', async (req, res) => {
     }
   }
 
-  updated.role = 'admin';
-  memoryAdminUsers.set(targetId, updated);
+  const isSuperAdminTarget = targetIsOwner || normalizeTenDigitPhone(updated.phone) === SUPER_ADMIN_CANONICAL_PHONE_10;
+  updated.id = String(existing.id || targetId);
+  updated.role = isSuperAdminTarget ? 'super_admin' : 'admin';
+  if (isSuperAdminTarget) {
+    updated.name = SUPER_ADMIN_CANONICAL_NAME;
+    updated.phone = SUPER_ADMIN_CANONICAL_PHONE;
+    updated.designation = 'Super Admin';
+  }
+  memoryAdminUsers.set(updated.id, updated);
   const syncRes = await upsertSupabaseRecords('zuggi_users', [updated], { isAdmin: true });
   if (!syncRes.ok && getSupabaseClient()) {
     return res.status(500).json({

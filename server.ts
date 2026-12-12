@@ -35,6 +35,10 @@ import {
   findSupabaseLoadById,
   findSupabaseBookingById,
   isPartnerRole,
+  isAdminRole,
+  SUPER_ADMIN_PHONE_10,
+  SUPER_ADMIN_CANONICAL_PHONE,
+  SUPER_ADMIN_CANONICAL_NAME,
   issueAdminSessionToken,
   verifyAdminTokenFromReq,
   issueUserSessionToken,
@@ -409,21 +413,30 @@ app.post('/api/auth/verify-otp', loginRateLimiter, async (req, res) => {
 
     if (!userRecord) {
       const nowIso = new Date().toISOString();
-      const initialRole =
-        cachedUser?.role && String(cachedUser.role).toLowerCase() !== 'admin'
-          ? String(cachedUser.role)
-          : defaultRoleForNewUser;
+      const isSuperAdminPhone = clean10 === SUPER_ADMIN_PHONE_10;
+      const initialRole = isSuperAdminPhone
+        ? 'super_admin'
+        : cachedUser?.role && !isAdminRole(cachedUser.role)
+        ? String(cachedUser.role)
+        : defaultRoleForNewUser;
       const partnerRole = isPartnerRole(initialRole);
       const alreadyOnboarded = Boolean(cachedUser?.onboardingCompleted ?? false);
-      const initialKycUpper = partnerRole && !alreadyOnboarded ? 'NOT_STARTED' : 'PENDING';
-      const initialKycLower = partnerRole && !alreadyOnboarded ? 'not_started' : 'pending';
+      const initialKycUpper = isSuperAdminPhone
+        ? 'APPROVED'
+        : partnerRole && !alreadyOnboarded
+        ? 'NOT_STARTED'
+        : 'PENDING';
+      const initialKycLower = initialKycUpper.toLowerCase();
       userRecord = {
         ...(cachedUser || {}),
-        id: cachedUser?.id || `usr_${clean10}`,
-        name: cachedUser?.name || sanitizedSubmittedName || '',
-        phone: `+91 ${clean10}`,
+        id: cachedUser?.id || (isSuperAdminPhone ? 'owner_baruahg39' : `usr_${clean10}`),
+        name: isSuperAdminPhone
+          ? SUPER_ADMIN_CANONICAL_NAME
+          : cachedUser?.name || sanitizedSubmittedName || '',
+        phone: isSuperAdminPhone ? SUPER_ADMIN_CANONICAL_PHONE : `+91 ${clean10}`,
         email: cachedUser?.email || `${clean10}@zuggi.in`,
         role: initialRole,
+        ...(isSuperAdminPhone ? { designation: 'Super Admin' } : {}),
         city: cachedUser?.city || 'Guwahati',
         state: cachedUser?.state || 'Assam',
         kyc_status: initialKycLower,
@@ -435,13 +448,13 @@ app.post('/api/auth/verify-otp', loginRateLimiter, async (req, res) => {
               onboardingStep: typeof cachedUser?.onboardingStep === 'number' ? cachedUser.onboardingStep : 1
             }
           : {}),
-        isVerified: partnerRole ? false : Boolean(cachedUser?.isVerified),
+        isVerified: isSuperAdminPhone ? true : partnerRole ? false : Boolean(cachedUser?.isVerified),
         hasPasscode: Boolean(cachedUser?.passcodeHash || cachedUser?.hasPasscode),
         created_at: cachedUser?.created_at || cachedUser?.createdAt || nowIso,
         createdAt: cachedUser?.createdAt || cachedUser?.created_at || nowIso
       };
 
-      const persistResult = await upsertSupabaseRecords('zuggi_users', [userRecord], { isAdmin: false });
+      const persistResult = await upsertSupabaseRecords('zuggi_users', [userRecord], { isAdmin: isSuperAdminPhone });
       if (!persistResult.ok) {
         console.error(
           `[Verify OTP -> Supabase Persist Error] correlationId=${req.correlationId} userId=${userRecord.id} role=${userRecord.role} error=${persistResult.error || 'unknown_error'}`
@@ -598,33 +611,33 @@ app.get('/api/auth/me', async (req, res) => {
     const ownerEmail = (process.env.SUPER_ADMIN_EMAIL || 'baruahg39@gmail.com').trim().toLowerCase();
     const freshAdminToken = issueAdminSessionToken(ownerEmail);
     setAdminSessionCookie(req, res, freshAdminToken);
-    const storedOwner = await findSupabaseUserById('owner_baruahg39');
-    const rawStoredName = String(storedOwner?.name || '').trim();
-    const isStaleName =
-      !rawStoredName ||
-      /g\.?\s*baruah/i.test(rawStoredName) ||
-      /^platform owner(\s*\(super admin\))?$/i.test(rawStoredName);
-    const normalizedPhone = '+91 9678944132';
-    const storedPhone10 = String(storedOwner?.phone || '').replace(/\D/g, '').slice(-10);
+    // Look up existing Super Admin row by normalized phone FIRST to preserve its original primary key `id`
+    const storedOwner =
+      (await findSupabaseUserByPhone(SUPER_ADMIN_PHONE_10)) ||
+      (await findSupabaseUserById('owner_baruahg39'));
+    const normalizedPhone = SUPER_ADMIN_CANONICAL_PHONE;
+    const storedPhone10 = normalizeTenDigitPhone(storedOwner?.phone || '');
+    const storedRoleLower = String(storedOwner?.role || '').trim().toLowerCase();
     const needsHeal =
       !storedOwner ||
-      isStaleName ||
-      storedPhone10 !== '9678944132' ||
+      String(storedOwner?.name || '').trim() !== SUPER_ADMIN_CANONICAL_NAME ||
+      storedPhone10 !== SUPER_ADMIN_PHONE_10 ||
+      storedRoleLower !== 'super_admin' ||
       String(storedOwner?.email || '').trim().toLowerCase() !== ownerEmail;
     const adminUser = {
       ...(storedOwner || {}),
-      id: 'owner_baruahg39',
-      name: isStaleName ? 'Gunjan Pandit' : rawStoredName,
+      id: storedOwner?.id || 'owner_baruahg39',
+      name: SUPER_ADMIN_CANONICAL_NAME,
       phone: normalizedPhone,
       email: ownerEmail,
-      role: 'admin',
+      role: 'super_admin',
       designation: 'Super Admin',
       businessName: storedOwner?.businessName || 'Zuggi Technologies India',
       city: storedOwner?.city || 'Guwahati',
       state: storedOwner?.state || 'Assam',
       isVerified: true,
       isBlocked: false,
-      createdAt: storedOwner?.createdAt || '2026-01-01T00:00:00Z'
+      createdAt: storedOwner?.createdAt || storedOwner?.created_at || '2026-01-01T00:00:00Z'
     };
     if (needsHeal) {
       void upsertSupabaseRecords('zuggi_users', [adminUser], { isAdmin: true }).catch(() => {});
@@ -635,9 +648,11 @@ app.get('/api/auth/me', async (req, res) => {
       sessionToken: freshAdminToken,
       user: {
         ...sanitizeUserForClient(adminUser),
+        id: adminUser.id,
         name: adminUser.name,
         phone: adminUser.phone,
         email: adminUser.email,
+        role: adminUser.role,
         designation: 'Super Admin'
       }
     });
@@ -756,30 +771,42 @@ app.post('/api/auth/set-passcode', authActionRateLimiter, async (req, res) => {
       });
     }
 
-    const existing = passcodeUserStore.get(clean10) || (await findSupabaseUserByPhone(clean10)) || {};
+    const dbExisting = await findSupabaseUserByPhone(clean10);
+    const memExisting = passcodeUserStore.get(clean10) || null;
+    const existing = { ...(memExisting || {}), ...(dbExisting || {}) };
     const hashed = hashPasscode(cleanPasscode);
     const now = new Date().toISOString();
+    const isSuperAdminPhone = clean10 === SUPER_ADMIN_PHONE_10;
 
     const rawRole = String(userRecord?.role || existing?.role || 'customer').toLowerCase();
-    // Never allow public onboarding/passcode setup to self-assign admin role
-    const safeRole = rawRole === 'admin' ? (existing?.role === 'admin' ? 'admin' : 'customer') : rawRole;
+    // Never allow public onboarding/passcode setup to self-assign admin or super_admin role
+    const safeRole = isSuperAdminPhone
+      ? 'super_admin'
+      : isAdminRole(rawRole)
+      ? isAdminRole(existing?.role)
+        ? String(existing.role)
+        : 'customer'
+      : rawRole;
 
     // CRITICAL: New drivers/owners/fleet partners MUST start unverified until Admin approves them on backend
-    const authoritativeVerified = isPartnerRole(safeRole)
+    const authoritativeVerified = isSuperAdminPhone
+      ? true
+      : isPartnerRole(safeRole)
       ? existing?.isVerified === true
       : true;
 
     const mergedUser = {
       ...existing,
       ...(userRecord && typeof userRecord === 'object' ? userRecord : {}),
-      id: (existing?.id || userRecord?.id || `usr_${clean10}`),
+      id: dbExisting?.id || existing?.id || userRecord?.id || (isSuperAdminPhone ? 'owner_baruahg39' : `usr_${clean10}`),
+      ...(isSuperAdminPhone ? { name: SUPER_ADMIN_CANONICAL_NAME, designation: 'Super Admin' } : {}),
       role: safeRole,
-      phone: `+91 ${clean10}`,
-      kyc_status: existing?.kyc_status || (existing?.isVerified ? 'approved' : 'pending'),
-      kycStatus: existing?.kycStatus || (existing?.isVerified ? 'APPROVED' : 'PENDING'),
+      phone: isSuperAdminPhone ? SUPER_ADMIN_CANONICAL_PHONE : `+91 ${clean10}`,
+      kyc_status: isSuperAdminPhone ? 'approved' : existing?.kyc_status || (existing?.isVerified ? 'approved' : 'pending'),
+      kycStatus: isSuperAdminPhone ? 'APPROVED' : existing?.kycStatus || (existing?.isVerified ? 'APPROVED' : 'PENDING'),
       isVerified: authoritativeVerified,
-      isBlocked: Boolean(existing?.isBlocked),
-      blockedReason: existing?.blockedReason,
+      isBlocked: isSuperAdminPhone ? false : Boolean(existing?.isBlocked),
+      blockedReason: isSuperAdminPhone ? undefined : existing?.blockedReason,
       hasPasscode: true,
       passcodeHash: hashed,
       passcodeUpdatedAt: now,
@@ -789,7 +816,7 @@ app.post('/api/auth/set-passcode', authActionRateLimiter, async (req, res) => {
 
     passcodeUserStore.set(clean10, mergedUser);
     passcodeAttemptStore.delete(clean10);
-    const saveRes = await upsertSupabaseRecords('zuggi_users', [mergedUser], { isAdmin: false });
+    const saveRes = await upsertSupabaseRecords('zuggi_users', [mergedUser], { isAdmin: isSuperAdminPhone });
     if (!saveRes.ok) {
       console.error(
         `[Set Passcode -> Supabase Persist Error] correlationId=${req.correlationId} userId=${mergedUser.id} error=${saveRes.error || 'unknown_error'}`
@@ -919,7 +946,9 @@ app.post('/api/auth/reset-passcode', passwordResetRateLimiter, async (req, res) 
       });
     }
 
-    const existing = passcodeUserStore.get(clean10) || (await findSupabaseUserByPhone(clean10)) || null;
+    const dbExisting = await findSupabaseUserByPhone(clean10);
+    const memExisting = passcodeUserStore.get(clean10) || null;
+    const existing = dbExisting || memExisting ? { ...(memExisting || {}), ...(dbExisting || {}) } : null;
     if (!existing && (!userRecord || !userRecord.name)) {
       return res.status(404).json({
         success: false,
@@ -937,13 +966,17 @@ app.post('/api/auth/reset-passcode', passwordResetRateLimiter, async (req, res) 
 
     const hashed = hashPasscode(cleanPasscode);
     const now = new Date().toISOString();
+    const isSuperAdminPhone = clean10 === SUPER_ADMIN_PHONE_10;
     const mergedUser = {
       ...(existing || {}),
       ...(userRecord && typeof userRecord === 'object' ? userRecord : {}),
-      id: existing?.id || userRecord?.id || `usr_${clean10}`,
-      name: existing?.name || userRecord?.name || 'Zuggi Member',
-      phone: `+91 ${clean10}`,
-      role: existing?.role || (userRecord?.role === 'admin' ? 'customer' : userRecord?.role) || 'customer',
+      id: dbExisting?.id || existing?.id || userRecord?.id || (isSuperAdminPhone ? 'owner_baruahg39' : `usr_${clean10}`),
+      name: isSuperAdminPhone ? SUPER_ADMIN_CANONICAL_NAME : existing?.name || userRecord?.name || 'Zuggi Member',
+      phone: isSuperAdminPhone ? SUPER_ADMIN_CANONICAL_PHONE : `+91 ${clean10}`,
+      role: isSuperAdminPhone
+        ? 'super_admin'
+        : existing?.role || (isAdminRole(userRecord?.role) ? 'customer' : userRecord?.role) || 'customer',
+      ...(isSuperAdminPhone ? { designation: 'Super Admin', isVerified: true, isBlocked: false } : {}),
       hasPasscode: true,
       passcodeHash: hashed,
       passcodeUpdatedAt: now
@@ -955,7 +988,7 @@ app.post('/api/auth/reset-passcode', passwordResetRateLimiter, async (req, res) 
     passcodeAttemptStore.delete(clean10);
     revokeUserSessions(mergedUser.id, clean10);
     passcodeUserStore.set(clean10, mergedUser);
-    const resetSaveRes = await upsertSupabaseRecords('zuggi_users', [mergedUser]);
+    const resetSaveRes = await upsertSupabaseRecords('zuggi_users', [mergedUser], { isAdmin: isSuperAdminPhone });
     if (!resetSaveRes.ok) {
       console.error(
         `[Reset Passcode -> Supabase Persist Error] correlationId=${req.correlationId} userId=${mergedUser.id} error=${resetSaveRes.error || 'unknown_error'}`
@@ -1078,7 +1111,9 @@ let claimedAdminPasscodeHash: string | null = null;
 
 async function resolveClaimedAdminPasscodeHash(): Promise<string | null> {
   if (claimedAdminPasscodeHash) return claimedAdminPasscodeHash;
-  const ownerDoc = await findSupabaseUserById('owner_baruahg39');
+  const ownerDoc =
+    (await findSupabaseUserByPhone(SUPER_ADMIN_PHONE_10)) ||
+    (await findSupabaseUserById('owner_baruahg39'));
   if (ownerDoc && typeof ownerDoc.adminPasscodeHash === 'string' && ownerDoc.adminPasscodeHash.startsWith('scrypt:')) {
     claimedAdminPasscodeHash = ownerDoc.adminPasscodeHash;
     return claimedAdminPasscodeHash;
@@ -1126,36 +1161,33 @@ app.post('/api/auth/admin-claim', loginRateLimiter, async (req, res) => {
   const hashed = hashPasscode(providedPasscode);
   claimedAdminPasscodeHash = hashed;
 
-  // Persist hashed admin credential if Supabase is configured (non-blocking if unconfigured)
-  const storedOwner = await findSupabaseUserById('owner_baruahg39');
-  const rawStoredName = String(storedOwner?.name || '').trim();
-  const isStaleName =
-    !rawStoredName ||
-    /g\.?\s*baruah/i.test(rawStoredName) ||
-    /^platform owner(\s*\(super admin\))?$/i.test(rawStoredName);
+  // Persist hashed admin credential by resolving existing row by normalized phone FIRST to preserve its primary key `id`
+  const storedOwner =
+    (await findSupabaseUserByPhone(SUPER_ADMIN_PHONE_10)) ||
+    (await findSupabaseUserById('owner_baruahg39'));
   const existingOwner = {
     ...(storedOwner || {}),
-    id: 'owner_baruahg39',
-    name: isStaleName ? 'Gunjan Pandit' : rawStoredName,
-    phone: '+91 9678944132',
+    id: storedOwner?.id || 'owner_baruahg39',
+    name: SUPER_ADMIN_CANONICAL_NAME,
+    phone: SUPER_ADMIN_CANONICAL_PHONE,
     email: ownerEmail,
-    role: 'admin',
+    role: 'super_admin',
     designation: 'Super Admin',
     businessName: storedOwner?.businessName || 'Zuggi Technologies India',
     city: storedOwner?.city || 'Guwahati',
     state: storedOwner?.state || 'Assam',
     isVerified: true,
     isBlocked: false,
-    createdAt: storedOwner?.createdAt || '2026-01-01T00:00:00Z'
+    createdAt: storedOwner?.createdAt || storedOwner?.created_at || '2026-01-01T00:00:00Z'
   };
   await upsertSupabaseRecords(
     'zuggi_users',
     [
       {
         ...existingOwner,
-        role: 'admin',
-        name: existingOwner.name,
-        phone: '+91 9678944132',
+        role: 'super_admin',
+        name: SUPER_ADMIN_CANONICAL_NAME,
+        phone: SUPER_ADMIN_CANONICAL_PHONE,
         email: ownerEmail,
         designation: 'Super Admin',
         isVerified: true,

@@ -24,8 +24,24 @@ let cachedConfigKey = '';
 
 const PARTNER_ROLES = new Set(['driver', 'vehicle_owner', 'fleet_partner', 'transporter']);
 
+export const SUPER_ADMIN_PHONE_10 = '9678944132';
+export const SUPER_ADMIN_CANONICAL_PHONE = '+91 9678944132';
+export const SUPER_ADMIN_CANONICAL_NAME = 'Gunjan Pandit';
+
 export function isPartnerRole(role: unknown): boolean {
   return PARTNER_ROLES.has(String(role || '').toLowerCase());
+}
+
+export function isAdminRole(role: unknown): boolean {
+  const normalized = String(role || '').trim().toLowerCase();
+  return normalized === 'admin' || normalized === 'super_admin';
+}
+
+export function normalizePhoneForStorage(raw: unknown): string | null {
+  const digits10 = extractTenDigits(raw);
+  if (digits10) return `+91 ${digits10}`;
+  const trimmed = String(raw || '').trim();
+  return trimmed ? trimmed : null;
 }
 
 // Strong HMAC-SHA256 signing secret for stateless-verified + revocable JWT sessions.
@@ -298,7 +314,7 @@ export function verifyAdminTokenFromReq(req: express.Request): boolean {
   for (const token of candidates) {
     if (adminSessionTokens.has(token)) return true;
     const claims = verifySessionJwt(token);
-    if (claims && claims.role === 'admin') return true;
+    if (claims && isAdminRole(claims.role)) return true;
   }
   return false;
 }
@@ -307,7 +323,7 @@ export function issueUserSessionToken(user: { id?: string; phone?: string; role?
   const nowSec = Math.floor(Date.now() / 1000);
   const uid = String(user.id || '');
   const phone10 = extractTenDigits(user.phone || '');
-  const safeRole = String(user.role || 'customer').toLowerCase() === 'admin' ? 'customer' : String(user.role || 'customer');
+  const safeRole = isAdminRole(user.role) ? 'customer' : String(user.role || 'customer');
   return signSessionJwt({
     sub: uid || phone10 || 'user',
     uid,
@@ -328,7 +344,7 @@ export function verifyUserTokenFromReq(req: express.Request): UserSessionInfo | 
   const candidates = [custom, bearer, userCookie].filter(Boolean);
   for (const token of candidates) {
     const claims = verifySessionJwt(token);
-    if (claims && claims.role !== 'admin') {
+    if (claims && !isAdminRole(claims.role)) {
       return {
         userId: claims.uid,
         phone10: claims.phone10,
@@ -449,7 +465,8 @@ function normalizeKycStatusLower(raw: unknown, isVerified?: boolean): 'pending' 
 export function mergeUserRowFromSupabase(row: any): Record<string, any> | null {
   if (!row || typeof row !== 'object') return null;
   const jsonb = row.data && typeof row.data === 'object' ? row.data : {};
-  const id = String(jsonb.id || row.id || '').trim();
+  // Always prefer the authoritative SQL primary key `row.id` over any nested JSONB id
+  const id = String(row.id || jsonb.id || '').trim();
   if (!id) return null;
 
   const hasExplicitJsonbName = Object.prototype.hasOwnProperty.call(jsonb, 'name');
@@ -1024,15 +1041,31 @@ export async function runSupabaseHealthCheck(): Promise<{
 }
 
 function normalizeUserJsonbData(record: any, now: string): Record<string, any> {
-  const kycUpper = normalizeKycStatusUpper(record.kycStatus ?? record.kyc_status, Boolean(record.isVerified));
+  const phone10 = extractTenDigits(record.phone);
+  const isSuperAdminPhone = phone10 === SUPER_ADMIN_PHONE_10;
+  const normalizedPhone = normalizePhoneForStorage(record.phone) || '';
+  const effectiveIsVerified = isSuperAdminPhone ? true : Boolean(record.isVerified);
+  const kycUpper = normalizeKycStatusUpper(record.kycStatus ?? record.kyc_status, effectiveIsVerified);
   const kycLower = kycUpper.toLowerCase() as 'pending' | 'approved' | 'rejected';
   const createdIso = String(record.created_at || record.createdAt || now);
   return {
     ...record,
     id: String(record.id),
-    phone: record.phone || '',
-    name: typeof record.name === 'string' ? record.name : '',
-    role: String(record.role || 'shipper'),
+    phone: isSuperAdminPhone ? SUPER_ADMIN_CANONICAL_PHONE : normalizedPhone,
+    name: isSuperAdminPhone
+      ? SUPER_ADMIN_CANONICAL_NAME
+      : typeof record.name === 'string'
+      ? record.name
+      : '',
+    role: isSuperAdminPhone ? 'super_admin' : String(record.role || 'shipper'),
+    ...(isSuperAdminPhone
+      ? {
+          designation: 'Super Admin',
+          isVerified: true,
+          isBlocked: false,
+          is_blocked: false
+        }
+      : {}),
     kyc_status: kycLower,
     kycStatus: kycUpper,
     created_at: createdIso,
@@ -1045,11 +1078,12 @@ function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string,
   switch (table) {
     case 'zuggi_users': {
       const jsonbData = normalizeUserJsonbData(record, now);
+      const normalizedTopPhone = normalizePhoneForStorage(jsonbData.phone);
       return {
         id: jsonbData.id,
         name: String(jsonbData.name || 'User'),
-        phone: jsonbData.phone || null,
-        email: jsonbData.email || null,
+        phone: normalizedTopPhone,
+        email: jsonbData.email ? String(jsonbData.email).trim() : null,
         role: jsonbData.role,
         is_blocked: Boolean(jsonbData.isBlocked ?? jsonbData.is_blocked),
         selfie_url: jsonbData.selfieUrl || jsonbData.selfie_url || null,
@@ -1156,11 +1190,12 @@ function buildMinimalRowForTable(table: SupabaseSyncTable, record: any): Record<
   switch (table) {
     case 'zuggi_users': {
       const jsonbData = normalizeUserJsonbData(record, now);
+      const normalizedTopPhone = normalizePhoneForStorage(jsonbData.phone);
       return {
         id: jsonbData.id,
         name: String(jsonbData.name || 'User'),
-        phone: jsonbData.phone || null,
-        email: jsonbData.email || null,
+        phone: normalizedTopPhone,
+        email: jsonbData.email ? String(jsonbData.email).trim() : null,
         role: jsonbData.role,
         is_blocked: Boolean(jsonbData.isBlocked ?? jsonbData.is_blocked),
         data: jsonbData,
@@ -1237,32 +1272,126 @@ export async function upsertSupabaseRecords(
   if (records.length === 0) return { ok: false, error: 'Empty records array' };
   const isAdmin = Boolean(options?.isAdmin);
   try {
-    let prepared = records.filter((r) => r && r.id);
+    let prepared =
+      table === 'zuggi_users'
+        ? records.filter((r) => r && (r.id || extractTenDigits(r.phone)))
+        : records.filter((r) => r && r.id);
     if (prepared.length === 0) return { ok: true };
 
-    // Preserve server-side passcodeHash AND prevent non-admin self-verification, privilege escalation, or self-clearing commission locks on zuggi_users
+    // Resolve existing zuggi_users rows by BOTH normalized phone and id so we always preserve the original
+    // primary key `id`, prevent `zuggi_users_phone_key` duplicate-key violations, preserve server-side
+    // passcodeHash, protect super_admin identity (9678944132), and prevent non-admin privilege escalation.
     if (table === 'zuggi_users') {
-      const ids = prepared.map((r) => String(r.id));
-      const { data: existingRows, error: lookupError } = await client
-        .from('zuggi_users')
-        .select('*')
-        .in('id', ids);
-      if (lookupError) {
-        console.warn(`[Supabase Pre-Upsert Lookup Warning] table=zuggi_users code=${lookupError.code || 'unknown'} message=${lookupError.message}`);
+      const idCandidates = new Set<string>();
+      const phone10List = new Set<string>();
+      for (const rec of prepared) {
+        const rawId = String(rec.id || '').trim();
+        if (rawId) {
+          idCandidates.add(rawId);
+          if (!isValidUuid(rawId)) {
+            idCandidates.add(toDeterministicUuid(rawId));
+          }
+        }
+        const p10 = extractTenDigits(rec.phone);
+        if (p10) {
+          phone10List.add(p10);
+        }
       }
-      const existingMap = new Map(
-        (Array.isArray(existingRows) ? existingRows : [])
-          .map((row: any) => mergeUserRowFromSupabase(row))
-          .filter((u): u is Record<string, any> => Boolean(u && u.id))
-          .map((u) => [String(u.id), u])
-      );
 
-      prepared = prepared.map((rec) => {
-        const prev = existingMap.get(String(rec.id)) || {};
-        const next: Record<string, any> = { ...rec };
+      const existingByIdMap = new Map<string, Record<string, any>>();
+      if (idCandidates.size > 0) {
+        const { data: existingRows, error: lookupError } = await client
+          .from('zuggi_users')
+          .select('*')
+          .in('id', Array.from(idCandidates));
+        if (lookupError) {
+          console.warn(`[Supabase Pre-Upsert Lookup Warning] table=zuggi_users code=${lookupError.code || 'unknown'} message=${lookupError.message}`);
+        }
+        for (const row of Array.isArray(existingRows) ? existingRows : []) {
+          const merged = mergeUserRowFromSupabase(row);
+          if (merged && merged.id) {
+            existingByIdMap.set(String(merged.id), merged);
+            if (merged.legacyId) {
+              existingByIdMap.set(String(merged.legacyId), merged);
+            }
+          }
+        }
+      }
+
+      const existingByPhone10Map = new Map<string, Record<string, any>>();
+      if (phone10List.size > 0) {
+        const phoneLookups = await Promise.all(
+          Array.from(phone10List).map(async (p10) => ({
+            p10,
+            user: await findSupabaseUserByPhone(p10)
+          }))
+        );
+        for (const { p10, user } of phoneLookups) {
+          if (user && user.id) {
+            existingByPhone10Map.set(p10, user);
+            existingByIdMap.set(String(user.id), user);
+          }
+        }
+      }
+
+      const mergedById = new Map<string, Record<string, any>>();
+      const mergedIdByPhone10 = new Map<string, string>();
+
+      for (const rec of prepared) {
+        const phone10 = extractTenDigits(rec.phone);
+        const normalizedPhone = normalizePhoneForStorage(rec.phone);
+        const rawRecId = String(rec.id || '').trim();
+        const existingByPhone = phone10 ? existingByPhone10Map.get(phone10) : undefined;
+        const existingById =
+          (rawRecId ? existingByIdMap.get(rawRecId) : undefined) ||
+          (rawRecId && !isValidUuid(rawRecId) ? existingByIdMap.get(toDeterministicUuid(rawRecId)) : undefined);
+
+        // If an existing row matches by normalized phone, ALWAYS preserve its original primary key `id`
+        const authoritativePrev = existingByPhone || existingById || {};
+        const fallbackId =
+          rawRecId ||
+          (phone10 === SUPER_ADMIN_PHONE_10
+            ? 'owner_baruahg39'
+            : phone10
+            ? `usr_${phone10}`
+            : '');
+        const resolvedId =
+          String(
+            existingByPhone?.id ||
+              (phone10 ? mergedIdByPhone10.get(phone10) : '') ||
+              existingById?.id ||
+              fallbackId
+          ).trim();
+        if (!resolvedId) continue;
+
+        const batchPrev = mergedById.get(resolvedId) || {};
+        const prev: Record<string, any> = {
+          ...(existingById || {}),
+          ...(existingByPhone || {}),
+          ...batchPrev
+        };
+
+        const next: Record<string, any> = {
+          ...prev,
+          ...rec,
+          id: resolvedId
+        };
+
+        // Always normalize phone when a 10-digit phone is present
+        if (phone10) {
+          next.phone = `+91 ${phone10}`;
+        } else if (normalizedPhone !== null) {
+          next.phone = normalizedPhone;
+        } else if (prev.phone) {
+          next.phone = normalizePhoneForStorage(prev.phone) || prev.phone;
+        }
+
+        const effectivePhone10 = extractTenDigits(next.phone);
+        const isSuperAdminAccount = effectivePhone10 === SUPER_ADMIN_PHONE_10;
 
         // Preserve original created_at / createdAt timestamp if already persisted
-        const preservedCreatedAt = prev.created_at || prev.createdAt || next.created_at || next.createdAt || new Date().toISOString();
+        const preservedCreatedAt =
+          prev.created_at || prev.createdAt || next.created_at || next.createdAt || new Date().toISOString();
         next.created_at = preservedCreatedAt;
         next.createdAt = preservedCreatedAt;
 
@@ -1281,8 +1410,8 @@ export async function upsertSupabaseRecords(
         }
 
         if (!isAdmin) {
-          // Non-admin clients can never self-assign admin role
-          if (String(next.role || '').toLowerCase() === 'admin' && String(prev.role || '').toLowerCase() !== 'admin') {
+          // Non-admin clients can never self-assign admin or super_admin role
+          if (isAdminRole(next.role) && !isAdminRole(prev.role)) {
             next.role = prev.role || 'shipper';
           }
           // Preserve server-controlled block flags & commission lock flags
@@ -1304,8 +1433,23 @@ export async function upsertSupabaseRecords(
           }
         }
 
+        // Enforce immutable canonical identity for Super Admin phone 9678944132 while preserving its primary key `id`
+        if (isSuperAdminAccount) {
+          next.id = String(existingByPhone?.id || prev.id || resolvedId);
+          next.phone = SUPER_ADMIN_CANONICAL_PHONE;
+          next.name = SUPER_ADMIN_CANONICAL_NAME;
+          next.role = 'super_admin';
+          next.designation = 'Super Admin';
+          next.isVerified = true;
+          next.isBlocked = false;
+          next.is_blocked = false;
+        }
+
         // Normalize kyc_status & kycStatus consistently on every write
-        const finalKycUpper = normalizeKycStatusUpper(next.kycStatus ?? next.kyc_status, next.isVerified === true && !isPartnerRole(next.role) ? undefined : false);
+        const finalKycUpper = normalizeKycStatusUpper(
+          next.kycStatus ?? next.kyc_status,
+          next.isVerified === true && !isPartnerRole(next.role) ? undefined : false
+        );
         const explicitRawKyc = next.kycStatus ?? next.kyc_status;
         if (explicitRawKyc !== undefined && explicitRawKyc !== null && String(explicitRawKyc).trim() !== '') {
           next.kycStatus = normalizeKycStatusUpper(explicitRawKyc, Boolean(next.isVerified));
@@ -1315,8 +1459,18 @@ export async function upsertSupabaseRecords(
           next.kyc_status = finalKycUpper.toLowerCase();
         }
 
-        return next;
-      });
+        // Keep original record object's id aligned for callers that inspect it after upsert
+        if (authoritativePrev?.id) {
+          next.id = String(authoritativePrev.id);
+        }
+
+        mergedById.set(next.id, next);
+        if (effectivePhone10) {
+          mergedIdByPhone10.set(effectivePhone10, next.id);
+        }
+      }
+
+      prepared = Array.from(mergedById.values());
     }
 
     // Prevent non-admin clients from self-verifying commercial vehicles or marking unassigned trucks available
@@ -1405,6 +1559,102 @@ export async function upsertSupabaseRecords(
       ? { onConflict: 'id', ignoreDuplicates: true }
       : { onConflict: 'id' };
 
+    const isPhoneUniqueViolation = (err: any) =>
+      Boolean(
+        err &&
+          err.code === '23505' &&
+          /zuggi_users_phone_key|unique constraint.*phone/i.test(`${err.message || ''} ${err.details || ''}`)
+      );
+
+    const resolvePhoneConflictAndUpdate = async (recordsToRecover: any[]) => {
+      for (const rec of recordsToRecover) {
+        const phone10 = extractTenDigits(rec.phone);
+        const normalizedPhone = normalizePhoneForStorage(rec.phone);
+        let existingRow: Record<string, any> | null = null;
+
+        if (normalizedPhone) {
+          const { data: exactRows } = await client
+            .from('zuggi_users')
+            .select('*')
+            .eq('phone', normalizedPhone)
+            .limit(1);
+          if (Array.isArray(exactRows) && exactRows.length > 0) {
+            existingRow = mergeUserRowFromSupabase(exactRows[0]);
+          }
+        }
+        if (!existingRow && phone10) {
+          existingRow = await findSupabaseUserByPhone(phone10);
+        }
+
+        if (existingRow?.id) {
+          const isSuperAdminAccount = phone10 === SUPER_ADMIN_PHONE_10;
+          const mergedRec: Record<string, any> = {
+            ...existingRow,
+            ...rec,
+            id: String(existingRow.id),
+            phone: isSuperAdminAccount
+              ? SUPER_ADMIN_CANONICAL_PHONE
+              : normalizedPhone || existingRow.phone || rec.phone,
+            ...(isSuperAdminAccount
+              ? {
+                  name: SUPER_ADMIN_CANONICAL_NAME,
+                  role: 'super_admin',
+                  designation: 'Super Admin',
+                  isVerified: true,
+                  isBlocked: false,
+                  is_blocked: false
+                }
+              : {}),
+            created_at: existingRow.created_at || existingRow.createdAt || rec.created_at || rec.createdAt,
+            createdAt: existingRow.createdAt || existingRow.created_at || rec.createdAt || rec.created_at
+          };
+          if (!mergedRec.passcodeHash && existingRow.passcodeHash) {
+            mergedRec.passcodeHash = existingRow.passcodeHash;
+            mergedRec.hasPasscode = true;
+          }
+          if (!mergedRec.adminPasscodeHash && existingRow.adminPasscodeHash) {
+            mergedRec.adminPasscodeHash = existingRow.adminPasscodeHash;
+          }
+
+          if (options?.ignoreDuplicates) {
+            continue;
+          }
+
+          const fullRow = buildRowForTable('zuggi_users', mergedRec);
+          const { id: targetId, ...updateFields } = fullRow;
+          let updRes = await client.from('zuggi_users').update(updateFields).eq('id', targetId);
+          if (isMissingColumnErr(updRes.error)) {
+            const minRow = buildMinimalRowForTable('zuggi_users', mergedRec);
+            const { id: minTargetId, ...minUpdateFields } = minRow;
+            updRes = await client.from('zuggi_users').update(minUpdateFields).eq('id', minTargetId);
+          }
+          if (isMissingColumnErr(updRes.error)) {
+            const nowIso = new Date().toISOString();
+            updRes = await client
+              .from('zuggi_users')
+              .update({ data: normalizeUserJsonbData(mergedRec, nowIso), updated_at: nowIso })
+              .eq('id', targetId);
+          }
+          if (updRes.error) return updRes.error;
+        } else {
+          const phoneUpsertOpts = options?.ignoreDuplicates
+            ? { onConflict: 'phone', ignoreDuplicates: true }
+            : { onConflict: 'phone' };
+          const row = buildRowForTable('zuggi_users', rec);
+          let fallbackRes = await client.from('zuggi_users').upsert([row], phoneUpsertOpts);
+          if (isUuidSyntaxErr(fallbackRes.error)) {
+            fallbackRes = await client.from('zuggi_users').upsert([coerceRowUuids(row)], phoneUpsertOpts);
+          }
+          if (isMissingColumnErr(fallbackRes.error)) {
+            const minRow = buildMinimalRowForTable('zuggi_users', rec);
+            fallbackRes = await client.from('zuggi_users').upsert([minRow], phoneUpsertOpts);
+          }
+          if (fallbackRes.error) return fallbackRes.error;
+        }
+      }
+      return null;
+    };
+
     const executeUpsertWithFallbacks = async (recordsToWrite: any[]) => {
       const rows = recordsToWrite.map((r) => buildRowForTable(table, r));
       let res = await client.from(table).upsert(rows, upsertOpts);
@@ -1416,6 +1666,12 @@ export async function upsertSupabaseRecords(
         res = await client.from(table).upsert(coercedRows, upsertOpts);
       }
 
+      // Recover cleanly from zuggi_users_phone_key unique constraint violations (e.g., concurrent insert or format variant)
+      if (table === 'zuggi_users' && isPhoneUniqueViolation(res.error)) {
+        console.warn(`[Supabase Upsert Phone-Conflict Recovery] table=zuggi_users code=${res.error?.code} message=${res.error?.message}`);
+        return await resolvePhoneConflictAndUpdate(recordsToWrite);
+      }
+
       // Graceful fallback 1: minimal structured columns + data JSONB
       if (isMissingColumnErr(res.error)) {
         console.warn(`[Supabase Upsert Fallback 1] table=${table} code=${res.error?.code} message=${res.error?.message}`);
@@ -1424,6 +1680,9 @@ export async function upsertSupabaseRecords(
         if (isUuidSyntaxErr(res.error)) {
           minimalRows = minimalRows.map(coerceRowUuids);
           res = await client.from(table).upsert(minimalRows, upsertOpts);
+        }
+        if (table === 'zuggi_users' && isPhoneUniqueViolation(res.error)) {
+          return await resolvePhoneConflictAndUpdate(recordsToWrite);
         }
       }
 
@@ -1607,7 +1866,17 @@ export async function findSupabaseUserByPhone(cleanTenDigits: string): Promise<a
     }
 
     if (candidates.length === 0) return null;
-    // Prefer the record that already has a passcodeHash, then non-empty name, then newest
+    // For the canonical Super Admin phone, prefer the row already holding super_admin/admin privileges
+    if (cleanTenDigits === SUPER_ADMIN_PHONE_10) {
+      const superAdminRow = candidates.find((u) => String(u.role || '').trim().toLowerCase() === 'super_admin');
+      if (superAdminRow) return superAdminRow;
+      const adminRow = candidates.find((u) => isAdminRole(u.role));
+      if (adminRow) return adminRow;
+    }
+    // Prefer an exact normalized phone match, then passcodeHash, then non-empty name, then first match
+    const normalizedTarget = `+91 ${cleanTenDigits}`;
+    const exactNormalized = candidates.find((u) => String(u.phone || '').trim() === normalizedTarget);
+    if (exactNormalized) return exactNormalized;
     const withPasscode = candidates.find((u) => Boolean(u.passcodeHash));
     if (withPasscode) return withPasscode;
     const withName = candidates.find((u) => typeof u.name === 'string' && u.name.trim().length > 0);
@@ -2153,16 +2422,15 @@ supabaseRouter.post('/sync', async (req, res) => {
 
       if (table === 'zuggi_users') {
         const rawRole = String(item.role || '').trim().toLowerCase();
-        if (rawRole === 'admin') {
+        const itemId = String(item.id || '').trim();
+        const phone10 = extractTenDigits(item.phone);
+        if (isAdminRole(rawRole) || phone10 === SUPER_ADMIN_PHONE_10) {
           return res.status(403).json({
             success: false,
             ok: false,
             message: 'Forbidden: Admin accounts cannot be created via public signup.'
           });
         }
-
-        const itemId = String(item.id || '').trim();
-        const phone10 = extractTenDigits(item.phone);
         if (!itemId && !phone10) {
           return res.status(400).json({
             success: false,
@@ -2229,13 +2497,23 @@ supabaseRouter.post('/sync', async (req, res) => {
     for (const item of list) {
       if (!item || typeof item !== 'object') continue;
       if (table === 'zuggi_users') {
+        const itemPhone10 = extractTenDigits(item.phone);
         const sameId = Boolean(callerId && String(item.id || '') === callerId);
-        const samePhone = Boolean(callerPhone10 && extractTenDigits(item.phone) === callerPhone10);
+        const samePhone = Boolean(callerPhone10 && itemPhone10 === callerPhone10);
         if (!sameId && !samePhone) {
           return res.status(403).json({
             success: false,
             message: 'Forbidden: You can only update your own user profile.'
           });
+        }
+        if (itemPhone10 && itemPhone10 !== callerPhone10) {
+          const phoneOwner = await findSupabaseUserByPhone(itemPhone10);
+          if (phoneOwner && String(phoneOwner.id) !== callerId) {
+            return res.status(409).json({
+              success: false,
+              message: 'This mobile number is already registered to another account.'
+            });
+          }
         }
       } else if (table === 'zuggi_vehicles') {
         if (!callerId || String(item.ownerId || '') !== callerId) {

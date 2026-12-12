@@ -1078,7 +1078,11 @@ class LogisticsStore {
             name: typeof raw?.name === 'string' && raw.name.trim() ? raw.name : typeof nested.name === 'string' ? nested.name : '',
             phone: String(raw?.phone || nested.phone || ''),
             email: String(raw?.email || nested.email || ''),
-            role: (raw?.role || nested.role || 'shipper') as UserRole,
+            role: (
+              String(raw?.role || nested.role || 'shipper').toLowerCase() === 'super_admin'
+                ? 'admin'
+                : raw?.role || nested.role || 'shipper'
+            ) as UserRole,
             partnerCode: raw?.partnerCode || nested.partnerCode || raw?.partner_code || nested.partner_code,
             onboardingCompleted: onboardingCompletedVal,
             onboardingStep:

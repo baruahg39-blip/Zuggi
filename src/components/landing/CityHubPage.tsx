@@ -19,6 +19,7 @@ import { applyClientSeo, CANONICAL_SITE_ORIGIN, navigateSpa } from '../../utils/
 import highwayFleetImg from '../../assets/images/zuggi_highway_fleet_1795160250051.jpg';
 import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
+import { SocialLinks } from '../shared/SocialLinks';
 
 interface CityHubPageProps {
   pathname: string;
@@ -636,6 +637,7 @@ export const CityHubPage: React.FC<CityHubPageProps> = ({
                 <MapPin className="w-3.5 h-3.5 text-[#E83E83] shrink-0" />
                 <span>Guwahati, Assam, India</span>
               </p>
+              <SocialLinks className="pt-1" />
             </div>
 
             <div className="space-y-2.5">

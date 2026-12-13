@@ -30,6 +30,7 @@ import { navigateSpa } from '../../utils/seo';
 import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
 import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
+import { SocialLinks } from '../shared/SocialLinks';
 import { generateIdempotencyKey } from '../../utils/idempotency';
 import { showToast } from '../shared/Toast';
 import { SEO_CORRIDORS, TOP_PRIORITY_CORRIDOR_SLUGS } from '../../data/seoCatalog';
@@ -1567,6 +1568,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <p>Beltola Wholesale Logistics Hub, GS Road, Guwahati, Assam 781028</p>
                 <p>+91 96789 44132 · support@zuggi.in</p>
               </div>
+              <SocialLinks className="pt-2" />
             </div>
 
             <div>

@@ -77,6 +77,7 @@ export interface PublicFreightListing {
   coveredTruck: boolean;
   refrigerationNeeded: boolean;
   fragile: boolean;
+  isSampleEstimate?: boolean;
 }
 
 export interface ResolvedRouteSeo {
@@ -138,7 +139,8 @@ export const PUBLIC_SEED_FREIGHT_LISTINGS: PublicFreightListing[] = [
     matchedVehicleCount: 5,
     coveredTruck: true,
     refrigerationNeeded: false,
-    fragile: false
+    fragile: false,
+    isSampleEstimate: true
   },
   {
     id: 'load_pending_02',
@@ -171,7 +173,8 @@ export const PUBLIC_SEED_FREIGHT_LISTINGS: PublicFreightListing[] = [
     matchedVehicleCount: 8,
     coveredTruck: true,
     refrigerationNeeded: false,
-    fragile: false
+    fragile: false,
+    isSampleEstimate: true
   },
   {
     id: 'load_available_03',
@@ -204,7 +207,8 @@ export const PUBLIC_SEED_FREIGHT_LISTINGS: PublicFreightListing[] = [
     matchedVehicleCount: 4,
     coveredTruck: false,
     refrigerationNeeded: false,
-    fragile: false
+    fragile: false,
+    isSampleEstimate: true
   }
 ];
 
@@ -270,25 +274,51 @@ export function sanitizePublicFreightListing(raw: any, updatedAt?: string): Publ
   };
 }
 
-export function mergePublicFreightListings(
+const PUBLIC_SEED_IDS = new Set(PUBLIC_SEED_FREIGHT_LISTINGS.map((s) => s.id));
+
+export function splitPublicFreightListings(
   dbRows: Array<{ data: any; updated_at?: string }>
-): PublicFreightListing[] {
-  const byId = new Map<string, PublicFreightListing>();
-  for (const seed of PUBLIC_SEED_FREIGHT_LISTINGS) {
-    byId.set(seed.id, seed);
-  }
+): { liveLoads: PublicFreightListing[]; sampleEstimates: PublicFreightListing[] } {
+  const liveById = new Map<string, PublicFreightListing>();
   for (const row of dbRows) {
-    const sanitized = sanitizePublicFreightListing(row.data, row.updated_at);
-    if (sanitized && sanitized.status !== 'cancelled') {
-      byId.set(sanitized.id, sanitized);
+    const raw = row?.data;
+    if (!raw || !raw.id) continue;
+    const id = String(raw.id);
+    if (
+      PUBLIC_SEED_IDS.has(id) ||
+      /^load_(e2e|test|demo|mock)_/i.test(id) ||
+      /^(e2e|test|demo|mock)_/i.test(id) ||
+      raw.isBlocked === true
+    ) {
+      continue;
     }
+    const sanitized = sanitizePublicFreightListing(raw, row.updated_at);
+    if (!sanitized) continue;
+    const status = sanitized.status.toLowerCase();
+    if (status === 'cancelled' || status === 'blocked') continue;
+    liveById.set(sanitized.id, { ...sanitized, isSampleEstimate: false });
   }
-  return Array.from(byId.values()).sort((a, b) => {
-    const openWeight = (s: string) => (s === 'posted' || s === 'bidding' ? 0 : 1);
-    const diff = openWeight(a.status) - openWeight(b.status);
+
+  const liveLoads = Array.from(liveById.values()).sort((a, b) => {
+    const openWeight = (s: string) => (s === 'posted' || s === 'bidding' || s === 'open' ? 0 : 1);
+    const diff = openWeight(a.status.toLowerCase()) - openWeight(b.status.toLowerCase());
     if (diff !== 0) return diff;
     return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
   });
+
+  const sampleEstimates = PUBLIC_SEED_FREIGHT_LISTINGS.map((seed) => ({
+    ...seed,
+    isSampleEstimate: true
+  }));
+
+  return { liveLoads, sampleEstimates };
+}
+
+export function mergePublicFreightListings(
+  dbRows: Array<{ data: any; updated_at?: string }>
+): PublicFreightListing[] {
+  const { liveLoads, sampleEstimates } = splitPublicFreightListings(dbRows);
+  return [...liveLoads, ...sampleEstimates];
 }
 
 export function escapeXml(value: string): string {

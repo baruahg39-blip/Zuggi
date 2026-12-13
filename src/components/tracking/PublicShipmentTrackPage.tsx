@@ -473,7 +473,7 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-400/45 text-emerald-300 hover:bg-emerald-500/15 text-xs sm:text-sm font-bold transition whitespace-nowrap"
             >
               <WhatsAppIcon className="w-4 h-4 shrink-0" />
-              <span>24×7 Dispatch Helpline</span>
+              <span>Dispatch Helpline (8 AM–9 PM)</span>
             </a>
           </div>
 
@@ -708,7 +708,7 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
                   No Bookings Found for +91 {mobileSearchedNumber}
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
-                  Double-check the 10-digit mobile number used while posting your load, or message our 24×7 Guwahati Dispatch Desk on WhatsApp for immediate help.
+                  Double-check the 10-digit mobile number used while posting your load, or message our Guwahati Dispatch Desk (8:00 AM – 9:00 PM IST) on WhatsApp for help.
                 </p>
               </div>
             ) : (

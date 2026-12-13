@@ -28,7 +28,7 @@ const EFFECTIVE_DATE = 'November 20, 2026';
 
 function resolveSlug(pathname: string): LegalPageSlug {
   const clean = (pathname || '/privacy-policy').replace(/\/+$/, '').toLowerCase();
-  if (clean === '/terms') return 'terms';
+  if (clean === '/terms' || clean === '/terms-and-conditions') return 'terms';
   if (clean === '/refund-policy') return 'refund-policy';
   if (clean === '/delete-account' || clean === '/account-deletion') return 'delete-account';
   return 'privacy';
@@ -72,7 +72,7 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
         setDelResult({ ok: false, message: data.message || 'Could not send verification OTP. Please try again.' });
       }
     } catch {
-      setDelResult({ ok: false, message: 'Network error. Please email support@zuggi.in with your mobile number.' });
+      setDelResult({ ok: false, message: `Network error. Please email ${ZUGGI_BUSINESS_INFO.email} with your mobile number.` });
     } finally {
       setDelSubmitting(false);
     }
@@ -161,7 +161,7 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
     } catch (err: any) {
       setDelResult({
         ok: false,
-        message: err?.message || 'Network error. Please email support@zuggi.in with your mobile number.'
+        message: err?.message || `Network error. Please email ${ZUGGI_BUSINESS_INFO.email} with your mobile number.`
       });
     } finally {
       setDelSubmitting(false);
@@ -322,9 +322,9 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
                   </li>
                   <li>
                     <strong>KYC &amp; Vehicle Compliance Documents:</strong> For shippers — GSTIN, PAN, and business
-                    address. For drivers and fleet partners — Driving License (DL), Aadhaar verification details,
-                    Vehicle Registration Certificate (RC), Parivahan fitness certificate, commercial permit, insurance
-                    policy, and bank account / UPI details for freight payouts.
+                    address. For drivers and fleet partners — Partners submit RC, Driving Licence, PAN/Aadhaar, and
+                    live selfie (plus commercial permit, insurance policy, and bank/UPI details) for manual admin
+                    verification before dispatch.
                   </li>
                   <li>
                     <strong>Shipment &amp; Operational Data:</strong> Pickup and delivery addresses, cargo category,
@@ -400,13 +400,14 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
                     Account &amp; Data Deletion page (/account-deletion)
                   </a>
                   , inside the app under <strong>Profile &rarr; Delete My Account</strong>, or by emailing{' '}
-                  <a href="mailto:support@zuggi.in" className="text-[#E83E83] font-bold hover:underline">
-                    support@zuggi.in
+                  <a href={`mailto:${ZUGGI_BUSINESS_INFO.email}`} className="text-[#E83E83] font-bold hover:underline">
+                    {ZUGGI_BUSINESS_INFO.email}
                   </a>{' '}
                   or calling{' '}
                   <a href="tel:+919678944132" className="text-[#E83E83] font-bold hover:underline">
-                    +91 96789 44132
-                  </a>
+                    {ZUGGI_BUSINESS_INFO.phone}
+                  </a>{' '}
+                  ({ZUGGI_BUSINESS_INFO.supportHours})
                   . Self-service deletion executes immediately, and email requests are completed within{' '}
                   <strong>7 working days</strong> (excluding statutory GST/tax invoice records mandated by Indian law).
                 </p>
@@ -451,8 +452,9 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
                     contracts in India.
                   </li>
                   <li>
-                    Every account requires one-time mobile OTP verification and submission of valid KYC / vehicle
-                    documents (Parivahan RC, DL, Insurance, Commercial Permit, and GST/PAN where applicable).
+                    Every account requires mobile OTP verification. Partners submit RC, Driving Licence, PAN/Aadhaar,
+                    and live selfie (along with valid insurance, commercial permit, and GST/PAN where applicable) for
+                    manual admin verification before dispatch.
                   </li>
                   <li>
                     After initial onboarding, users authenticate using their private 4–6 digit login passcode. You are
@@ -580,8 +582,8 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
                   <li>
                     <strong>Disputes:</strong> If there is a shortage, damage, or billing discrepancy, shippers or
                     transporters may raise a dispute directly inside the booking screen or email{' '}
-                    <a href="mailto:support@zuggi.in" className="text-[#E83E83] font-bold hover:underline">
-                      support@zuggi.in
+                    <a href={`mailto:${ZUGGI_BUSINESS_INFO.email}`} className="text-[#E83E83] font-bold hover:underline">
+                      {ZUGGI_BUSINESS_INFO.email}
                     </a>{' '}
                     within 24 hours of delivery. Our compliance team reviews GPS logs, e-POD photos, and weight slips to
                     issue a resolution within <strong>48 business hours</strong>.
@@ -785,7 +787,7 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
           </>
         )}
 
-        {/* Shared Nodal Officer & Contact Block (Required by Indian IT Rules, Cashfree KYC & Play Store) */}
+        {/* Shared Nodal Officer & Contact Block (Required by Indian IT Rules & Google Play) */}
         <footer className="bg-[#F8F6F8] border-t border-gray-200 p-6 sm:p-8 space-y-3">
           <h3 className="text-sm font-extrabold text-[#171318] flex items-center gap-2">
             <Building2 className="w-4 h-4 text-[#E83E83]" /> Grievance &amp; Nodal Officer Contact
@@ -798,19 +800,20 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({ pathname, isSign
               <Mail className="w-4 h-4 text-[#E83E83] shrink-0" />
               <div>
                 <span className="block text-[10px] font-bold uppercase text-[#77717A]">Support &amp; Grievance</span>
-                <a href="mailto:support@zuggi.in" className="font-bold hover:underline">
-                  support@zuggi.in
+                <a href={`mailto:${ZUGGI_BUSINESS_INFO.email}`} className="font-bold hover:underline break-all">
+                  {ZUGGI_BUSINESS_INFO.email}
                 </a>
-                <span className="block text-[11px] text-[#77717A]">nodal.officer@zuggi.in</span>
+                <span className="block text-[11px] text-[#77717A]">Trade Name: {ZUGGI_BUSINESS_INFO.tradeName}</span>
               </div>
             </div>
             <div className="flex items-center gap-2 bg-white p-3 rounded-xl border border-gray-200">
               <Phone className="w-4 h-4 text-[#E83E83] shrink-0" />
               <div>
-                <span className="block text-[10px] font-bold uppercase text-[#77717A]">24/7 Dispatch Desk</span>
+                <span className="block text-[10px] font-bold uppercase text-[#77717A]">Dispatch &amp; Support Desk</span>
                 <a href="tel:+919678944132" className="font-mono font-bold hover:underline">
-                  +91 96789 44132
+                  {ZUGGI_BUSINESS_INFO.phone}
                 </a>
+                <span className="block text-[11px] text-[#77717A]">{ZUGGI_BUSINESS_INFO.supportHours}</span>
               </div>
             </div>
             <div className="flex items-center gap-2 bg-white p-3 rounded-xl border border-gray-200">

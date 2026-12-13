@@ -35,6 +35,7 @@ import { AuthModal } from './components/auth/AuthModal';
 import { LandingPage } from './components/landing/LandingPage';
 import { PublicRouteView } from './components/landing/PublicRouteView';
 import { LegalPagesView } from './components/landing/LegalPagesView';
+import { AboutContactPagesView } from './components/landing/AboutContactPagesView';
 import { SeoLandingPageView } from './components/landing/SeoLandingPageView';
 import { NotFoundView } from './components/landing/NotFoundView';
 import { FreeBiltyMakerPage } from './components/tools/FreeBiltyMakerPage';
@@ -121,10 +122,18 @@ function isLegalRoute(pathname: string): boolean {
     clean === '/privacy' ||
     clean === '/privacy-policy' ||
     clean === '/terms' ||
+    clean === '/terms-and-conditions' ||
     clean === '/refund-policy' ||
     clean === '/delete-account' ||
     clean === '/account-deletion'
   );
+}
+
+function isAboutOrContactRoute(pathname: string): 'about' | 'contact' | null {
+  const clean = (pathname || '/').replace(/\/+$/, '').toLowerCase();
+  if (clean === '/about') return 'about';
+  if (clean === '/contact') return 'contact';
+  return null;
 }
 
 function isFreeToolRoute(pathname: string): boolean {
@@ -353,21 +362,27 @@ export default function App() {
     };
   }, []);
 
-  // Redirect /driver-app to canonical /partner entry route cleanly on mount & navigation
+  // Redirect /driver-app -> /partner, /privacy -> /privacy-policy, and /terms-and-conditions -> /terms cleanly
   useEffect(() => {
-    const normalizeDriverAppAlias = () => {
+    const normalizeCanonicalAliases = () => {
       if (typeof window === 'undefined') return;
       const clean = (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase();
+      const search = window.location.search || '';
       if (clean === '/driver-app' || clean.startsWith('/driver-app/')) {
-        const search = window.location.search || '';
         window.history.replaceState({}, '', `/partner${search}`);
         setCurrentPath('/partner');
         setPortalMode('partner');
+      } else if (clean === '/privacy') {
+        window.history.replaceState({}, '', `/privacy-policy${search}`);
+        setCurrentPath('/privacy-policy');
+      } else if (clean === '/terms-and-conditions') {
+        window.history.replaceState({}, '', `/terms${search}`);
+        setCurrentPath('/terms');
       }
     };
-    normalizeDriverAppAlias();
+    normalizeCanonicalAliases();
     const syncPortalAndRoute = () => {
-      normalizeDriverAppAlias();
+      normalizeCanonicalAliases();
       setPortalMode(detectPortalMode());
       setCurrentPath(window.location.pathname || '/');
     };
@@ -398,9 +413,10 @@ export default function App() {
       themeMeta.setAttribute('content', portalMode === 'partner' ? '#f97316' : '#060309');
     }
 
-    // Dynamic catalog, SEO landing, city hub, guides, free tools, 404, and legal routes manage their own route-specific title, meta & JSON-LD
+    // Dynamic catalog, SEO landing, city hub, guides, free tools, 404, about/contact, and legal routes manage their own route-specific title, meta & JSON-LD
     if (
       isLegalRoute(currentPath) ||
+      isAboutOrContactRoute(currentPath) ||
       isFreeToolRoute(currentPath) ||
       isSeoGuideRoute(currentPath) ||
       (!currentUser &&
@@ -409,31 +425,6 @@ export default function App() {
           isSeoLocationRoute(currentPath) ||
           !isKnownSignedOutRoute(currentPath)))
     ) {
-      return;
-    }
-
-    const clean = (currentPath || '/').replace(/\/+$/, '') || '/';
-    if (!currentUser && clean === '/about') {
-      applyClientSeo({
-        title: 'About Zuggi — Commercial Freight Booking & Transport Marketplace',
-        description:
-          'Learn how Zuggi connects commercial shippers directly with transporters across Assam, Northeast India & Pan-India with freight bidding, live GPS & GST billing.',
-        canonicalPath: '/about',
-        robots: 'index, follow'
-      });
-      setTimeout(() => document.getElementById('about-us')?.scrollIntoView({ behavior: 'smooth' }), 120);
-      return;
-    }
-
-    if (!currentUser && clean === '/contact') {
-      applyClientSeo({
-        title: 'Contact Zuggi Freight — 24/7 Dispatch & Fleet Desk',
-        description:
-          'Reach Zuggi Freight dispatch support in Guwahati, Assam at +91 96789 44132 or support@zuggi.in for shipper bookings, truck attachment, and enterprise logistics.',
-        canonicalPath: '/contact',
-        robots: 'index, follow'
-      });
-      setTimeout(() => document.getElementById('reach-out')?.scrollIntoView({ behavior: 'smooth' }), 120);
       return;
     }
 
@@ -601,9 +592,15 @@ export default function App() {
             : 'flex-1 p-2.5 sm:p-5 lg:p-8 pb-24 md:pb-8 max-w-7xl mx-auto w-full'
         }
       >
-        {/* Legal Policy Pages & No-Login Free Logistics Tools accessible whether signed out or signed in */}
+        {/* Legal Policy Pages, About/Contact Pages & No-Login Free Logistics Tools */}
         {isLegalRoute(currentPath) ? (
           <LegalPagesView pathname={currentPath} isSignedIn={Boolean(currentUser)} />
+        ) : isAboutOrContactRoute(currentPath) ? (
+          <AboutContactPagesView
+            page={isAboutOrContactRoute(currentPath)!}
+            onOpenAuth={handleOpenAuthModal}
+            onSwitchToPartner={() => navigateToPortal('partner')}
+          />
         ) : (currentPath || '/').replace(/\/+$/, '').toLowerCase() === '/tools/free-bilty-maker' ? (
           <FreeBiltyMakerPage onOpenAuth={handleOpenAuthModal} />
         ) : (currentPath || '/').replace(/\/+$/, '').toLowerCase() === '/tools/freight-calculator' ? (

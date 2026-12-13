@@ -290,7 +290,7 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
               className="flex-1 sm:flex-none min-h-[46px] px-4 rounded-xl border border-emerald-400/50 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition whitespace-nowrap"
             >
               <WhatsAppIcon className="w-4 h-4 shrink-0" />
-              <span>24×7 WhatsApp Helpline</span>
+              <span>WhatsApp Dispatch Desk (8 AM–9 PM)</span>
             </a>
 
             <button

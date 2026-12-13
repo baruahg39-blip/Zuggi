@@ -47,6 +47,7 @@ export interface PublicFreightItem {
   coveredTruck?: boolean;
   refrigerationNeeded?: boolean;
   fragile?: boolean;
+  isSampleEstimate?: boolean;
 }
 
 const GOODS_LABELS: Record<string, string> = {
@@ -437,7 +438,7 @@ export function buildClientCorridorJsonLd(corridor: SeoCorridor): Record<string,
         '@type': 'Service',
         '@id': `${canonicalUrl}#corridor-service`,
         name: `${corridor.originCity} to ${corridor.destinationCity} Truck Booking & Freight Transport`,
-        description: `Book Parivahan-verified trucks from ${corridor.originCity}, ${corridor.originState} to ${corridor.destinationCity}, ${corridor.destinationState} (${corridor.distanceKm} km via ${corridor.highway}). Estimated transit ${corridor.transitHours} with live GPS tracking, direct driver POD payment, and GST invoicing.`,
+        description: `Request commercial trucks from ${corridor.originCity}, ${corridor.originState} to ${corridor.destinationCity}, ${corridor.destinationState} (${corridor.distanceKm} km via ${corridor.highway}). Estimated transit ${corridor.transitHours} with admin KYC-verified partners, Trip PIN handover, live GPS on confirmed app-active trips, and direct settlement.`,
         serviceType: 'Interstate Commercial Freight Transport',
         url: canonicalUrl,
         provider: { '@id': `${origin}/#organization` },
@@ -494,7 +495,7 @@ export function buildClientVehicleCategoryJsonLd(vehicle: SeoVehicleCategory): R
         '@type': 'Service',
         '@id': `${canonicalUrl}#vehicle-service`,
         name: `Hire ${vehicle.name} (${vehicle.capacityTonnes} MT) — Zuggi Freight`,
-        description: `Book Parivahan-verified ${vehicle.name} with ${vehicle.capacityKg.toLocaleString('en-IN')} kg payload (${vehicle.dimensions}). Ideal for ${vehicle.idealFor}. Direct transporter rates starting at ₹${vehicle.basePricePerKm}/km.`,
+        description: `Request ${vehicle.name} (${vehicle.capacityKg.toLocaleString('en-IN')} kg payload, ${vehicle.dimensions}) from manually verified transport partners on Zuggi. Ideal for ${vehicle.idealFor}. Indicative rates starting at ₹${vehicle.basePricePerKm}/km.`,
         serviceType: 'Commercial Truck Rental & Freight Booking',
         url: canonicalUrl,
         provider: { '@id': `${origin}/#organization` },

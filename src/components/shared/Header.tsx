@@ -154,37 +154,51 @@ export const Header: React.FC<HeaderProps> = ({
           {!currentUser && portalMode === 'web' && (
             <nav
               aria-label="Primary website navigation"
-              className="hidden lg:flex items-center gap-7 text-sm font-semibold text-slate-300"
+              className="hidden lg:flex items-center gap-6 text-sm font-semibold text-slate-300"
             >
               <a
-                href="#book-truck"
+                href="/freight"
                 onClick={(e) => {
                   e.preventDefault();
-                  scrollToLandingSection('book-truck', '/');
+                  setMobileMenuOpen(false);
+                  navigateSpa('/freight');
                 }}
                 className="hover:text-white transition-colors whitespace-nowrap shrink-0 py-1"
               >
-                Book Truck
+                Loads Board
               </a>
               <a
-                href="#corridors"
+                href="/fleet"
                 onClick={(e) => {
                   e.preventDefault();
-                  scrollToLandingSection('corridors', '/corridors');
-                }}
-                className="hover:text-white transition-colors whitespace-nowrap shrink-0 py-1"
-              >
-                Northeast Corridors
-              </a>
-              <a
-                href="#fleet"
-                onClick={(e) => {
-                  e.preventDefault();
-                  scrollToLandingSection('fleet', '/fleet');
+                  setMobileMenuOpen(false);
+                  navigateSpa('/fleet');
                 }}
                 className="hover:text-white transition-colors whitespace-nowrap shrink-0 py-1"
               >
                 Fleet Types
+              </a>
+              <a
+                href="/about"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setMobileMenuOpen(false);
+                  navigateSpa('/about');
+                }}
+                className="hover:text-white transition-colors whitespace-nowrap shrink-0 py-1"
+              >
+                About
+              </a>
+              <a
+                href="/contact"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setMobileMenuOpen(false);
+                  navigateSpa('/contact');
+                }}
+                className="hover:text-white transition-colors whitespace-nowrap shrink-0 py-1"
+              >
+                Contact
               </a>
               <a
                 href="/track"
@@ -207,7 +221,7 @@ export const Header: React.FC<HeaderProps> = ({
                 }}
                 className="hover:text-[#F97316] transition-colors whitespace-nowrap shrink-0 py-1"
               >
-                Partner App
+                Partner Network
               </a>
             </nav>
           )}
@@ -320,7 +334,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 onClick={() => onOpenSupport()}
                 className="hidden sm:flex items-center px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold transition cursor-pointer shrink-0 whitespace-nowrap"
-                title="24/7 Operations Support"
+                title="Operations Support (8:00 AM – 9:00 PM IST)"
               >
                 <LifeBuoy className="w-3.5 h-3.5 text-[#F97316]" />
                 <span className="ml-1.5">Support</span>
@@ -447,24 +461,48 @@ export const Header: React.FC<HeaderProps> = ({
               Book Truck
             </a>
             <a
-              href="#corridors"
+              href="/freight"
               onClick={(e) => {
                 e.preventDefault();
-                scrollToLandingSection('corridors', '/corridors');
+                setMobileMenuOpen(false);
+                navigateSpa('/freight');
               }}
               className="block px-3 py-2.5 rounded-xl text-base font-semibold text-slate-200 hover:bg-white/5"
             >
-              Northeast Corridors
+              Loads Board
             </a>
             <a
-              href="#fleet"
+              href="/fleet"
               onClick={(e) => {
                 e.preventDefault();
-                scrollToLandingSection('fleet', '/fleet');
+                setMobileMenuOpen(false);
+                navigateSpa('/fleet');
               }}
               className="block px-3 py-2.5 rounded-xl text-base font-semibold text-slate-200 hover:bg-white/5"
             >
               Fleet Types
+            </a>
+            <a
+              href="/about"
+              onClick={(e) => {
+                e.preventDefault();
+                setMobileMenuOpen(false);
+                navigateSpa('/about');
+              }}
+              className="block px-3 py-2.5 rounded-xl text-base font-semibold text-slate-200 hover:bg-white/5"
+            >
+              About Zuggi
+            </a>
+            <a
+              href="/contact"
+              onClick={(e) => {
+                e.preventDefault();
+                setMobileMenuOpen(false);
+                navigateSpa('/contact');
+              }}
+              className="block px-3 py-2.5 rounded-xl text-base font-semibold text-slate-200 hover:bg-white/5"
+            >
+              Contact Dispatch Desk
             </a>
             <a
               href="/track"
@@ -487,7 +525,7 @@ export const Header: React.FC<HeaderProps> = ({
               }}
               className="block px-3 py-2.5 rounded-xl text-base font-semibold text-orange-300 hover:bg-white/5"
             >
-              Partner App (Drivers &amp; Fleet Owners)
+              Register Fleet / Join Partner Network
             </a>
             <a
               href={getCustomerWhatsAppLoadUrl()}

@@ -1207,7 +1207,7 @@ export const GstFreightInvoicePage: React.FC<GstFreightInvoicePageProps> = ({ on
             Need a verified truck with automated GST invoices &amp; digital POD? Book direct transporter rates on Zuggi
           </h2>
           <p className="text-xs sm:text-sm text-gray-300">
-            Book Parivahan-verified trucks across Assam &amp; Northeast India with live GPS tracking, direct driver payment on OTP-verified POD, and instant GST-compliant consignment bills.
+            Book admin KYC-verified trucks across Assam &amp; Northeast India with OTP pickup/delivery handover, active-trip GPS tracking, direct settlement on POD, and GST-compliant consignment bills.
           </p>
         </div>
 

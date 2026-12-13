@@ -12,7 +12,9 @@ export const ZUGGI_BUSINESS_INFO = {
   shortLocation: 'Guwahati, Assam',
   officeAddress: 'Beltola Wholesale Logistics Hub, GS Road, Guwahati, Assam 781028, India',
   phone: '+91 96789 44132',
-  email: 'support@zuggi.in',
+  email: 'baruahg39@gmail.com',
+  supportHours: '8:00 AM – 9:00 PM IST',
+  launchDate: '1 January 2027',
   registeredEntityLine:
     'Zuggi • GSTIN: 18DJPPP8976P1ZM • Udyam: UDYAM-AS-03-0106806 • Guwahati, Assam',
 } as const;

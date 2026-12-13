@@ -55,6 +55,7 @@ import {
   SEO_CORRIDORS,
   SEO_VEHICLE_CATEGORIES,
   mergePublicFreightListings,
+  splitPublicFreightListings,
   sanitizePublicFreightListing,
   filterGenuineFreightRowsForSitemap,
   generateSiteSitemapXml,
@@ -2425,13 +2426,26 @@ async function fetchPublicFreightCatalog(): Promise<PublicFreightListing[]> {
   return mergePublicFreightListings(dbRows);
 }
 
+app.get('/privacy', (_req, res) => {
+  return res.redirect(301, '/privacy-policy');
+});
+
+app.get('/terms-and-conditions', (_req, res) => {
+  return res.redirect(301, '/terms');
+});
+
 app.get('/api/public/freight', async (_req, res) => {
   try {
-    const listings = await fetchPublicFreightCatalog();
+    const dbRows = await listSupabaseLoads(300);
+    const { liveLoads, sampleEstimates } = splitPublicFreightListings(dbRows);
+    const listings = [...liveLoads, ...sampleEstimates];
     res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
     return res.json({
       success: true,
       count: listings.length,
+      liveCount: liveLoads.length,
+      liveLoads,
+      sampleEstimates,
       listings,
       corridors: SEO_CORRIDORS,
       vehicles: SEO_VEHICLE_CATEGORIES

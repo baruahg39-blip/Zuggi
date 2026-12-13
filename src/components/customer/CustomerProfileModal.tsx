@@ -541,7 +541,7 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
                 type="button"
                 onClick={() => {
                   onClose();
-                  navigateSpa('/privacy');
+                  navigateSpa('/privacy-policy');
                 }}
                 className="hover:text-[#E83E83] underline cursor-pointer"
               >

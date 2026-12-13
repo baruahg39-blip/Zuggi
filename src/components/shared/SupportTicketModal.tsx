@@ -178,7 +178,7 @@ export const SupportTicketModal: React.FC<SupportTicketModalProps> = ({
 
     setSubject('');
     setDescription('');
-    setSubmitSuccess(`Ticket ${newTicket.ticketNumber} submitted successfully! Our 24/7 operations desk has been alerted.`);
+    setSubmitSuccess(`Ticket ${newTicket.ticketNumber} submitted successfully! Our Guwahati operations desk (8:00 AM – 9:00 PM IST) has been alerted.`);
     setTimeout(() => {
       setSubmitSuccess(null);
       setSelectedTicketId(newTicket.id);
@@ -257,7 +257,7 @@ export const SupportTicketModal: React.FC<SupportTicketModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base sm:text-lg font-bold text-white">
-                  Zuggi 24/7 Operations & Support Desk
+                  Zuggi Operations &amp; Support Desk
                 </h2>
                 {openTicketsCount > 0 && (
                   <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-bold">
@@ -266,7 +266,7 @@ export const SupportTicketModal: React.FC<SupportTicketModalProps> = ({
                 )}
               </div>
               <p className="text-xs text-slate-400">
-                Assam & Northeast corridor freight emergency helpline, e-Way compliance, and fast settlement support.
+                Assam &amp; Northeast corridor freight assistance, e-Way compliance, and settlement support (8:00 AM – 9:00 PM IST).
               </p>
             </div>
           </div>
@@ -274,7 +274,7 @@ export const SupportTicketModal: React.FC<SupportTicketModalProps> = ({
           <div className="flex items-center gap-3">
             <div className="hidden sm:flex items-center gap-2 text-xs px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-300">
               <PhoneCall className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Toll-Free: 1800-419-8989</span>
+              <span>Dispatch: +91 96789 44132</span>
             </div>
 
             <button
@@ -409,7 +409,7 @@ export const SupportTicketModal: React.FC<SupportTicketModalProps> = ({
                   <div>
                     <span className="text-[10px] text-slate-500 block uppercase">Assigned Desk</span>
                     <span className="text-emerald-400 font-medium">
-                      {selectedTicket.assignedAdminName || '24/7 Operations Officer'}
+                      {selectedTicket.assignedAdminName || 'Guwahati Operations Officer'}
                     </span>
                   </div>
                 </div>
@@ -769,10 +769,10 @@ export const SupportTicketModal: React.FC<SupportTicketModalProps> = ({
         <div className="p-3 bg-slate-950 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 shrink-0">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span>Central Operations Control Center: Guwahati Hub & Regional NH-27 Intercept Posts Active</span>
+            <span>Guwahati Dispatch &amp; Operations Desk (8:00 AM – 9:00 PM IST)</span>
           </div>
           <div>
-            <span>Grievance Officer: nodal.officer@zuggi.in</span>
+            <span>Support &amp; Grievance: baruahg39@gmail.com</span>
           </div>
         </div>
       </div>

@@ -24,6 +24,7 @@ import operationsHubImg from '../../assets/images/zuggi_operations_hub_179516024
 import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
 import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
+import { SocialLinks } from '../shared/SocialLinks';
 
 interface SeoLandingPageViewProps {
   pathname: string;
@@ -570,6 +571,7 @@ export const SeoLandingPageView: React.FC<SeoLandingPageViewProps> = ({
                 <MapPin className="w-3.5 h-3.5 text-[#E83E83] shrink-0" />
                 <span>Guwahati, Assam, India</span>
               </p>
+              <SocialLinks className="pt-1" />
             </div>
 
             <div className="space-y-2.5">
@@ -707,10 +709,10 @@ export const SeoLandingPageView: React.FC<SeoLandingPageViewProps> = ({
                 </li>
                 <li>
                   <a
-                    href="/privacy"
+                    href="/privacy-policy"
                     onClick={(e) => {
                       e.preventDefault();
-                      navigateSpa('/privacy');
+                      navigateSpa('/privacy-policy');
                     }}
                     className="hover:text-white transition-colors"
                   >
@@ -803,7 +805,7 @@ export const SeoLandingPageView: React.FC<SeoLandingPageViewProps> = ({
             </div>
             <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-gray-500">
               <p>© {new Date().getFullYear()} {ZUGGI_BUSINESS_INFO.tradeName}. All rights reserved.</p>
-              <p>support@zuggi.in · +91 96789 44132</p>
+              <p>{ZUGGI_BUSINESS_INFO.email} · {ZUGGI_BUSINESS_INFO.phone} ({ZUGGI_BUSINESS_INFO.supportHours})</p>
             </div>
           </div>
         </div>

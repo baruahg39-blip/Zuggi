@@ -69,6 +69,11 @@ import { showToast } from '../shared/Toast';
 import { DocumentLightboxModal } from './DocumentLightboxModal';
 import { CommissionReceiptModal, type CommissionReceiptData } from '../shared/CommissionReceiptModal';
 import { AdminTablePagination } from './AdminTablePagination';
+import {
+  getLastSeenDisplay,
+  resolveUserActivityTimestamps
+} from '../../utils/activityTime';
+import { LastLoginCell, LastSeenBadge } from './UserActivityCells';
 
 // ============================================================================
 // MODULE 4 — ZUGGI FINANCE (Commission Ledger & Settlements)
@@ -2363,6 +2368,87 @@ export const AdminStaffRolesModule: React.FC<AdminStaffRolesModuleProps> = ({
     });
   }, [users, staffDirectory]);
 
+  // Unified All Users Directory (zuggi_users) state for Super Admin User Management table
+  const [activityNowMs, setActivityNowMs] = useState<number>(() => Date.now());
+  const [allUsersSearch, setAllUsersSearch] = useState('');
+  const [allUsersRoleFilter, setAllUsersRoleFilter] = useState<
+    'all' | 'online' | 'admin' | 'partner' | 'shipper' | 'creator'
+  >('all');
+  const [allUsersPage, setAllUsersPage] = useState(1);
+  const [allUsersPageSize, setAllUsersPageSize] = useState(10);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setActivityNowMs(Date.now()), 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const allMergedUsers = useMemo(() => {
+    const map = new Map<string, User>();
+    for (const u of users) {
+      if (u?.id) map.set(u.id, u);
+    }
+    for (const s of staffDirectory) {
+      if (!s?.id) continue;
+      const prev = map.get(s.id);
+      map.set(s.id, { ...(prev || {}), ...s });
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      const aAct = resolveUserActivityTimestamps(a);
+      const bAct = resolveUserActivityTimestamps(b);
+      const aMs = aAct.lastSeenAt ? Date.parse(aAct.lastSeenAt) : aAct.lastLoginAt ? Date.parse(aAct.lastLoginAt) : 0;
+      const bMs = bAct.lastSeenAt ? Date.parse(bAct.lastSeenAt) : bAct.lastLoginAt ? Date.parse(bAct.lastLoginAt) : 0;
+      if (bMs !== aMs) return bMs - aMs;
+      return (a.name || a.phone || '').localeCompare(b.name || b.phone || '');
+    });
+  }, [users, staffDirectory]);
+
+  const onlineUsersCount = useMemo(
+    () =>
+      allMergedUsers.filter((u) => {
+        const { lastSeenAt } = resolveUserActivityTimestamps(u);
+        return getLastSeenDisplay(lastSeenAt, activityNowMs).isOnline;
+      }).length,
+    [allMergedUsers, activityNowMs]
+  );
+
+  const filteredAllUsers = useMemo(() => {
+    const q = allUsersSearch.trim().toLowerCase();
+    return allMergedUsers.filter((u) => {
+      const roleLower = String(u.role || '').toLowerCase();
+      if (allUsersRoleFilter === 'online') {
+        const { lastSeenAt } = resolveUserActivityTimestamps(u);
+        if (!getLastSeenDisplay(lastSeenAt, activityNowMs).isOnline) return false;
+      } else if (allUsersRoleFilter === 'admin') {
+        if (roleLower !== 'admin' && roleLower !== 'super_admin') return false;
+      } else if (allUsersRoleFilter === 'partner') {
+        if (!['driver', 'vehicle_owner', 'transporter', 'fleet_partner', 'fleet_owner'].includes(roleLower)) {
+          return false;
+        }
+      } else if (allUsersRoleFilter === 'shipper') {
+        if (roleLower !== 'shipper' && roleLower !== 'customer') return false;
+      } else if (allUsersRoleFilter === 'creator') {
+        if (roleLower !== 'creator') return false;
+      }
+
+      if (!q) return true;
+      const haystack = `${u.name || ''} ${u.phone || ''} ${u.email || ''} ${u.city || ''} ${u.role || ''} ${u.designation || ''}`.toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [allMergedUsers, allUsersSearch, allUsersRoleFilter, activityNowMs]);
+
+  useEffect(() => {
+    setAllUsersPage(1);
+  }, [allUsersSearch, allUsersRoleFilter, allUsersPageSize]);
+
+  const safeAllUsersPage = Math.min(
+    allUsersPage,
+    Math.max(1, Math.ceil(filteredAllUsers.length / allUsersPageSize))
+  );
+  const paginatedAllUsers = useMemo(() => {
+    const start = (safeAllUsersPage - 1) * allUsersPageSize;
+    return filteredAllUsers.slice(start, start + allUsersPageSize);
+  }, [filteredAllUsers, safeAllUsersPage, allUsersPageSize]);
+
   const [selectedStaffId, setSelectedStaffId] = useState<string | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
 
@@ -2736,6 +2822,21 @@ export const AdminStaffRolesModule: React.FC<AdminStaffRolesModuleProps> = ({
                         {u.designation || (isOwner ? 'Super Admin' : 'Admin Staff')} ·{' '}
                         <span className="font-mono">{u.phone || u.email}</span>
                       </div>
+                      {(() => {
+                        const act = resolveUserActivityTimestamps(u);
+                        return (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-500">
+                            <span className="inline-flex items-center gap-1">
+                              <span className="font-semibold text-slate-600">Last Login:</span>
+                              <LastLoginCell timestamp={act.lastLoginAt} className="text-[10px]" />
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <span className="font-semibold text-slate-600">Last Seen:</span>
+                              <LastSeenBadge timestamp={act.lastSeenAt} nowMs={activityNowMs} className="text-[10px]" />
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     <div className="text-right shrink-0 text-[10px] font-mono tabular-nums text-slate-500">
@@ -3022,6 +3123,158 @@ export const AdminStaffRolesModule: React.FC<AdminStaffRolesModuleProps> = ({
             </form>
           )}
         </div>
+      </div>
+
+      {/* Super Admin All Users Management Table (zuggi_users with Last Login & Last Seen) */}
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-xs font-bold text-slate-900">
+              All Registered Users Directory ({allMergedUsers.length})
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Live activity across all accounts in <span className="font-mono">zuggi_users</span> ·{' '}
+              <span className="font-semibold text-emerald-700">{onlineUsersCount} Online now</span>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[200px]">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={allUsersSearch}
+                onChange={(e) => setAllUsersSearch(e.target.value)}
+                placeholder="Search user name, mobile, email..."
+                className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-[#E83E83]"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'online', label: `Online (${onlineUsersCount})` },
+                  { id: 'admin', label: 'Admin' },
+                  { id: 'partner', label: 'Partners' },
+                  { id: 'shipper', label: 'Shippers' },
+                  { id: 'creator', label: 'Creators' }
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setAllUsersRoleFilter(tab.id)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                    allUsersRoleFilter === tab.id
+                      ? 'bg-[#E83E83] text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                <th className="py-2.5 px-3 whitespace-nowrap">User</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Mobile</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Role</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Last Login</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Last Seen</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-xs">
+              {paginatedAllUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-slate-500">
+                    No users match the current search or filter.
+                  </td>
+                </tr>
+              ) : (
+                paginatedAllUsers.map((u) => {
+                  const isOwner = isPrimarySuperAdminOwner(u);
+                  const isSuspended = Boolean(u.isBlocked);
+                  const roleLabel = isOwner
+                    ? 'Super Admin'
+                    : u.designation
+                    ? u.designation
+                    : String(u.role || 'shipper').replace(/_/g, ' ');
+                  const act = resolveUserActivityTimestamps(u);
+                  const rawEmail = String(u.email || '').trim();
+                  const displayEmail =
+                    rawEmail && !rawEmail.toLowerCase().endsWith('@zuggi.in') ? rawEmail : '';
+
+                  return (
+                    <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-2.5 px-3 align-top">
+                        <div className="font-semibold text-slate-900 whitespace-nowrap flex items-center gap-1.5">
+                          <span>{u.name || 'Unnamed User'}</span>
+                          {u.id === currentUser.id && (
+                            <span className="text-[10px] font-semibold text-[#E83E83]">(You)</span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate max-w-[240px]">
+                          {[u.city, displayEmail].filter(Boolean).join(' · ') || '—'}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 align-top font-mono text-slate-700 whitespace-nowrap">
+                        {u.phone || '—'}
+                      </td>
+                      <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold capitalize border ${
+                            isOwner
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : String(u.role || '').toLowerCase() === 'admin'
+                              ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                              : 'bg-slate-100 text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          {roleLabel}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                        {isSuspended ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                            Blocked
+                          </span>
+                        ) : u.isVerified ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Verified
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                            Pending
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                        <LastLoginCell timestamp={act.lastLoginAt} />
+                      </td>
+                      <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                        <LastSeenBadge timestamp={act.lastSeenAt} nowMs={activityNowMs} />
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <AdminTablePagination
+          totalItems={filteredAllUsers.length}
+          currentPage={safeAllUsersPage}
+          pageSize={allUsersPageSize}
+          onPageChange={setAllUsersPage}
+          onPageSizeChange={setAllUsersPageSize}
+          itemLabel="users"
+        />
       </div>
 
       {/* Confirmation Dialog for Permanently Removing Admin Access */}

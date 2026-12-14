@@ -458,6 +458,23 @@ function normalizeKycStatusLower(raw: unknown, isVerified?: boolean): 'pending' 
   return normalizeKycStatusUpper(raw, isVerified).toLowerCase() as 'pending' | 'approved' | 'rejected';
 }
 
+function pickLatestIsoTimestamp(...candidates: unknown[]): string | undefined {
+  let latestMs = -Infinity;
+  let latestIso: string | undefined;
+  for (const raw of candidates) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const ms = Date.parse(trimmed);
+    if (!Number.isFinite(ms)) continue;
+    if (ms > latestMs) {
+      latestMs = ms;
+      latestIso = new Date(ms).toISOString();
+    }
+  }
+  return latestIso;
+}
+
 /**
  * Merges a raw Supabase `zuggi_users` row (which may store fields in top-level SQL columns,
  * inside `row.data` JSONB, or both — using camelCase or snake_case) into one unified User object.
@@ -496,6 +513,8 @@ export function mergeUserRowFromSupabase(row: any): Record<string, any> | null {
     jsonb.createdAt || jsonb.created_at || row.created_at || row.updated_at || new Date().toISOString()
   );
   const resolvedUpdatedAt = String(row.updated_at || jsonb.updatedAt || jsonb.updated_at || resolvedCreatedAt);
+  const resolvedLastLoginAt = pickLatestIsoTimestamp(row.last_login_at, jsonb.last_login_at, jsonb.lastLoginAt);
+  const resolvedLastSeenAt = pickLatestIsoTimestamp(row.last_seen_at, jsonb.last_seen_at, jsonb.lastSeenAt);
 
   return {
     ...jsonb,
@@ -518,6 +537,10 @@ export function mergeUserRowFromSupabase(row: any): Record<string, any> | null {
       jsonb.pendingCommissionAmount ?? jsonb.pending_commission_amount ?? row.pending_commission_amount ?? 0
     ),
     fcmToken: jsonb.fcmToken || jsonb.fcm_token || row.fcm_token || undefined,
+    lastLoginAt: resolvedLastLoginAt,
+    last_login_at: resolvedLastLoginAt,
+    lastSeenAt: resolvedLastSeenAt,
+    last_seen_at: resolvedLastSeenAt,
     isBlocked: Boolean(jsonb.isBlocked ?? jsonb.is_blocked ?? row.is_blocked ?? false),
     isVerified: resolvedIsVerified,
     city: jsonb.city || row.city || 'Guwahati',
@@ -596,6 +619,10 @@ export function filterSelfUserFields(user: any) {
           updatedAt: user.bankDetails.updatedAt
         }
       : undefined,
+    lastLoginAt: pickLatestIsoTimestamp(user.lastLoginAt, user.last_login_at),
+    last_login_at: pickLatestIsoTimestamp(user.lastLoginAt, user.last_login_at),
+    lastSeenAt: pickLatestIsoTimestamp(user.lastSeenAt, user.last_seen_at),
+    last_seen_at: pickLatestIsoTimestamp(user.lastSeenAt, user.last_seen_at),
     createdAt: createdIso,
     created_at: createdIso
   };
@@ -1072,6 +1099,8 @@ function normalizeUserJsonbData(record: any, now: string): Record<string, any> {
   const kycUpper = normalizeKycStatusUpper(record.kycStatus ?? record.kyc_status, effectiveIsVerified);
   const kycLower = kycUpper.toLowerCase() as 'pending' | 'approved' | 'rejected';
   const createdIso = String(record.created_at || record.createdAt || now);
+  const lastLoginIso = pickLatestIsoTimestamp(record.last_login_at, record.lastLoginAt);
+  const lastSeenIso = pickLatestIsoTimestamp(record.last_seen_at, record.lastSeenAt);
   return {
     ...record,
     id: String(record.id),
@@ -1092,6 +1121,8 @@ function normalizeUserJsonbData(record: any, now: string): Record<string, any> {
       : {}),
     kyc_status: kycLower,
     kycStatus: kycUpper,
+    ...(lastLoginIso ? { last_login_at: lastLoginIso, lastLoginAt: lastLoginIso } : {}),
+    ...(lastSeenIso ? { last_seen_at: lastSeenIso, lastSeenAt: lastSeenIso } : {}),
     created_at: createdIso,
     createdAt: createdIso
   };
@@ -1119,6 +1150,8 @@ function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string,
         has_unpaid_commission: Boolean(jsonbData.hasUnpaidCommission ?? jsonbData.has_unpaid_commission),
         pending_commission_amount: Number(jsonbData.pendingCommissionAmount ?? jsonbData.pending_commission_amount ?? 0),
         fcm_token: jsonbData.fcmToken || jsonbData.fcm_token || null,
+        last_login_at: jsonbData.last_login_at || jsonbData.lastLoginAt || null,
+        last_seen_at: jsonbData.last_seen_at || jsonbData.lastSeenAt || null,
         data: jsonbData,
         created_at: jsonbData.created_at,
         updated_at: now
@@ -1432,6 +1465,27 @@ export async function upsertSupabaseRecords(
         if (!next.fcmToken && (prev.fcmToken || prev.fcm_token)) {
           next.fcmToken = prev.fcmToken || prev.fcm_token;
         }
+        // Preserve server-tracked activity timestamps so stale client syncs never erase or roll them back
+        const preservedLastLoginAt = pickLatestIsoTimestamp(
+          prev.last_login_at,
+          prev.lastLoginAt,
+          next.last_login_at,
+          next.lastLoginAt
+        );
+        if (preservedLastLoginAt) {
+          next.last_login_at = preservedLastLoginAt;
+          next.lastLoginAt = preservedLastLoginAt;
+        }
+        const preservedLastSeenAt = pickLatestIsoTimestamp(
+          prev.last_seen_at,
+          prev.lastSeenAt,
+          next.last_seen_at,
+          next.lastSeenAt
+        );
+        if (preservedLastSeenAt) {
+          next.last_seen_at = preservedLastSeenAt;
+          next.lastSeenAt = preservedLastSeenAt;
+        }
 
         if (!isAdmin) {
           // Non-admin clients can never self-assign admin or super_admin role
@@ -1638,6 +1692,26 @@ export async function upsertSupabaseRecords(
           }
           if (!mergedRec.adminPasscodeHash && existingRow.adminPasscodeHash) {
             mergedRec.adminPasscodeHash = existingRow.adminPasscodeHash;
+          }
+          const conflictLastLogin = pickLatestIsoTimestamp(
+            existingRow.last_login_at,
+            existingRow.lastLoginAt,
+            rec.last_login_at,
+            rec.lastLoginAt
+          );
+          if (conflictLastLogin) {
+            mergedRec.last_login_at = conflictLastLogin;
+            mergedRec.lastLoginAt = conflictLastLogin;
+          }
+          const conflictLastSeen = pickLatestIsoTimestamp(
+            existingRow.last_seen_at,
+            existingRow.lastSeenAt,
+            rec.last_seen_at,
+            rec.lastSeenAt
+          );
+          if (conflictLastSeen) {
+            mergedRec.last_seen_at = conflictLastSeen;
+            mergedRec.lastSeenAt = conflictLastSeen;
           }
 
           if (options?.ignoreDuplicates) {
@@ -2740,6 +2814,119 @@ export async function saveUserFcmTokenInSupabase(
     return { ok: true };
   } catch (err: any) {
     return { ok: false, error: err?.message || 'Failed to save FCM token' };
+  }
+}
+
+export async function touchUserActivityInSupabase(params: {
+  userId?: string | null;
+  phone?: string | null;
+  updateLogin?: boolean;
+  timestamp?: string;
+}): Promise<{ ok: boolean; lastLoginAt?: string; lastSeenAt?: string; error?: string }> {
+  const client = getSupabaseClient();
+  const safeUserId = String(params.userId || '').trim();
+  const phone10 = extractTenDigits(params.phone);
+  if (!safeUserId && !phone10) {
+    return { ok: false, error: 'Missing userId or phone' };
+  }
+  const now = params.timestamp && Number.isFinite(Date.parse(params.timestamp))
+    ? new Date(params.timestamp).toISOString()
+    : new Date().toISOString();
+
+  if (!client) {
+    return {
+      ok: false,
+      ...(params.updateLogin ? { lastLoginAt: now } : {}),
+      lastSeenAt: now,
+      error: 'Supabase not configured'
+    };
+  }
+
+  try {
+    let targetId = '';
+    let existingData: Record<string, any> | null = null;
+
+    const loadRowById = async (candidateId: string) => {
+      if (!candidateId) return null;
+      const { data } = await client
+        .from('zuggi_users')
+        .select('id, data')
+        .eq('id', candidateId)
+        .limit(1);
+      if (Array.isArray(data) && data.length > 0 && data[0]?.id) {
+        return data[0];
+      }
+      return null;
+    };
+
+    if (safeUserId) {
+      let found = await loadRowById(safeUserId);
+      if (!found && !isValidUuid(safeUserId)) {
+        found = await loadRowById(toDeterministicUuid(safeUserId));
+      }
+      if (found) {
+        targetId = String(found.id);
+        existingData = found.data && typeof found.data === 'object' ? found.data : {};
+      }
+    }
+
+    if (!targetId && phone10) {
+      const byPhone = await findSupabaseUserByPhone(phone10);
+      if (byPhone?.id) {
+        targetId = String(byPhone.id);
+        const found = await loadRowById(targetId);
+        existingData = found?.data && typeof found.data === 'object' ? found.data : byPhone;
+      }
+    }
+
+    if (!targetId) {
+      return { ok: false, error: 'User record not found in zuggi_users' };
+    }
+
+    const nextLastLoginAt = params.updateLogin
+      ? now
+      : pickLatestIsoTimestamp(existingData?.last_login_at, existingData?.lastLoginAt);
+    const mergedData: Record<string, any> = {
+      ...(existingData || {}),
+      id: targetId,
+      lastSeenAt: now,
+      last_seen_at: now,
+      ...(nextLastLoginAt ? { lastLoginAt: nextLastLoginAt, last_login_at: nextLastLoginAt } : {})
+    };
+
+    const updatePayload: Record<string, any> = {
+      last_seen_at: now,
+      ...(params.updateLogin ? { last_login_at: now } : {}),
+      data: mergedData,
+      updated_at: now
+    };
+
+    let { error } = await client
+      .from('zuggi_users')
+      .update(updatePayload)
+      .eq('id', targetId);
+
+    // Graceful fallback if last_login_at / last_seen_at SQL columns have not yet been migrated
+    if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+      const retry = await client
+        .from('zuggi_users')
+        .update({ data: mergedData, updated_at: now })
+        .eq('id', targetId);
+      error = retry.error;
+    }
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+
+    invalidateBootstrapTableCache('zuggi_users');
+    return {
+      ok: true,
+      ...(nextLastLoginAt ? { lastLoginAt: nextLastLoginAt } : {}),
+      lastSeenAt: now
+    };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Failed to update user activity' };
   }
 }
 

@@ -17,6 +17,7 @@ import {
   findSupabaseLoadById,
   upsertSupabaseRecords,
   listSupabaseTableData,
+  touchUserActivityInSupabase,
   isAdminRole,
   type SupabaseSyncTable
 } from './supabase.js';
@@ -2346,8 +2347,8 @@ zuggiOpsRouter.post('/creator/verify-otp', async (req, res) => {
   }
 
   const existingCreatorUser = await findSupabaseUserByPhone(phone10);
+  const creatorLoginAt = new Date().toISOString();
   if (!existingCreatorUser) {
-    const nowIso = new Date().toISOString();
     const creatorUserRow = {
       id: creator.userId || `usr_${phone10}`,
       name: creator.fullName || 'Zuggi Creator',
@@ -2359,8 +2360,12 @@ zuggiOpsRouter.post('/creator/verify-otp', async (req, res) => {
       city: 'Guwahati',
       state: 'Assam',
       isVerified: true,
-      created_at: creator.createdAt || nowIso,
-      createdAt: creator.createdAt || nowIso
+      lastLoginAt: creatorLoginAt,
+      last_login_at: creatorLoginAt,
+      lastSeenAt: creatorLoginAt,
+      last_seen_at: creatorLoginAt,
+      created_at: creator.createdAt || creatorLoginAt,
+      createdAt: creator.createdAt || creatorLoginAt
     };
     const persistCreator = await upsertSupabaseRecords('zuggi_users', [creatorUserRow], { isAdmin: true });
     if (!persistCreator.ok) {
@@ -2368,6 +2373,13 @@ zuggiOpsRouter.post('/creator/verify-otp', async (req, res) => {
         `[Creator Verify OTP -> Supabase Persist Error] userId=${creatorUserRow.id} error=${persistCreator.error || 'unknown_error'}`
       );
     }
+  } else {
+    await touchUserActivityInSupabase({
+      userId: existingCreatorUser.id,
+      phone: phone10,
+      updateLogin: true,
+      timestamp: creatorLoginAt
+    }).catch(() => {});
   }
 
   const sessionToken = issueUserSessionToken({
@@ -2670,6 +2682,10 @@ export function sanitizeStaffUserForClient(user: any) {
     blockedReason: effective.blockedReason ?? effective.blocked_reason ?? undefined,
     hasPasscode: Boolean(effective.passcodeHash || effective.hasPasscode),
     passcodeUpdatedAt: effective.passcodeUpdatedAt || undefined,
+    lastLoginAt: effective.lastLoginAt || effective.last_login_at || undefined,
+    last_login_at: effective.last_login_at || effective.lastLoginAt || undefined,
+    lastSeenAt: effective.lastSeenAt || effective.last_seen_at || undefined,
+    last_seen_at: effective.last_seen_at || effective.lastSeenAt || undefined,
     createdAt: createdIso,
     created_at: createdIso
   };
@@ -2913,14 +2929,28 @@ zuggiOpsRouter.post('/auth/admin-staff-login', loginRateLimiter, async (req, res
   }
 
   staffLoginAttempts.delete(attemptKey);
-  const token = issueAdminStaffSessionToken(staffRecord);
+  const staffLoginAt = new Date().toISOString();
+  await touchUserActivityInSupabase({
+    userId: staffRecord.id,
+    phone: staffRecord.phone || phone10,
+    updateLogin: true,
+    timestamp: staffLoginAt
+  }).catch(() => {});
+  const updatedStaffRecord: Record<string, any> = {
+    ...staffRecord,
+    lastLoginAt: staffLoginAt,
+    last_login_at: staffLoginAt,
+    lastSeenAt: staffLoginAt,
+    last_seen_at: staffLoginAt
+  };
+  const token = issueAdminStaffSessionToken(updatedStaffRecord);
   setAdminSessionCookie(req, res, token);
 
   return res.json({
     success: true,
     token,
-    user: sanitizeStaffUserForClient(staffRecord),
-    message: `Signed in as ${staffRecord.name || 'Admin Staff'} (${staffRecord.designation || 'Admin'}).`
+    user: sanitizeStaffUserForClient(updatedStaffRecord),
+    message: `Signed in as ${updatedStaffRecord.name || 'Admin Staff'} (${updatedStaffRecord.designation || 'Admin'}).`
   });
 });
 
@@ -3013,14 +3043,28 @@ zuggiOpsRouter.post('/auth/admin-staff-verify-otp', loginRateLimiter, async (req
     });
   }
 
-  const token = issueAdminStaffSessionToken(staffRecord);
+  const staffOtpLoginAt = new Date().toISOString();
+  await touchUserActivityInSupabase({
+    userId: staffRecord.id,
+    phone: staffRecord.phone || phone10,
+    updateLogin: true,
+    timestamp: staffOtpLoginAt
+  }).catch(() => {});
+  const updatedStaffRecord: Record<string, any> = {
+    ...staffRecord,
+    lastLoginAt: staffOtpLoginAt,
+    last_login_at: staffOtpLoginAt,
+    lastSeenAt: staffOtpLoginAt,
+    last_seen_at: staffOtpLoginAt
+  };
+  const token = issueAdminStaffSessionToken(updatedStaffRecord);
   setAdminSessionCookie(req, res, token);
 
   return res.json({
     success: true,
     token,
-    user: sanitizeStaffUserForClient(staffRecord),
-    message: `Signed in as ${staffRecord.name || 'Admin Staff'} (${staffRecord.designation || 'Admin'}).`
+    user: sanitizeStaffUserForClient(updatedStaffRecord),
+    message: `Signed in as ${updatedStaffRecord.name || 'Admin Staff'} (${updatedStaffRecord.designation || 'Admin'}).`
   });
 });
 

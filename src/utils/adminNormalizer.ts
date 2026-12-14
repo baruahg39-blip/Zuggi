@@ -98,6 +98,8 @@ export interface NormalizedPartnerRecord {
     selfie: string;
   };
   uploadedDocCount: number;
+  lastLoginAt: string;
+  lastSeenAt: string;
 }
 
 export interface NormalizedLoadRecord {
@@ -630,7 +632,9 @@ export function normalizePartner(
     blockedReason: pickFirstString(src.blockedReason, nested.blockedReason),
     docStatuses,
     docNotes,
-    uploadedDocCount
+    uploadedDocCount,
+    lastLoginAt: pickFirstString(src.lastLoginAt, src.last_login_at, nested.lastLoginAt, nested.last_login_at),
+    lastSeenAt: pickFirstString(src.lastSeenAt, src.last_seen_at, nested.lastSeenAt, nested.last_seen_at)
   };
 }
 

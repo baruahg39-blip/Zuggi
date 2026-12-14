@@ -82,6 +82,8 @@ import {
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 import { showToast } from '../shared/Toast';
 import { AdminTablePagination } from './AdminTablePagination';
+import { resolveUserActivityTimestamps } from '../../utils/activityTime';
+import { LastLoginCell, LastSeenBadge } from './UserActivityCells';
 
 interface AdminDashboardProps {
   currentUser: User;
@@ -146,6 +148,7 @@ function normalizeAdminUserRow(raw: any): User {
       ? raw.name
       : '';
   const kycFields = extractPartnerKycFields(raw);
+  const activity = resolveUserActivityTimestamps(raw);
   return {
     ...nested,
     ...raw,
@@ -203,6 +206,10 @@ function normalizeAdminUserRow(raw: any): User {
     ),
     city: String(raw?.city || nested.city || 'Guwahati'),
     state: String(raw?.state || nested.state || 'Assam'),
+    lastLoginAt: activity.lastLoginAt,
+    last_login_at: activity.lastLoginAt,
+    lastSeenAt: activity.lastSeenAt,
+    last_seen_at: activity.lastSeenAt,
     createdAt: createdIso,
     created_at: createdIso
   };
@@ -398,6 +405,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [editingPartnerId, setEditingPartnerId] = useState<string | null>(null);
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
   const [copiedAdminPinKey, setCopiedAdminPinKey] = useState<string | null>(null);
+  const [activityNowMs, setActivityNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setActivityNowMs(Date.now()), 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const handleCopyAdminPin = async (key: string, pin: string, label: string) => {
     const ok = await copyPinSafely(pin);
@@ -1651,6 +1664,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           Pending for Zuggi Commission (₹)
                         </th>
                         <th className="py-2.5 px-3 whitespace-nowrap text-right">Trip Count</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">Last Login</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">Last Seen</th>
                         <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
                         <th className="py-2.5 px-3 whitespace-nowrap text-right">Edit</th>
                       </tr>
@@ -1658,7 +1673,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <tbody className="divide-y divide-slate-100 text-xs">
                       {paginatedPartners.length === 0 ? (
                         <tr>
-                          <td colSpan={13} className="py-10 text-center text-slate-500">
+                          <td colSpan={15} className="py-10 text-center text-slate-500">
                             No partners match the current filter.
                           </td>
                         </tr>
@@ -1787,6 +1802,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 {metrics.tripCount}
                               </td>
                               <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                                <LastLoginCell timestamp={np.lastLoginAt || partner.lastLoginAt || partner.last_login_at} />
+                              </td>
+                              <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                                <LastSeenBadge
+                                  timestamp={np.lastSeenAt || partner.lastSeenAt || partner.last_seen_at}
+                                  nowMs={activityNowMs}
+                                />
+                              </td>
+                              <td className="py-2.5 px-3 align-top whitespace-nowrap">
                                 <span
                                   className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border ${statusInfo.className}`}
                                 >
@@ -1854,13 +1878,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <th className="py-2.5 px-3 whitespace-nowrap text-right">Total Loads</th>
                         <th className="py-2.5 px-3 whitespace-nowrap text-right">Active Loads</th>
                         <th className="py-2.5 px-3 whitespace-nowrap text-right">Total Freight Value (₹)</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">Last Login</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">Last Seen</th>
                         <th className="py-2.5 px-3 whitespace-nowrap text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-xs">
                       {paginatedCustomers.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="py-10 text-center text-slate-500">
+                          <td colSpan={9} className="py-10 text-center text-slate-500">
                             No shippers match your search.
                           </td>
                         </tr>
@@ -1902,6 +1928,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </td>
                             <td className="py-2.5 px-3 align-top text-right font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
                               ₹{Math.round(totalFreightInr).toLocaleString('en-IN')}
+                            </td>
+                            <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                              <LastLoginCell timestamp={customer.lastLoginAt || customer.last_login_at} />
+                            </td>
+                            <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                              <LastSeenBadge
+                                timestamp={customer.lastSeenAt || customer.last_seen_at}
+                                nowMs={activityNowMs}
+                              />
                             </td>
                             <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
                               <div className="inline-flex items-center gap-1.5">

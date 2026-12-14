@@ -291,6 +291,43 @@ export default function App() {
     };
   }, [currentUser?.id, currentUser?.role]);
 
+  // Lightweight 3-minute activity heartbeat updating last_seen_at in zuggi_users while app is open
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const HEARTBEAT_MS = 3 * 60 * 1000;
+    let active = true;
+    let lastSentAt = 0;
+
+    const sendHeartbeat = () => {
+      if (!active || document.hidden) return;
+      const now = Date.now();
+      if (now - lastSentAt < 60 * 1000) return;
+      lastSentAt = now;
+      fetch('/api/auth/heartbeat', {
+        method: 'POST',
+        credentials: 'include',
+        headers: logisticsStore.buildAuthHeaders(false)
+      }).catch(() => {});
+    };
+
+    // Initial ping shortly after session loads so restored tabs mark the user Online promptly
+    const initialTimer = window.setTimeout(sendHeartbeat, 2000);
+    const intervalId = window.setInterval(sendHeartbeat, HEARTBEAT_MS);
+    const handleVisibilityChange = () => {
+      if (!document.hidden && Date.now() - lastSentAt >= HEARTBEAT_MS) {
+        sendHeartbeat();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      active = false;
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [currentUser?.id]);
+
   // Track device network status for highway offline banner
   useEffect(() => {
     const onOnline = () => setIsOnline(true);

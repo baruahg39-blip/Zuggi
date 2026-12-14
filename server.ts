@@ -48,7 +48,9 @@ import {
   setUserSessionCookie,
   setAdminSessionCookie,
   clearSessionCookies,
+  isCsrfSafeMutation,
   filterSelfUserFields,
+  touchUserActivityInSupabase,
   deleteAndAnonymizeUserDataInSupabase
 } from './server/supabase.js';
 import {
@@ -74,7 +76,8 @@ import {
   loginRateLimiter,
   passwordResetRateLimiter,
   authActionRateLimiter,
-  conditionalResetOtpRateLimiter
+  conditionalResetOtpRateLimiter,
+  heartbeatRateLimiter
 } from './server/security.js';
 
 // Refuse to start in production if critical environment variables or DB TLS checks fail
@@ -488,6 +491,22 @@ app.post('/api/auth/verify-otp', loginRateLimiter, async (req, res) => {
       });
     }
 
+    const loginTimestamp = new Date().toISOString();
+    userRecord = {
+      ...userRecord,
+      lastLoginAt: loginTimestamp,
+      last_login_at: loginTimestamp,
+      lastSeenAt: loginTimestamp,
+      last_seen_at: loginTimestamp
+    };
+    passcodeUserStore.set(clean10, userRecord);
+    await touchUserActivityInSupabase({
+      userId: userRecord.id,
+      phone: clean10,
+      updateLogin: true,
+      timestamp: loginTimestamp
+    }).catch(() => {});
+
     const sessionToken = issueUserSessionToken(userRecord);
     setUserSessionCookie(req, res, sessionToken);
 
@@ -708,6 +727,72 @@ app.post('/api/auth/logout', (req, res) => {
   });
 });
 
+// Lightweight authenticated presence heartbeat: updates last_seen_at strictly for the verified session owner
+app.post('/api/auth/heartbeat', heartbeatRateLimiter, async (req, res) => {
+  if (!isCsrfSafeMutation(req)) {
+    return res.status(403).json({ success: false, message: 'Cross-site request blocked.' });
+  }
+
+  try {
+    const nowIso = new Date().toISOString();
+
+    // 1. Individual Admin Staff session
+    const staffState = await resolveAdminStaffFromReq(req);
+    if (staffState.isStaffToken) {
+      if (!staffState.valid) {
+        clearSessionCookies(req, res);
+        return res.status(403).json({ success: false, message: staffState.reason });
+      }
+      await touchUserActivityInSupabase({
+        userId: staffState.user.id,
+        phone: staffState.user.phone,
+        updateLogin: false,
+        timestamp: nowIso
+      });
+      return res.json({ success: true, lastSeenAt: nowIso });
+    }
+
+    // 2. Master Super Admin session
+    if (verifyAdminTokenFromReq(req)) {
+      await touchUserActivityInSupabase({
+        userId: 'owner_baruahg39',
+        phone: SUPER_ADMIN_PHONE_10,
+        updateLogin: false,
+        timestamp: nowIso
+      });
+      return res.json({ success: true, lastSeenAt: nowIso });
+    }
+
+    // 3. Standard authenticated user session (shipper, partner, driver, creator)
+    const session = verifyUserTokenFromReq(req);
+    if (!session) {
+      return res.status(401).json({ success: false, message: 'Authentication required.' });
+    }
+
+    await touchUserActivityInSupabase({
+      userId: session.userId,
+      phone: session.phone10,
+      updateLogin: false,
+      timestamp: nowIso
+    });
+
+    if (session.phone10) {
+      const cached = passcodeUserStore.get(session.phone10);
+      if (cached) {
+        passcodeUserStore.set(session.phone10, {
+          ...cached,
+          lastSeenAt: nowIso,
+          last_seen_at: nowIso
+        });
+      }
+    }
+
+    return res.json({ success: true, lastSeenAt: nowIso });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Unable to update activity status.' });
+  }
+});
+
 // 3. Endpoint: Check if mobile number already has a registered account + passcode
 // Field-filtered: never returns personal names or block reasons to unauthenticated callers
 app.post('/api/auth/check-account', authActionRateLimiter, async (req, res) => {
@@ -811,6 +896,10 @@ app.post('/api/auth/set-passcode', authActionRateLimiter, async (req, res) => {
       hasPasscode: true,
       passcodeHash: hashed,
       passcodeUpdatedAt: now,
+      lastLoginAt: now,
+      last_login_at: now,
+      lastSeenAt: now,
+      last_seen_at: now,
       created_at: existing?.created_at || existing?.createdAt || userRecord?.created_at || userRecord?.createdAt || now,
       createdAt: existing?.createdAt || existing?.created_at || userRecord?.createdAt || userRecord?.created_at || now
     };
@@ -901,6 +990,22 @@ app.post('/api/auth/login-passcode', loginRateLimiter, async (req, res) => {
     }
 
     passcodeAttemptStore.delete(clean10);
+    const loginTimestamp = new Date().toISOString();
+    userRecord = {
+      ...userRecord,
+      lastLoginAt: loginTimestamp,
+      last_login_at: loginTimestamp,
+      lastSeenAt: loginTimestamp,
+      last_seen_at: loginTimestamp
+    };
+    passcodeUserStore.set(clean10, userRecord);
+    await touchUserActivityInSupabase({
+      userId: userRecord.id,
+      phone: clean10,
+      updateLogin: true,
+      timestamp: loginTimestamp
+    }).catch(() => {});
+
     const sessionToken = issueUserSessionToken(userRecord);
     setUserSessionCookie(req, res, sessionToken);
     return res.json({
@@ -980,7 +1085,11 @@ app.post('/api/auth/reset-passcode', passwordResetRateLimiter, async (req, res) 
       ...(isSuperAdminPhone ? { designation: 'Super Admin', isVerified: true, isBlocked: false } : {}),
       hasPasscode: true,
       passcodeHash: hashed,
-      passcodeUpdatedAt: now
+      passcodeUpdatedAt: now,
+      lastLoginAt: now,
+      last_login_at: now,
+      lastSeenAt: now,
+      last_seen_at: now
     };
 
     // Consume single-use reset token, revoke all previous sessions, and clear brute-force lockout
@@ -1194,7 +1303,11 @@ app.post('/api/auth/admin-claim', loginRateLimiter, async (req, res) => {
         isVerified: true,
         isBlocked: false,
         adminPasscodeHash: hashed,
-        adminPasscodeUpdatedAt: new Date().toISOString()
+        adminPasscodeUpdatedAt: new Date().toISOString(),
+        lastLoginAt: new Date().toISOString(),
+        last_login_at: new Date().toISOString(),
+        lastSeenAt: new Date().toISOString(),
+        last_seen_at: new Date().toISOString()
       }
     ],
     { isAdmin: true }
@@ -1263,6 +1376,11 @@ app.post('/api/auth/admin-session', loginRateLimiter, async (req, res) => {
   }
 
   adminLoginAttempts.delete(clientKey);
+  await touchUserActivityInSupabase({
+    userId: 'owner_baruahg39',
+    phone: SUPER_ADMIN_PHONE_10,
+    updateLogin: true
+  }).catch(() => {});
   const token = issueAdminSessionToken(ownerEmail);
   setAdminSessionCookie(req, res, token);
   return res.json({ success: true, token });

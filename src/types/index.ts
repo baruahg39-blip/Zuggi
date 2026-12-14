@@ -163,6 +163,10 @@ export interface User {
   agreementAccepted?: boolean;
   agreementVersion?: string;
   agreementAcceptedAt?: string;
+  lastLoginAt?: string;
+  last_login_at?: string;
+  lastSeenAt?: string;
+  last_seen_at?: string;
   createdAt: string;
   created_at?: string;
 }

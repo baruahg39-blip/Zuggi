@@ -17,6 +17,8 @@ create table if not exists public.zuggi_users (
   has_unpaid_commission boolean default false,
   pending_commission_amount numeric default 0,
   fcm_token text,
+  last_login_at timestamptz,
+  last_seen_at timestamptz,
   data jsonb not null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -24,6 +26,8 @@ create table if not exists public.zuggi_users (
 
 create index if not exists idx_zuggi_users_phone on public.zuggi_users (phone);
 create index if not exists idx_zuggi_users_role on public.zuggi_users (role);
+create index if not exists idx_zuggi_users_last_seen_at on public.zuggi_users (last_seen_at desc);
+create index if not exists idx_zuggi_users_last_login_at on public.zuggi_users (last_login_at desc);
 
 create table if not exists public.zuggi_vehicles (
   id text primary key,

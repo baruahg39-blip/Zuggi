@@ -508,3 +508,12 @@ export const conditionalResetOtpRateLimiter: express.RequestHandler = (req, res,
   }
   return authActionRateLimiter(req, res, next);
 };
+
+// Lightweight authenticated presence heartbeat: max 40 pings per 10 minutes per IP
+export const heartbeatRateLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 40,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  handler: createRateLimitHandler('Too many activity heartbeat requests. Please try again shortly.')
+});

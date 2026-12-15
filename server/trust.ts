@@ -10,6 +10,11 @@ import {
   isCsrfSafeMutation,
   type UserSessionInfo
 } from './supabase.js';
+import {
+  normalizeVehicleNumber,
+  isValidVehicleNumber,
+  VEHICLE_NUMBER_FORMAT_ERROR
+} from './vehicleNumber.js';
 import rateLimit from 'express-rate-limit';
 
 const trustActionRateLimiter = rateLimit({
@@ -1092,11 +1097,17 @@ trustRouter.post('/trust/admin/protection/:incidentId/resolve', async (req, res)
   if (action === 'replacement_assigned') {
     const repDriverName = sanitizeText(req.body?.replacementDriverName, 120);
     const repDriverPhone = sanitizeText(req.body?.replacementDriverPhone, 24);
-    const repVehicleNumber = sanitizeText(req.body?.replacementVehicleNumber, 40);
+    const repVehicleNumber = normalizeVehicleNumber(sanitizeText(req.body?.replacementVehicleNumber, 40));
     if (!repDriverName || !repVehicleNumber) {
       return res.status(400).json({
         success: false,
         message: 'Replacement driver name and vehicle number are required when assigning a replacement.'
+      });
+    }
+    if (!isValidVehicleNumber(repVehicleNumber)) {
+      return res.status(400).json({
+        success: false,
+        message: VEHICLE_NUMBER_FORMAT_ERROR
       });
     }
     incident.replacement_vehicle_id = sanitizeText(req.body?.replacementVehicleId, 96) || null;

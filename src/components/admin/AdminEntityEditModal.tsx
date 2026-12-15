@@ -3,6 +3,10 @@ import { Loader2, Save, X } from 'lucide-react';
 import { zuggiOpsClient } from '../../services/zuggiOpsClient';
 import { logisticsStore } from '../../services/store';
 import { showToast } from '../shared/Toast';
+import {
+  normalizeVehicleNumber,
+  validateVehicleNumber
+} from '../../utils/vehicleNumber';
 
 export type EditableEntityTable =
   | 'zuggi_users'
@@ -24,7 +28,16 @@ export const AdminEntityEditModal: React.FC<AdminEntityEditModalProps> = ({
   onClose,
   onSaved
 }) => {
-  const [form, setForm] = useState<Record<string, any>>(() => ({ ...record }));
+  const [form, setForm] = useState<Record<string, any>>(() => ({
+    ...record,
+    ...(table === 'zuggi_vehicles'
+      ? {
+          registrationNumber: normalizeVehicleNumber(
+            record.registrationNumber || record.vehicleNumber || record.registration_number || ''
+          )
+        }
+      : {})
+  }));
   const [saving, setSaving] = useState(false);
 
   const setField = (key: string, value: any) => {
@@ -62,7 +75,29 @@ export const AdminEntityEditModal: React.FC<AdminEntityEditModalProps> = ({
         updates.isBlocked = Boolean(form.isBlocked);
         updates.blockedReason = form.blockedReason || '';
       } else if (table === 'zuggi_vehicles') {
-        updates.registrationNumber = String(form.registrationNumber || '').toUpperCase();
+        const regCheck = validateVehicleNumber(form.registrationNumber, { required: true });
+        if (!regCheck.valid) {
+          showToast(
+            regCheck.error || 'Enter a valid vehicle registration number (e.g., AS01DH3748).',
+            'error'
+          );
+          setSaving(false);
+          return;
+        }
+        const dupCheck = await logisticsStore.checkVehicleDuplicateInSupabase(
+          regCheck.normalized,
+          record.id
+        );
+        if (dupCheck.duplicate) {
+          showToast(
+            dupCheck.message || `Vehicle ${regCheck.normalized} is already registered to another record.`,
+            'error'
+          );
+          setSaving(false);
+          return;
+        }
+        updates.registrationNumber = regCheck.normalized;
+        updates.vehicleNumber = regCheck.normalized;
         updates.modelName = form.modelName;
         updates.category = form.category;
         updates.capacityTons = Number(form.capacityTons) || Number((Number(form.capacityKg || 0) / 1000).toFixed(1));
@@ -287,9 +322,20 @@ export const AdminEntityEditModal: React.FC<AdminEntityEditModalProps> = ({
                   <input
                     type="text"
                     value={form.registrationNumber || ''}
-                    onChange={(e) => setField('registrationNumber', e.target.value.toUpperCase())}
-                    className="w-full px-3 py-2 rounded-xl border border-[#E6DCE4] bg-[#F8F6F8] font-mono uppercase"
+                    maxLength={12}
+                    placeholder="AS01DH3748"
+                    onChange={(e) => setField('registrationNumber', normalizeVehicleNumber(e.target.value))}
+                    className={`w-full px-3 py-2 rounded-xl border bg-[#F8F6F8] font-mono uppercase ${
+                      form.registrationNumber && !validateVehicleNumber(form.registrationNumber).valid
+                        ? 'border-rose-500'
+                        : 'border-[#E6DCE4]'
+                    }`}
                   />
+                  {form.registrationNumber && !validateVehicleNumber(form.registrationNumber).valid && (
+                    <p className="mt-1 text-[10px] font-medium text-rose-600">
+                      {validateVehicleNumber(form.registrationNumber).error}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="font-bold text-[#171318] block mb-1">Model Name</label>

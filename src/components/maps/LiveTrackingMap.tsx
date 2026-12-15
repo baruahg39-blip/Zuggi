@@ -22,7 +22,7 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
   bookingId,
   pickup,
   delivery,
-  vehicleRegNumber = 'AS-01-QC-4910',
+  vehicleRegNumber = 'AS01QC4910',
   driverName = 'Assigned Driver',
   shipmentStatus: _shipmentStatus,
   isDriverMode: _isDriverMode = false

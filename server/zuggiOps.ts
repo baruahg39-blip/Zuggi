@@ -15,12 +15,18 @@ import {
   findSupabaseUserByPhone,
   findSupabaseBookingById,
   findSupabaseLoadById,
+  findDuplicateVehicleByRegNumber,
   upsertSupabaseRecords,
   listSupabaseTableData,
   touchUserActivityInSupabase,
   isAdminRole,
   type SupabaseSyncTable
 } from './supabase.js';
+import {
+  normalizeVehicleNumber,
+  isValidVehicleNumber,
+  VEHICLE_NUMBER_FORMAT_ERROR
+} from './vehicleNumber.js';
 import { listActiveTripsInMemory, applyAdminTripOverride, type TripStatus } from './trips.js';
 import { isDiotpConfigured, sendDiotpSms, verifyDiotpSms } from './diotp.js';
 import { loginRateLimiter, authActionRateLimiter } from './security.js';
@@ -1780,6 +1786,42 @@ zuggiOpsRouter.patch('/ops/admin/entity/:table/:id', async (req, res) => {
     delete safeUpdates.role;
     delete safeUpdates.designation;
     delete safeUpdates.permissions;
+    if ('rcNumber' in safeUpdates || 'rc_number' in safeUpdates) {
+      const rawRc = safeUpdates.rcNumber ?? safeUpdates.rc_number;
+      const normalizedRc = normalizeVehicleNumber(rawRc);
+      if (normalizedRc && !isValidVehicleNumber(normalizedRc)) {
+        return res.status(400).json({ success: false, message: VEHICLE_NUMBER_FORMAT_ERROR });
+      }
+      if (normalizedRc) {
+        const dupVeh = await findDuplicateVehicleByRegNumber(normalizedRc);
+        if (dupVeh && String(dupVeh.ownerId || '') !== id) {
+          return res.status(409).json({
+            success: false,
+            message: `Vehicle ${normalizedRc} is already registered to another partner.`
+          });
+        }
+      }
+      safeUpdates.rcNumber = normalizedRc;
+      delete safeUpdates.rc_number;
+    }
+  }
+
+  if (table === 'zuggi_vehicles' && ('registrationNumber' in safeUpdates || 'vehicleNumber' in safeUpdates || 'registration_number' in safeUpdates)) {
+    const rawReg = safeUpdates.registrationNumber ?? safeUpdates.vehicleNumber ?? safeUpdates.registration_number;
+    const normalizedReg = normalizeVehicleNumber(rawReg);
+    if (!normalizedReg || !isValidVehicleNumber(normalizedReg)) {
+      return res.status(400).json({ success: false, message: VEHICLE_NUMBER_FORMAT_ERROR });
+    }
+    const dupVeh = await findDuplicateVehicleByRegNumber(normalizedReg, [id]);
+    if (dupVeh) {
+      return res.status(409).json({
+        success: false,
+        message: `Vehicle ${normalizedReg} is already registered on Zuggi.`
+      });
+    }
+    safeUpdates.registrationNumber = normalizedReg;
+    safeUpdates.vehicleNumber = normalizedReg;
+    delete safeUpdates.registration_number;
   }
 
   let merged: Record<string, any> = { ...existing, ...safeUpdates, id };
@@ -1878,14 +1920,14 @@ zuggiOpsRouter.patch('/ops/admin/entity/:table/:id', async (req, res) => {
         const resolvedVehicleId = String(
           nextVehicleId || partnerVehicle?.id || ''
         ).trim();
-        const resolvedVehicleNumber = String(
+        const resolvedVehicleNumber = normalizeVehicleNumber(
           safeUpdates.vehicleNumber ??
             safeUpdates.assignedVehicleReg ??
             partnerVehicle?.registrationNumber ??
             partnerVehicle?.vehicleNumber ??
             partnerUser?.rcNumber ??
             ''
-        ).trim();
+        );
         const resolvedVehicleType = String(
           safeUpdates.vehicleType ||
             partnerVehicle?.category ||

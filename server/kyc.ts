@@ -6,11 +6,17 @@ import {
   getSupabaseClient,
   findSupabaseUserById,
   findSupabaseVehiclesByOwner,
+  findDuplicateVehicleByRegNumber,
   verifyAdminTokenFromReq,
   verifyUserTokenFromReq,
   isCsrfSafeMutation,
   type UserSessionInfo
 } from './supabase.js';
+import {
+  normalizeVehicleNumber,
+  isValidVehicleNumber,
+  VEHICLE_NUMBER_FORMAT_ERROR
+} from './vehicleNumber.js';
 
 // =============================================================================
 // Zuggi Partner KYC & Vehicle Document Verification Backend (/api/kyc/*)
@@ -317,7 +323,7 @@ function isValidIfsc(ifsc: string): boolean {
 }
 
 function normalizeRegNo(raw: unknown): string {
-  return sanitizeText(raw, 24).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return normalizeVehicleNumber(sanitizeText(raw, 24));
 }
 
 function inferPartnerTypeFromRole(role: unknown, requested?: unknown): KycPartnerType {
@@ -1329,7 +1335,7 @@ kycRouter.get('/kyc/me', async (req, res) => {
       : null,
     legacyVehiclesAvailableToImport: (existingLegacyVehicles || []).map((v: any) => ({
       id: v.id,
-      registrationNumber: v.registrationNumber || v.registration_number || '',
+      registrationNumber: normalizeVehicleNumber(v.registrationNumber || v.registration_number || ''),
       category: v.category || 'truck_14ft',
       modelName: v.modelName || '',
       capacityKg: Number(v.capacityKg || 0),
@@ -1643,20 +1649,32 @@ kycRouter.post('/kyc/vehicles', kycWriteRateLimiter, async (req, res) => {
 
   const userId = caller.isAdmin && req.body?.userId ? sanitizeText(req.body.userId, 96) : caller.userId;
   const regNo = normalizeRegNo(req.body?.registration_number);
-  if (regNo.length < 6 || !/^[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{3,4}$/.test(regNo)) {
+  if (!isValidVehicleNumber(regNo)) {
     return res.status(400).json({
       success: false,
-      message: 'Please enter a valid Indian vehicle registration number (e.g. AS01MC4521).'
+      message: VEHICLE_NUMBER_FORMAT_ERROR
     });
   }
 
-  const existingList = await listVehicles(userId);
-  const dup = existingList.find((v) => v.registration_number === regNo);
-  if (dup) {
+  const allKycVehicles = await listVehicles();
+  const kycDup = allKycVehicles.find((v) => normalizeRegNo(v.registration_number) === regNo);
+  if (kycDup) {
+    const sameOwner = String(kycDup.user_id || '') === userId;
     return res.status(409).json({
       success: false,
-      message: `Vehicle ${regNo} is already registered under your account.`,
-      vehicle: dup
+      message: sameOwner
+        ? `Vehicle ${regNo} is already registered under your account.`
+        : `Vehicle ${regNo} is already registered on Zuggi under another partner account.`,
+      ...(sameOwner ? { vehicle: kycDup } : {})
+    });
+  }
+
+  const legacyVehicleId = sanitizeText(req.body?.legacy_vehicle_id, 96) || null;
+  const globalDup = await findDuplicateVehicleByRegNumber(regNo, legacyVehicleId ? [legacyVehicleId] : []);
+  if (globalDup && String(globalDup.ownerId || '') !== userId) {
+    return res.status(409).json({
+      success: false,
+      message: `Vehicle ${regNo} is already registered on Zuggi under another partner account.`
     });
   }
 
@@ -2671,9 +2689,7 @@ function sanitizeExtractedPayload(
   }
 
   if (documentType === 'rc') {
-    const registrationNumber = cleanTextField(raw.registrationNumber, 30)
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, '');
+    const registrationNumber = normalizeVehicleNumber(cleanTextField(raw.registrationNumber, 30));
     const ownerName = cleanTextField(raw.ownerName, 120);
     const vehicleModel = cleanTextField(raw.vehicleModel, 120);
     const vehicleClass = cleanTextField(raw.vehicleClass, 80);

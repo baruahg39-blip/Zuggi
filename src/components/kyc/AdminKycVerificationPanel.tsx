@@ -29,6 +29,7 @@ import {
   type KycDocStatus
 } from '../../services/kycClient';
 import { showToast } from '../shared/Toast';
+import { formatVehicleNumberDisplay } from '../../utils/vehicleNumber';
 
 type AdminKycSubTab = 'applications' | 'vehicles' | 'expiry' | 'audit';
 
@@ -572,10 +573,18 @@ export const AdminKycVerificationPanel: React.FC = () => {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-100">
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-base font-black font-mono text-[#171318]">{veh.registration_number}</span>
+                      <span className="text-base font-black font-mono text-[#171318]">
+                        {formatVehicleNumberDisplay(veh.registration_number, veh.registration_number)}
+                      </span>
                       <button
                         type="button"
-                        onClick={() => void handleCopyNumber(`rc-${veh.id}`, 'RC Number', veh.registration_number)}
+                        onClick={() =>
+                          void handleCopyNumber(
+                            `rc-${veh.id}`,
+                            'RC Number',
+                            formatVehicleNumberDisplay(veh.registration_number, veh.registration_number)
+                          )
+                        }
                         className="px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
                       >
                         {copiedId === `rc-${veh.id}` ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}

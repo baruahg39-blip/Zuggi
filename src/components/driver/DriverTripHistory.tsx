@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { Booking, Settlement, TripFeedback, User } from '../../types';
 import { logisticsStore } from '../../services/store';
+import { formatVehicleNumberDisplay } from '../../utils/vehicleNumber';
 import { exportTripHistoryToCsv } from '../../utils/csvExport';
 import { formatIstDateTime } from '../../utils/dateTime';
 import { PayCommissionModal, type CommissionPayItem } from './PayCommissionModal';
@@ -511,7 +512,12 @@ export const DriverTripHistory: React.FC<DriverTripHistoryProps> = ({
 
                         <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-amber-400 font-mono font-semibold flex items-center gap-1">
                           <Truck className="w-3 h-3" />
-                          <span>{booking.vehicleId || 'AS-01-MC-7822'}</span>
+                          <span>
+                            {formatVehicleNumberDisplay(
+                              logisticsStore.getVehicleById(booking.vehicleId)?.registrationNumber || booking.vehicleId,
+                              'AS01MC7822'
+                            )}
+                          </span>
                         </span>
                       </div>
 
@@ -801,7 +807,11 @@ export const DriverTripHistory: React.FC<DriverTripHistoryProps> = ({
                 <div>
                   <span className="text-slate-500 text-[10px] block">Vehicle Registration</span>
                   <span className="text-amber-400 font-mono font-bold">
-                    {selectedBooking.vehicleId || 'AS-01-MC-7822'}
+                    {formatVehicleNumberDisplay(
+                      logisticsStore.getVehicleById(selectedBooking.vehicleId)?.registrationNumber ||
+                        selectedBooking.vehicleId,
+                      'AS01MC7822'
+                    )}
                   </span>
                 </div>
                 <div>

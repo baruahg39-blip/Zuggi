@@ -15,6 +15,10 @@ import {
 } from '../../data/seoCatalog';
 import { applyClientSeo, CANONICAL_SITE_ORIGIN, navigateSpa } from '../../utils/seo';
 import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
+import {
+  normalizeVehicleNumber,
+  validateVehicleNumber
+} from '../../utils/vehicleNumber';
 
 interface GstFreightInvoicePageProps {
   onOpenAuth: (role: 'customer' | 'driver' | 'admin') => void;
@@ -140,7 +144,7 @@ const DEFAULT_INVOICE: GstInvoiceFormState = {
   invoiceDate: getTodayIso(),
   placeOfSupply: '18 - Assam',
   lrNumber: 'LR-2026-4821',
-  vehicleNumber: 'AS-01-LC-4892',
+  vehicleNumber: 'AS01LC4892',
   fromCity: 'Guwahati',
   toCity: 'Dibrugarh',
   consignorName: 'Kamrup Agro & FMCG Distributors Pvt. Ltd.',
@@ -783,10 +787,20 @@ export const GstFreightInvoicePage: React.FC<GstFreightInvoicePageProps> = ({ on
                   id="gst-vehicle"
                   type="text"
                   value={form.vehicleNumber}
-                  onChange={(e) => updateField('vehicleNumber', e.target.value.toUpperCase())}
-                  placeholder="AS-01-LC-4892"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 bg-white text-sm font-mono uppercase text-[#171318] focus:outline-none focus:border-[#E83E83] focus:ring-2 focus:ring-[#E83E83]/20"
+                  maxLength={12}
+                  onChange={(e) => updateField('vehicleNumber', normalizeVehicleNumber(e.target.value))}
+                  placeholder="AS01DH3748"
+                  className={`w-full px-3.5 py-2.5 rounded-xl border bg-white text-sm font-mono uppercase text-[#171318] focus:outline-none focus:ring-2 ${
+                    form.vehicleNumber && !validateVehicleNumber(form.vehicleNumber).valid
+                      ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/20'
+                      : 'border-gray-300 focus:border-[#E83E83] focus:ring-[#E83E83]/20'
+                  }`}
                 />
+                {form.vehicleNumber && !validateVehicleNumber(form.vehicleNumber).valid && (
+                  <p className="text-[11px] font-medium text-rose-600">
+                    {validateVehicleNumber(form.vehicleNumber).error}
+                  </p>
+                )}
               </div>
             </div>
 

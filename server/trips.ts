@@ -5,8 +5,14 @@ import {
   persistLocationPingsToSupabase,
   loadTripFromSupabase,
   verifyAdminTokenFromReq,
-  verifyUserTokenFromReq
+  verifyUserTokenFromReq,
+  findDuplicateVehicleByRegNumber
 } from './supabase.js';
+import {
+  normalizeVehicleNumber,
+  isValidVehicleNumber,
+  VEHICLE_NUMBER_FORMAT_ERROR
+} from './vehicleNumber.js';
 
 // Runtime HMAC secret for trip tracking tokens: uses env var when configured,
 // otherwise generates a fresh cryptographically random key per server instance.
@@ -148,7 +154,7 @@ const seedVehicles: VehicleRecord[] = [
   {
     id: 'veh_01',
     owner_id: 'fleet_owner_01',
-    vehicle_number: 'AS-01-EC-4921',
+    vehicle_number: 'AS01EC4921',
     vehicle_type: 'tata_407',
     gps_type: 'MOBILE_APP',
     gps_device_id: 'VS-GPS-0921',
@@ -157,7 +163,7 @@ const seedVehicles: VehicleRecord[] = [
   {
     id: 'veh_02',
     owner_id: 'fleet_owner_01',
-    vehicle_number: 'AS-01-QC-8812',
+    vehicle_number: 'AS01QC8812',
     vehicle_type: 'eicher_17ft',
     gps_type: 'HARDWARE_GPS',
     gps_device_id: 'TELTONIKA-FMB920-8812',
@@ -166,7 +172,7 @@ const seedVehicles: VehicleRecord[] = [
   {
     id: 'veh_03',
     owner_id: 'fleet_owner_01',
-    vehicle_number: 'AS-25-CC-3019',
+    vehicle_number: 'AS25CC3019',
     vehicle_type: 'container_32ft',
     gps_type: 'WEB_LINK',
     gps_device_id: 'WEB-LINK-3019',
@@ -175,7 +181,7 @@ const seedVehicles: VehicleRecord[] = [
   {
     id: 'veh_04',
     owner_id: 'fleet_owner_01',
-    vehicle_number: 'AS-01-BC-6541',
+    vehicle_number: 'AS01BC6541',
     vehicle_type: 'bolero_pickup',
     gps_type: 'MOBILE_APP',
     gps_device_id: 'VS-GPS-6541',
@@ -698,17 +704,18 @@ tripsRouter.post('/:id/assign', async (req, res) => {
     const authoritativeOwnerId = isAdmin ? (owner_id || driver_id) : callerSession!.userId;
 
     let vehicle = vehiclesDb.get(vehicle_id);
+    const normalizedVehNum = normalizeVehicleNumber(vehicle_number);
     if (!vehicle) {
       vehicle = {
         id: vehicle_id,
         owner_id: authoritativeOwnerId,
-        vehicle_number: vehicle_number || `AS-01-${vehicle_id.slice(-4).toUpperCase()}`,
+        vehicle_number: normalizedVehNum || `AS01ZG${vehicle_id.replace(/\D/g, '').slice(-4).padStart(4, '0')}`,
         vehicle_type: vehicle_type || 'bolero_pickup',
         gps_type: tracking_source || 'MOBILE_APP',
         is_available: true
       };
     } else {
-      if (vehicle_number) vehicle.vehicle_number = vehicle_number;
+      if (normalizedVehNum) vehicle.vehicle_number = normalizedVehNum;
       if (vehicle_type) vehicle.vehicle_type = vehicle_type;
       if (isAdmin && owner_id) vehicle.owner_id = owner_id;
       if (tracking_source) vehicle.gps_type = tracking_source;
@@ -899,7 +906,7 @@ tripsRouter.post('/:id/sync', async (req, res) => {
     const {
       load_id,
       vehicle_id = `veh_${tripId.slice(-6)}`,
-      vehicle_number = 'AS-01-ZG-2026',
+      vehicle_number = 'AS01ZG2026',
       vehicle_type = 'commercial_truck',
       driver_id = `drv_${tripId.slice(-6)}`,
       driver_name = 'Assigned Partner Driver',
@@ -1253,7 +1260,7 @@ tripsRouter.get('/:id/live-tracking', async (req, res) => {
     const vehicle = vehiclesDb.get(trip.assigned_vehicle_id) || {
       id: trip.assigned_vehicle_id,
       owner_id: 'fleet_owner_01',
-      vehicle_number: 'AS-01-EC-4921',
+      vehicle_number: 'AS01EC4921',
       vehicle_type: 'tata_407',
       gps_type: trip.tracking_source || 'MOBILE_APP',
       is_available: false
@@ -1605,7 +1612,7 @@ tripsRouter.get('/fleet/drivers', (req, res) => {
   res.json({ success: true, drivers });
 });
 
-tripsRouter.post('/fleet/vehicles', (req, res) => {
+tripsRouter.post('/fleet/vehicles', async (req, res) => {
   const isAdmin = verifyAdminTokenFromReq(req);
   const callerSession = !isAdmin ? verifyUserTokenFromReq(req) : null;
   if (!isAdmin && !callerSession) {
@@ -1615,11 +1622,25 @@ tripsRouter.post('/fleet/vehicles', (req, res) => {
   if (!vehicle_number || !vehicle_type) {
     return res.status(400).json({ success: false, message: 'vehicle_number and vehicle_type are required.' });
   }
+  const normalizedVehicleNo = normalizeVehicleNumber(vehicle_number);
+  if (!isValidVehicleNumber(normalizedVehicleNo)) {
+    return res.status(400).json({ success: false, message: VEHICLE_NUMBER_FORMAT_ERROR });
+  }
+  const memDup = Array.from(vehiclesDb.values()).find(
+    (v) => normalizeVehicleNumber(v.vehicle_number) === normalizedVehicleNo
+  );
+  const dbDup = await findDuplicateVehicleByRegNumber(normalizedVehicleNo);
+  if (memDup || dbDup) {
+    return res.status(409).json({
+      success: false,
+      message: `Vehicle ${normalizedVehicleNo} is already registered on Zuggi.`
+    });
+  }
   const id = `veh_${Date.now()}`;
   const record: VehicleRecord = {
     id,
     owner_id: isAdmin ? (req.body.owner_id || 'fleet_owner_01') : callerSession!.userId,
-    vehicle_number: String(vehicle_number).trim().slice(0, 32),
+    vehicle_number: normalizedVehicleNo,
     vehicle_type: String(vehicle_type).trim().slice(0, 40),
     gps_type,
     gps_device_id: gps_device_id ? String(gps_device_id).trim().slice(0, 64) : undefined,

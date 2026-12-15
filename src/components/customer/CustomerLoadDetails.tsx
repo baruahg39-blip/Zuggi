@@ -33,6 +33,7 @@ import { ShipperLiveTrackingScreen } from '../tracking/ShipperLiveTrackingScreen
 import { DriverGpsSimulatorModal } from '../tracking/DriverGpsSimulatorModal';
 import { TripFeedbackModal } from './TripFeedbackModal';
 import { RaiseDisputeModal } from '../payments/RaiseDisputeModal';
+import { formatVehicleNumberDisplay } from '../../utils/vehicleNumber';
 import { showToast } from '../shared/Toast';
 import { PaymentReceiptModal } from '../payments/PaymentReceiptModal';
 import { TripOtpPanel } from '../trust/TripOtpPanel';
@@ -116,11 +117,12 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
     assignedDriverUser?.businessName ||
     assignedQuote?.transporterName ||
     'Assigned Transporter';
-  const assignedVehicleReg =
+  const assignedVehicleReg = formatVehicleNumberDisplay(
     resolvedPartner.vehicleNumber ||
-    assignedVehicle?.registrationNumber ||
-    assignedQuote?.vehicleRegNumber ||
-    'Vehicle Assigned';
+      assignedVehicle?.registrationNumber ||
+      assignedQuote?.vehicleRegNumber,
+    'Vehicle Assigned'
+  );
 
   useEffect(() => {
     trustClient
@@ -1145,7 +1147,9 @@ export const CustomerLoadDetails: React.FC<CustomerLoadDetailsProps> = ({
                             </div>
                           )}
                           <div className="text-[11px] text-slate-400 flex items-center gap-1.5 mt-0.5">
-                            <span className="font-mono text-amber-400 font-semibold">{quote.vehicleRegNumber}</span>
+                            <span className="font-mono text-amber-400 font-semibold">
+                              {formatVehicleNumberDisplay(quote.vehicleRegNumber, quote.vehicleRegNumber)}
+                            </span>
                             <span>•</span>
                             <span className="flex items-center text-amber-400">
                               <Star className="w-3 h-3 fill-current" /> {quote.driverRating}

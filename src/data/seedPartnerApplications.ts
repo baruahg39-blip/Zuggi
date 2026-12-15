@@ -34,7 +34,7 @@ export const SEED_PARTNER_APPLICATIONS: PartnerApplication[] = [
     registeredVehicles: [
       {
         id: 'veh_seed_01',
-        registrationNumber: 'AS-03-CC-8822',
+        registrationNumber: 'AS03CC8822',
         category: 'eicher_14ft',
         modelName: 'Eicher Pro 2049 (14ft)',
         capacityKg: 4500,
@@ -168,7 +168,7 @@ export const SEED_PARTNER_APPLICATIONS: PartnerApplication[] = [
     registeredVehicles: [
       {
         id: 'veh_fleet_01',
-        registrationNumber: 'AS-01-EC-4921',
+        registrationNumber: 'AS01EC4921',
         category: 'truck_20ft',
         modelName: 'Tata Ultra T.19 (20ft High-Deck)',
         capacityKg: 10500,
@@ -180,7 +180,7 @@ export const SEED_PARTNER_APPLICATIONS: PartnerApplication[] = [
       },
       {
         id: 'veh_fleet_02',
-        registrationNumber: 'AS-01-FC-7102',
+        registrationNumber: 'AS01FC7102',
         category: 'container_32ft',
         modelName: 'Ashok Leyland 4220 Multi-Axle (32ft MXL)',
         capacityKg: 18000,
@@ -232,7 +232,7 @@ export const SEED_PARTNER_APPLICATIONS: PartnerApplication[] = [
       },
       {
         id: 'doc_fleet_rc_01',
-        name: 'Commercial RC - Tata Ultra T.19 (AS-01-EC-4921)',
+        name: 'Commercial RC - Tata Ultra T.19 (AS01EC4921)',
         category: 'rc',
         documentNumber: 'AS01EC4921',
         expiryDate: '2038-02-10',

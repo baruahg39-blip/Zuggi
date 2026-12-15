@@ -21,6 +21,7 @@ import {
   type ComplaintCategory,
   type ProtectionIncidentItem
 } from '../../services/trustClient';
+import { formatVehicleNumberDisplay } from '../../utils/vehicleNumber';
 
 interface TripOtpPanelProps {
   mode: 'customer' | 'driver';
@@ -321,7 +322,7 @@ export const TripOtpPanel: React.FC<TripOtpPanelProps> = ({
               </p>
               {inc.replacement_vehicle_number && (
                 <p className="font-semibold text-emerald-800">
-                  Replacement Logged: {inc.replacement_vehicle_number} ({inc.replacement_driver_name}
+                  Replacement Logged: <span className="font-mono">{formatVehicleNumberDisplay(inc.replacement_vehicle_number)}</span> ({inc.replacement_driver_name}
                   {inc.replacement_driver_phone ? ` • ${inc.replacement_driver_phone}` : ''})
                 </p>
               )}

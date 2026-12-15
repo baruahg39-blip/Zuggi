@@ -236,7 +236,7 @@ export interface CommercialVehicle {
   id: string;
   ownerId: string;
   transporterName: string;
-  registrationNumber: string; // e.g., AS-01-EC-4921
+  registrationNumber: string; // e.g., AS01DH3748
   vehicleNumber?: string; // Canonical alias synced alongside registrationNumber
   vehicleTypeLabel?: string; // Human-readable type from onboarding wizard
   category: VehicleCategoryType;

@@ -1,5 +1,6 @@
 import { Booking, CommercialVehicle, LoadItem, User } from '../types';
 import { resolveDisplayPartnerId } from './partnerOnboarding';
+import { normalizeVehicleNumber } from './vehicleNumber';
 
 export function normalizePartnerMobile10(raw?: string | null): string {
   const digits = String(raw || '').replace(/\D/g, '');
@@ -77,13 +78,13 @@ export function extractAuthoritativePartnerFields(
     load?.assignedVehicleId || nested.assignedVehicleId || ''
   ).trim();
 
-  const loadVehicleNumber = String(
+  const loadVehicleNumber = normalizeVehicleNumber(
     load?.vehicleNumber ||
       load?.assignedVehicleReg ||
       nested.vehicleNumber ||
       nested.assignedVehicleReg ||
       ''
-  ).trim();
+  );
 
   const loadVehicleType = String(
     load?.vehicleType ||
@@ -132,7 +133,7 @@ export function extractAuthoritativePartnerFields(
 
   const vehicleNumber = hasExplicitLoadAssignment
     ? loadVehicleNumber
-    : String(booking?.vehicleNumber || '').trim();
+    : normalizeVehicleNumber(booking?.vehicleNumber || '');
 
   const vehicleType = hasExplicitLoadAssignment
     ? loadVehicleType
@@ -272,8 +273,9 @@ export function resolveLoadPartnerDisplay(
   const partnerMobile = base.partnerMobile || partnerUser?.phone || '';
   const partnerCode =
     base.partnerCode || (partnerUser ? resolveDisplayPartnerId(partnerUser) : '');
-  const vehicleNumber =
-    base.vehicleNumber || vehicle?.registrationNumber || partnerUser?.rcNumber || '';
+  const vehicleNumber = normalizeVehicleNumber(
+    base.vehicleNumber || vehicle?.registrationNumber || partnerUser?.rcNumber || ''
+  );
   const vehicleType =
     base.vehicleType || vehicle?.category || load?.requiredVehicleCategory || '';
 

@@ -15,6 +15,7 @@ import {
 import { FleetDriver, FleetVehicle, GpsTrackingType, LoadItem, User as UserType } from '../../types';
 import { logisticsStore } from '../../services/store';
 import { showToast } from '../shared/Toast';
+import { formatVehicleNumberDisplay } from '../../utils/vehicleNumber';
 
 interface TripAssignModalProps {
   load: LoadItem;
@@ -62,7 +63,7 @@ export const TripAssignModal: React.FC<TripAssignModalProps> = ({
         .map<FleetVehicle>((v) => ({
           id: v.id,
           owner_id: v.ownerId,
-          vehicle_number: v.registrationNumber,
+          vehicle_number: formatVehicleNumberDisplay(v.registrationNumber, v.registrationNumber),
           vehicle_type: v.category,
           gps_type: 'MOBILE_APP',
           is_available: v.isAvailable
@@ -384,7 +385,7 @@ export const TripAssignModal: React.FC<TripAssignModalProps> = ({
                         />
                         <div>
                           <div className="font-bold flex items-center gap-2">
-                            <span className="font-mono">{v.vehicle_number}</span>
+                            <span className="font-mono">{formatVehicleNumberDisplay(v.vehicle_number, v.vehicle_number)}</span>
                             <span className="text-[10px] px-2 py-0.5 rounded bg-white border border-gray-200 text-gray-600 font-mono font-bold">
                               {v.vehicle_type.replace(/_/g, ' ').toUpperCase()}
                             </span>

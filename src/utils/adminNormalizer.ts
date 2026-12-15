@@ -19,6 +19,7 @@ import {
   extractCancellationMetadata,
   isLoadOrBookingCancelled
 } from './loadCancellation';
+import { normalizeVehicleNumber } from './vehicleNumber';
 
 export type NormalizedControlStatus =
   | 'open'
@@ -479,13 +480,15 @@ export function normalizePartner(
     selfie: String(rawNotes.selfie || '')
   };
 
-  const vehicleNumber = pickFirstString(
-    matchedVehicle?.registrationNumber,
-    matchedVehicle?.vehicleNumber,
-    baseKyc.rcNumber,
-    src.vehicleNumber,
-    nested.vehicleNumber
-  ).toUpperCase();
+  const vehicleNumber = normalizeVehicleNumber(
+    pickFirstString(
+      matchedVehicle?.registrationNumber,
+      matchedVehicle?.vehicleNumber,
+      baseKyc.rcNumber,
+      src.vehicleNumber,
+      nested.vehicleNumber
+    )
+  );
 
   const vehicleCategory = pickFirstString(
     matchedVehicle?.vehicleTypeLabel,
@@ -690,12 +693,13 @@ export function normalizeLoad(
   const partnerCode =
     partnerFields.partnerCode || (partnerUser ? resolveDisplayPartnerId(partnerUser) : '');
   const vehicleId = partnerFields.vehicleId || matchedVehicle?.id || '';
-  const vehicleNumber =
+  const vehicleNumber = normalizeVehicleNumber(
     partnerFields.vehicleNumber ||
-    matchedVehicle?.registrationNumber ||
-    matchedVehicle?.vehicleNumber ||
-    partnerUser?.rcNumber ||
-    '';
+      matchedVehicle?.registrationNumber ||
+      matchedVehicle?.vehicleNumber ||
+      partnerUser?.rcNumber ||
+      ''
+  );
   const vehicleType =
     partnerFields.vehicleType ||
     matchedVehicle?.vehicleTypeLabel ||

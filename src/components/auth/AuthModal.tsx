@@ -29,6 +29,10 @@ import { showToast } from '../shared/Toast';
 
 import { AppPortalMode, isPartnerRole } from '../../utils/portalMode';
 import { isPartnerKycVerified, resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
+import {
+  normalizeVehicleNumber,
+  validateVehicleNumber
+} from '../../utils/vehicleNumber';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -905,8 +909,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     if (!pendingUser) return;
 
+    let normalizedVehicleReg = '';
+    if (selectedRole === 'driver') {
+      const regCheck = validateVehicleNumber(vehicleReg, { required: true });
+      if (!regCheck.valid) {
+        setErrorMessage(regCheck.error || 'Please enter a valid vehicle registration number (e.g., AS01DH3748).');
+        return;
+      }
+      normalizedVehicleReg = regCheck.normalized;
+    }
+
     setIsCompletingProfile(true);
     try {
+      if (selectedRole === 'driver' && normalizedVehicleReg) {
+        const dupCheck = await logisticsStore.checkVehicleDuplicateInSupabase(normalizedVehicleReg);
+        if (dupCheck.duplicate) {
+          const msg =
+            dupCheck.message || `Vehicle ${normalizedVehicleReg} is already registered on Zuggi.`;
+          setErrorMessage(msg);
+          showToast(msg, 'error');
+          setIsCompletingProfile(false);
+          return;
+        }
+      }
+
       const completedUser = await authService.completeOnboarding({
         userId: pendingUser.id,
         role: selectedRole,
@@ -917,7 +943,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         gstin: gstin.trim(),
         pan: panNumber.trim(),
         dlNumber: dlNumber.trim(),
-        vehicleRegNumber: vehicleReg.trim(),
+        vehicleRegNumber: normalizedVehicleReg,
         vehicleCategory: vehicleCat,
         isFleetOwner,
         fleetSize,
@@ -1710,11 +1736,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       <input
                         type="text"
                         value={vehicleReg}
-                        onChange={(e) => setVehicleReg(e.target.value.toUpperCase())}
-                        placeholder="e.g. AS-01-GC-9921"
-                        className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 focus:border-[#E83E83] rounded-xl text-[#171318] text-xs focus:outline-none font-mono uppercase"
+                        onChange={(e) => {
+                          setVehicleReg(normalizeVehicleNumber(e.target.value));
+                          if (errorMessage) setErrorMessage('');
+                        }}
+                        placeholder="e.g. AS01DH3748"
+                        maxLength={12}
+                        className={`w-full px-3.5 py-2.5 bg-gray-50 border rounded-xl text-[#171318] text-xs focus:outline-none font-mono uppercase ${
+                          vehicleReg && !validateVehicleNumber(vehicleReg).valid
+                            ? 'border-rose-500 focus:border-rose-500'
+                            : 'border-gray-200 focus:border-[#E83E83]'
+                        }`}
                         required
                       />
+                      {vehicleReg && !validateVehicleNumber(vehicleReg).valid && (
+                        <p className="mt-1 text-[10px] font-medium text-rose-600">
+                          {validateVehicleNumber(vehicleReg).error}
+                        </p>
+                      )}
                     </div>
                   </div>
 

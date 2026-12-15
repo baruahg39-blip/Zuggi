@@ -58,6 +58,10 @@ import {
   requestNotificationPermission
 } from '../../utils/devicePermissions';
 import { formatIstDateTime } from '../../utils/dateTime';
+import {
+  normalizeVehicleNumber,
+  validateVehicleNumber
+} from '../../utils/vehicleNumber';
 
 interface PartnerOnboardingWizardProps {
   currentUser: User;
@@ -189,7 +193,9 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
 
   // Step 3: Vehicle Details & Documents
   const [vehicleNumber, setVehicleNumber] = useState<string>(
-    existingVehicle?.vehicleNumber || existingVehicle?.registrationNumber || initialKyc.rcNumber || ''
+    normalizeVehicleNumber(
+      existingVehicle?.vehicleNumber || existingVehicle?.registrationNumber || initialKyc.rcNumber || ''
+    )
   );
   const [rcOwnerName, setRcOwnerName] = useState<string>(
     existingVehicle?.ownerNameOnRc || liveUser.kycExtractedData?.rc?.ownerName || ''
@@ -392,7 +398,7 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
             .find((v) => v.ownerId === fresh.id || v.assignedDriverId === fresh.id) || null;
         if (veh) {
           setExistingVehicle(veh);
-          setVehicleNumber((prev) => prev || veh.vehicleNumber || veh.registrationNumber || '');
+          setVehicleNumber((prev) => prev || normalizeVehicleNumber(veh.vehicleNumber || veh.registrationNumber || ''));
           if (veh.vehicleTypeLabel) setVehicleTypeLabel(veh.vehicleTypeLabel);
           if (veh.capacityTons) setCapacityTons(String(veh.capacityTons));
           if (veh.rcUrl) setRcUrl((prev) => prev || veh.rcUrl || '');
@@ -692,8 +698,9 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
         }
       }));
     } else if (docType === 'rc') {
-      if (data.registrationNumber) {
-        setVehicleNumber(data.registrationNumber.toUpperCase());
+      const normalizedRcReg = data.registrationNumber ? normalizeVehicleNumber(data.registrationNumber) : '';
+      if (normalizedRcReg) {
+        setVehicleNumber(normalizedRcReg);
         populatedCount++;
       }
       if (data.ownerName) {
@@ -723,7 +730,7 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
       setKycExtractedData((prev) => ({
         ...prev,
         rc: {
-          registrationNumber: data.registrationNumber || prev.rc?.registrationNumber,
+          registrationNumber: normalizedRcReg || prev.rc?.registrationNumber,
           ownerName: data.ownerName || prev.rc?.ownerName,
           vehicleModel: data.vehicleModel || prev.rc?.vehicleModel,
           vehicleClass: data.vehicleClass || prev.rc?.vehicleClass,
@@ -1004,9 +1011,9 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
         return 'Please upload a clear photo of your Driving License.';
       }
     } else if (targetStep === 3) {
-      const cleanReg = vehicleNumber.trim().toUpperCase();
-      if (cleanReg.length < 6) {
-        return 'Enter a valid Vehicle Registration Number (e.g. AS-01-EC-4921).';
+      const regValidation = validateVehicleNumber(vehicleNumber, { required: true });
+      if (!regValidation.valid) {
+        return regValidation.error || 'Enter a valid Vehicle Registration Number (e.g. AS01DH3748).';
       }
       const tons = parseFloat(capacityTons);
       if (!Number.isFinite(tons) || tons <= 0 || tons > 60) {
@@ -1079,7 +1086,29 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
       const cleanPan = panNumber.trim().toUpperCase();
       const cleanAadhaar = aadhaarNumber.replace(/\D/g, '');
       const cleanDl = dlNumber.trim().toUpperCase();
-      const cleanReg = vehicleNumber.trim().toUpperCase();
+      const cleanReg = normalizeVehicleNumber(vehicleNumber);
+
+      if ((currentStepNum === 3 || isFinalSubmission) && cleanReg) {
+        const regCheck = validateVehicleNumber(cleanReg, { required: true });
+        if (!regCheck.valid) {
+          const msg = regCheck.error || 'Invalid vehicle registration number.';
+          setStepError(msg);
+          showToast(msg, 'error');
+          return false;
+        }
+        const dupCheck = await logisticsStore.checkVehicleDuplicateInSupabase(
+          regCheck.normalized,
+          existingVehicle?.id
+        );
+        if (dupCheck.duplicate) {
+          const msg =
+            dupCheck.message ||
+            `Vehicle ${regCheck.normalized} is already registered on Zuggi.`;
+          setStepError(msg);
+          showToast(msg, 'error');
+          return false;
+        }
+      }
       const selectedTypeObj =
         PARTNER_VEHICLE_TYPES.find((t) => t.label === vehicleTypeLabel) || PARTNER_VEHICLE_TYPES[3];
       const parsedTons = Math.max(0.5, Number(parseFloat(capacityTons) || selectedTypeObj.defaultTons));
@@ -2458,10 +2487,27 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
                   <input
                     type="text"
                     value={vehicleNumber}
-                    onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
-                    placeholder="AS01EC4921"
-                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-mono uppercase text-[#171318] focus:outline-none focus:border-[#E83E83] focus:bg-white"
+                    onChange={(e) => {
+                      setVehicleNumber(normalizeVehicleNumber(e.target.value));
+                      if (stepError) setStepError('');
+                    }}
+                    placeholder="AS01DH3748"
+                    maxLength={12}
+                    className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border text-sm font-mono uppercase text-[#171318] focus:outline-none focus:bg-white ${
+                      vehicleNumber && !validateVehicleNumber(vehicleNumber).valid
+                        ? 'border-rose-500 focus:border-rose-500'
+                        : 'border-slate-300 focus:border-[#E83E83]'
+                    }`}
                   />
+                  {vehicleNumber && !validateVehicleNumber(vehicleNumber).valid ? (
+                    <p className="mt-1 text-[11px] font-medium text-rose-600">
+                      {validateVehicleNumber(vehicleNumber).error}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Auto-formatted without spaces or hyphens (e.g., AS01DH3748 or 22BH1234AB)
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#171318] mb-1.5">

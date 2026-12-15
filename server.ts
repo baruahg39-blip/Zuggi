@@ -53,6 +53,7 @@ import {
   touchUserActivityInSupabase,
   deleteAndAnonymizeUserDataInSupabase
 } from './server/supabase.js';
+import { normalizeVehicleNumber } from './server/vehicleNumber.js';
 import {
   SEO_CORRIDORS,
   SEO_VEHICLE_CATEGORIES,
@@ -593,7 +594,7 @@ function sanitizeUserForClient(user: any) {
     dlNumber: user.dlNumber || undefined,
     dlExpiry: user.dlExpiry || undefined,
     aadhaarNumber: user.aadhaarNumber || undefined,
-    rcNumber: user.rcNumber || undefined,
+    rcNumber: normalizeVehicleNumber(user.rcNumber || user.rc_number) || undefined,
     kycDocStatuses: user.kycDocStatuses || undefined,
     kycDocNotes: user.kycDocNotes || undefined,
     accountStatus: user.accountStatus || undefined,
@@ -1483,7 +1484,7 @@ app.get('/api/partner/verification-status', async (req, res) => {
       dlNumber: authoritativeUser.dlNumber || undefined,
       dlExpiry: authoritativeUser.dlExpiry || undefined,
       dlUrl: authoritativeUser.dlUrl || undefined,
-      rcNumber: authoritativeUser.rcNumber || undefined,
+      rcNumber: normalizeVehicleNumber(authoritativeUser.rcNumber) || undefined,
       selfieUrl: authoritativeUser.selfieUrl || undefined,
       bankDetails: authoritativeUser.bankDetails || undefined,
       devicePermissions: authoritativeUser.devicePermissions || undefined,
@@ -1495,20 +1496,23 @@ app.get('/api/partner/verification-status', async (req, res) => {
       blockedReason: authoritativeUser.blockedReason || undefined,
       verifiedVehicleCount: verifiedVehicles.length,
       totalVehicleCount: vehicles.length,
-      vehicles: vehicles.map((v: any) => ({
-        id: v.id,
-        registrationNumber: v.registrationNumber,
-        vehicleNumber: v.vehicleNumber || v.registrationNumber,
-        vehicleTypeLabel: v.vehicleTypeLabel || v.modelName,
-        category: v.category,
-        capacityTons: v.capacityTons,
-        capacityKg: v.capacityKg,
-        rcUrl: v.rcUrl,
-        insuranceUrl: v.insuranceUrl,
-        fitnessUrl: v.fitnessUrl,
-        verificationStatus: v.verificationStatus || 'pending',
-        isBlocked: Boolean(v.isBlocked)
-      })),
+      vehicles: vehicles.map((v: any) => {
+        const cleanReg = normalizeVehicleNumber(v.registrationNumber || v.vehicleNumber);
+        return {
+          id: v.id,
+          registrationNumber: cleanReg,
+          vehicleNumber: cleanReg,
+          vehicleTypeLabel: v.vehicleTypeLabel || v.modelName,
+          category: v.category,
+          capacityTons: v.capacityTons,
+          capacityKg: v.capacityKg,
+          rcUrl: v.rcUrl,
+          insuranceUrl: v.insuranceUrl,
+          fitnessUrl: v.fitnessUrl,
+          verificationStatus: v.verificationStatus || 'pending',
+          isBlocked: Boolean(v.isBlocked)
+        };
+      }),
       status: isBlocked ? 'SUSPENDED' : isVerified ? 'VERIFIED' : isRejected ? 'REJECTED' : 'PENDING_APPROVAL'
     });
   } catch (err: any) {

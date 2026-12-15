@@ -41,6 +41,11 @@ import {
   extractCancellationMetadata,
   isLoadOrBookingCancelled
 } from '../../utils/loadCancellation';
+import {
+  formatVehicleNumberDisplay,
+  normalizeVehicleNumber,
+  validateVehicleNumber
+} from '../../utils/vehicleNumber';
 
 interface VehicleOwnerDashboardProps {
   currentUser: User;
@@ -359,15 +364,29 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
   };
 
   // Add new vehicle
-  const handleCreateVehicle = (e: React.FormEvent) => {
+  const handleCreateVehicle = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newRegNumber.trim()) return;
+    const regCheck = validateVehicleNumber(newRegNumber, { required: true });
+    if (!regCheck.valid) {
+      showToast(regCheck.error || 'Enter a valid vehicle registration number (e.g., AS01DH3748).', 'error');
+      return;
+    }
+
+    const dupCheck = await logisticsStore.checkVehicleDuplicateInSupabase(regCheck.normalized);
+    if (dupCheck.duplicate) {
+      showToast(
+        dupCheck.message || `Vehicle ${regCheck.normalized} is already registered on Zuggi.`,
+        'error'
+      );
+      return;
+    }
 
     const newVeh: CommercialVehicle = {
       id: `veh_${Date.now()}`,
       ownerId: currentUser.id,
       transporterName: currentUser.businessName || currentUser.name,
-      registrationNumber: newRegNumber.trim().toUpperCase(),
+      registrationNumber: regCheck.normalized,
+      vehicleNumber: regCheck.normalized,
       category: 'truck_20ft',
       bodyType: 'closed_container',
       capacityKg: parseInt(newCapacity, 10) || 5000,
@@ -392,8 +411,12 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
       photoUrl: 'https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?auto=format&fit=crop&w=600&q=80'
     };
 
-    logisticsStore.saveVehicle(newVeh);
-    showToast(`Vehicle ${newVeh.registrationNumber} submitted for Admin RC verification!`, 'info');
+    const syncRes = await logisticsStore.saveVehicleAndSync(newVeh, { silent: true });
+    if (!syncRes.ok) {
+      showToast(syncRes.message || 'Could not register vehicle.', 'error');
+      return;
+    }
+    showToast(`Vehicle ${formatVehicleNumberDisplay(newVeh.registrationNumber)} submitted for Admin RC verification!`, 'info');
     setShowAddVehicleModal(false);
     setNewRegNumber('');
     setNewModel('');
@@ -1041,9 +1064,9 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
                   onChange={(e) => setBidVehicleId(e.target.value)}
                   className="w-full bg-[#F8F6F8] border border-[#E7DFE5] rounded-xl px-3 py-2.5 text-xs text-[#171318] font-medium focus:outline-none focus:border-[#E83E83]"
                 >
-                  {(vehicles.length > 0 ? vehicles : [{ id: 'veh_def', registrationNumber: 'AS-03-CC-8822 (Eicher 14ft)' }]).map((v) => (
+                  {(vehicles.length > 0 ? vehicles : [{ id: 'veh_def', registrationNumber: 'AS03CC8822 (Eicher 14ft)' }]).map((v) => (
                     <option key={v.id} value={v.id}>
-                      {v.registrationNumber}
+                      {vehicles.length > 0 ? formatVehicleNumberDisplay(v.registrationNumber) : v.registrationNumber}
                     </option>
                   ))}
                 </select>
@@ -1082,14 +1105,25 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
 
             <form onSubmit={handleCreateVehicle} className="space-y-4 text-xs">
               <div>
-                <label className="font-bold text-[#171318] block mb-1">Registration Number (e.g. AS-01-FC-4912) *</label>
+                <label className="font-bold text-[#171318] block mb-1">Registration Number (e.g. AS01DH3748) *</label>
                 <input
                   type="text"
+                  required
+                  maxLength={12}
                   value={newRegNumber}
-                  onChange={(e) => setNewRegNumber(e.target.value.toUpperCase())}
-                  placeholder="AS-01-FC-4912"
-                  className="w-full bg-[#F8F6F8] border border-[#E7DFE5] rounded-xl px-3 py-2.5 text-sm font-bold text-[#171318] font-mono focus:outline-none focus:border-[#E83E83]"
+                  onChange={(e) => setNewRegNumber(normalizeVehicleNumber(e.target.value))}
+                  placeholder="AS01DH3748"
+                  className={`w-full bg-[#F8F6F8] border rounded-xl px-3 py-2.5 text-sm font-bold text-[#171318] font-mono uppercase focus:outline-none ${
+                    newRegNumber && !validateVehicleNumber(newRegNumber).valid
+                      ? 'border-rose-500 focus:border-rose-500'
+                      : 'border-[#E7DFE5] focus:border-[#E83E83]'
+                  }`}
                 />
+                {newRegNumber && !validateVehicleNumber(newRegNumber).valid && (
+                  <p className="mt-1 text-[10px] font-medium text-rose-600">
+                    {validateVehicleNumber(newRegNumber).error}
+                  </p>
+                )}
               </div>
 
               <div>

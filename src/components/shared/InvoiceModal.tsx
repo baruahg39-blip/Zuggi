@@ -4,6 +4,7 @@ import { Invoice } from '../../types';
 import { logisticsStore } from '../../services/store';
 import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 import { resolveLoadTrackingCode } from '../../utils/whatsappLoadHelper';
+import { formatVehicleNumberDisplay } from '../../utils/vehicleNumber';
 
 interface InvoiceModalProps {
   bookingId: string;
@@ -105,11 +106,12 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
         name: partner?.name || linkedLoad?.assignedPartnerName || 'Verified Zuggi Fleet Partner',
         gstin: ZUGGI_BUSINESS_INFO.gstin,
         pan: partner?.pan || 'ON-FILE',
-        regNumber:
+        regNumber: formatVehicleNumberDisplay(
           vehicle?.registrationNumber ||
-          vehicle?.vehicleNumber ||
-          linkedLoad?.assignedVehicleReg ||
+            vehicle?.vehicleNumber ||
+            linkedLoad?.assignedVehicleReg,
           'Assigned Commercial Truck'
+        )
       },
       freightAmount,
       cgst,

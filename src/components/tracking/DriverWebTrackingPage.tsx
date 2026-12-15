@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { logisticsStore } from '../../services/store';
 import { showToast } from '../shared/Toast';
+import { formatVehicleNumberDisplay } from '../../utils/vehicleNumber';
 
 interface DriverWebTrackingPageProps {
   tripId: string;
@@ -448,7 +449,7 @@ export const DriverWebTrackingPage: React.FC<DriverWebTrackingPageProps> = ({
 
         <div className="text-center truncate px-2">
           <p className="text-xs sm:text-sm font-black truncate text-[#171318]">
-            {tripData.vehicle?.vehicle_number || 'Trip Dispatch'} • Live GPS
+            {formatVehicleNumberDisplay(tripData.vehicle?.vehicle_number, 'Trip Dispatch')} • Live GPS
           </p>
         </div>
 
@@ -643,7 +644,7 @@ export const DriverWebTrackingPage: React.FC<DriverWebTrackingPageProps> = ({
                 </div>
                 <div>
                   <p className="text-sm font-black text-[#171318] font-mono">
-                    {tripData.vehicle?.vehicle_number}
+                    {formatVehicleNumberDisplay(tripData.vehicle?.vehicle_number)}
                   </p>
                   <p className="text-xs text-[#77717A]">
                     Driver: <strong className="text-[#171318]">{tripData.driver?.name}</strong>

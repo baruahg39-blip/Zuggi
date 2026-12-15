@@ -1,5 +1,6 @@
 import { TripLiveTrackingResponse, TripLocationPing, TripStatus } from '../types';
 import { logisticsStore } from '../services/store';
+import { formatVehicleNumberDisplay } from './vehicleNumber';
 import { DEFAULT_GEOFENCE_CONFIG, calculateDistanceMeters } from './geofence';
 
 function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -223,7 +224,10 @@ export function buildLocalTrackingFallback(
     },
     vehicle: {
       id: vehicle?.id || booking?.vehicleId || 'veh_assigned',
-      vehicle_number: vehicle?.registrationNumber || acceptedQuote?.vehicleRegNumber || 'AS-01-ZG-2026',
+      vehicle_number: formatVehicleNumberDisplay(
+        vehicle?.registrationNumber || acceptedQuote?.vehicleRegNumber,
+        'AS01ZG2026'
+      ),
       vehicle_type: vehicle?.category || load?.requiredVehicleCategory || 'commercial_truck',
       gps_type: 'MOBILE_APP'
     },

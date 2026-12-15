@@ -20,6 +20,7 @@ import { logisticsStore } from './store';
 import { ConfirmationResult, User as FirebaseUser } from 'firebase/auth';
 import { isPartnerRole } from '../utils/portalMode';
 import { normalizeSuperAdminIdentity } from '../utils/adminRbac';
+import { normalizeVehicleNumber, validateVehicleNumber } from '../utils/vehicleNumber';
 
 export interface PhoneAuthState {
   isOtpSent: boolean;
@@ -426,13 +427,19 @@ class AuthService {
 
     let vehicleObj: CommercialVehicle | undefined;
 
-    if (profile.role === 'driver' && profile.vehicleRegNumber) {
+    const normalizedRegNo = normalizeVehicleNumber(profile.vehicleRegNumber);
+    if (profile.role === 'driver' && normalizedRegNo) {
+      const regValidation = validateVehicleNumber(normalizedRegNo, { required: true });
+      if (!regValidation.valid) {
+        throw new Error(regValidation.error || 'Invalid vehicle registration number.');
+      }
       const vehId = `veh_${cleanPhone || Date.now()}`;
       vehicleObj = {
         id: vehId,
         ownerId: profile.userId,
         transporterName: profile.businessName || `${profile.name} Transport`,
-        registrationNumber: profile.vehicleRegNumber.toUpperCase().trim(),
+        registrationNumber: normalizedRegNo,
+        vehicleNumber: normalizedRegNo,
         category: (profile.vehicleCategory as VehicleCategoryType) || 'tata_ace',
         bodyType: 'tarpaulin',
         capacityKg: profile.vehicleCategory === 'eicher_14ft' ? 4500 : 1500,
@@ -452,7 +459,7 @@ class AuthService {
           {
             id: `doc_rc_${vehId}`,
             type: 'rc',
-            documentNumber: profile.vehicleRegNumber.toUpperCase().trim(),
+            documentNumber: normalizedRegNo,
             documentUrl: '',
             expiryDate: '2032-12-31',
             verificationStatus: isTestPhone ? 'verified' : 'pending'
@@ -520,13 +527,13 @@ class AuthService {
                   }
                 ]
               : []),
-            ...(profile.vehicleRegNumber
+            ...(normalizedRegNo
               ? [
                   {
                     id: `doc_rc_${cleanPhone}`,
                     name: 'Vehicle Registration Certificate (RC)',
                     category: 'rc' as const,
-                    documentNumber: profile.vehicleRegNumber.toUpperCase().trim(),
+                    documentNumber: normalizedRegNo,
                     fileUrl: '',
                     uploadedAt: nowIso,
                     status: 'pending' as const
@@ -565,7 +572,7 @@ class AuthService {
           rating: 5.0,
           completedTrips: 0,
           totalEarnings: 0,
-          activeVehicleReg: profile.vehicleRegNumber || 'PENDING'
+          activeVehicleReg: normalizedRegNo || 'PENDING'
         });
 
         if (vehicleObj) {

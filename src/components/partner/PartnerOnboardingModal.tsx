@@ -41,6 +41,11 @@ import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 import { CURRENT_AGREEMENT_VERSION, PARTNER_AGREEMENTS } from '../../data/agreementsData';
 import { PartnerAgreementModal } from './PartnerAgreementModal';
 import { LiveSelfieCapture } from '../shared/LiveSelfieCapture';
+import {
+  formatVehicleNumberDisplay,
+  normalizeVehicleNumber,
+  validateVehicleNumber
+} from '../../utils/vehicleNumber';
 
 interface PartnerOnboardingModalProps {
   currentUser: User;
@@ -109,7 +114,7 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
   }>>([
     {
       id: 'v_init_1',
-      registrationNumber: 'AS-03-CC-8822',
+      registrationNumber: 'AS03CC8822',
       category: 'eicher_14ft',
       modelName: 'Eicher Pro 2049 (14ft)',
       capacityKg: 4500,
@@ -186,7 +191,12 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
         if (existing.bankDetails.upiId) setUpiId(existing.bankDetails.upiId);
       }
       if (existing.registeredVehicles && existing.registeredVehicles.length > 0) {
-        setRegisteredVehicles(existing.registeredVehicles);
+        setRegisteredVehicles(
+          existing.registeredVehicles.map((v) => ({
+            ...v,
+            registrationNumber: normalizeVehicleNumber(v.registrationNumber)
+          }))
+        );
       }
       if (existing.registeredDrivers && existing.registeredDrivers.length > 0) {
         setRegisteredDrivers(existing.registeredDrivers);
@@ -300,7 +310,7 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
       ...registeredVehicles,
       {
         id: `v_add_${Date.now()}`,
-        registrationNumber: 'AS-01-FC-9912',
+        registrationNumber: '',
         category: 'truck_20ft',
         modelName: 'Tata Ultra 20ft',
         capacityKg: 10000,
@@ -338,13 +348,36 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
     }
   };
 
-  const handleSubmitOnboarding = (e: React.FormEvent) => {
+  const handleSubmitOnboarding = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if ((partnerType === 'driver' || partnerType === 'individual_owner') && !selfieUrl) {
       setSubmissionFeedback('A live front-camera selfie is mandatory for Driver KYC. Complete Step 4 (KYC Vault) first.');
       setCurrentStep(4);
       return;
+    }
+
+    const normalizedVehicles = registeredVehicles.map((v) => ({
+      ...v,
+      registrationNumber: normalizeVehicleNumber(v.registrationNumber)
+    }));
+
+    if (partnerType !== 'driver') {
+      const seenRegs = new Set<string>();
+      for (const veh of normalizedVehicles) {
+        const regCheck = validateVehicleNumber(veh.registrationNumber, { required: true });
+        if (!regCheck.valid) {
+          setSubmissionFeedback(regCheck.error || 'Please enter a valid vehicle registration number (e.g., AS01DH3748).');
+          setCurrentStep(3);
+          return;
+        }
+        if (seenRegs.has(regCheck.normalized)) {
+          setSubmissionFeedback(`Duplicate vehicle number ${regCheck.normalized} found in your fleet list.`);
+          setCurrentStep(3);
+          return;
+        }
+        seenRegs.add(regCheck.normalized);
+      }
     }
 
     if (!agreedToMainTerms || !agreedToPrivacy || !agreedToGpsTracking) {
@@ -361,6 +394,22 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
     setSubmissionFeedback(null);
 
     try {
+      if (partnerType !== 'driver') {
+        for (const veh of normalizedVehicles) {
+          const dupCheck = await logisticsStore.checkVehicleDuplicateInSupabase(
+            veh.registrationNumber,
+            veh.id
+          );
+          if (dupCheck.duplicate) {
+            setIsSubmitting(false);
+            setSubmissionFeedback(
+              dupCheck.message || `Vehicle ${veh.registrationNumber} is already registered on Zuggi.`
+            );
+            setCurrentStep(3);
+            return;
+          }
+        }
+      }
       const agreementsList: Array<{ type: PartnerAgreementType; version: string; title: string }> = [
         {
           type: partnerType === 'fleet_partner' ? 'fleet_partner_agreement' :
@@ -421,7 +470,7 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
           upiId: upiId.trim(),
           isVerified: false
         },
-        registeredVehicles: partnerType !== 'driver' ? registeredVehicles : [],
+        registeredVehicles: partnerType !== 'driver' ? normalizedVehicles : [],
         registeredDrivers: partnerType === 'fleet_partner' ? registeredDrivers : undefined,
         documents,
         acceptance: {
@@ -913,7 +962,7 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
                           <div className="flex items-center justify-between pb-2 border-b border-slate-800/80">
                             <span className="font-bold text-white flex items-center gap-2">
                               <Truck className="w-4 h-4 text-amber-400" />
-                              <span>Vehicle #{idx + 1}: {veh.registrationNumber}</span>
+                              <span>Vehicle #{idx + 1}: {formatVehicleNumberDisplay(veh.registrationNumber, 'NEW')}</span>
                             </span>
                             {registeredVehicles.length > 1 && (
                               <button
@@ -932,13 +981,24 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
                               <input
                                 type="text"
                                 value={veh.registrationNumber}
+                                placeholder="AS01DH3748"
+                                maxLength={12}
                                 onChange={(e) => {
                                   const updated = [...registeredVehicles];
-                                  updated[idx].registrationNumber = e.target.value.toUpperCase();
+                                  updated[idx].registrationNumber = normalizeVehicleNumber(e.target.value);
                                   setRegisteredVehicles(updated);
                                 }}
-                                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-amber-400 font-mono font-bold focus:outline-none focus:border-amber-500"
+                                className={`w-full bg-slate-900 border rounded-xl px-3 py-2 text-amber-400 font-mono font-bold uppercase focus:outline-none ${
+                                  veh.registrationNumber && !validateVehicleNumber(veh.registrationNumber).valid
+                                    ? 'border-rose-500 focus:border-rose-500'
+                                    : 'border-slate-800 focus:border-amber-500'
+                                }`}
                               />
+                              {veh.registrationNumber && !validateVehicleNumber(veh.registrationNumber).valid && (
+                                <p className="mt-1 text-[10px] text-rose-400">
+                                  {validateVehicleNumber(veh.registrationNumber).error}
+                                </p>
+                              )}
                             </div>
                             <div>
                               <label className="text-slate-400 block mb-1">Model & Make *</label>
@@ -1328,13 +1388,14 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
                                       if (d.vehicleClasses) updated[idx].vehicleClass = d.vehicleClasses;
                                     } else if (ocrType === 'rc') {
                                       if (d.registrationNumber) {
-                                        updated[idx].documentNumber = d.registrationNumber.toUpperCase();
+                                        const normalizedOcrReg = normalizeVehicleNumber(d.registrationNumber);
+                                        updated[idx].documentNumber = normalizedOcrReg;
                                         setRegisteredVehicles((prev) =>
                                           prev.map((v, vIdx) =>
                                             vIdx === 0
                                               ? {
                                                   ...v,
-                                                  registrationNumber: d.registrationNumber!.toUpperCase(),
+                                                  registrationNumber: normalizedOcrReg,
                                                   modelName: d.vehicleModel || v.modelName,
                                                   fitnessExpiry: d.fitnessValidUpto || v.fitnessExpiry,
                                                   insuranceExpiry: d.insuranceValidUpto || v.insuranceExpiry

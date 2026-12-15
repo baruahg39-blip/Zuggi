@@ -18,6 +18,11 @@ import { authService } from '../../services/authService';
 import { navigateSpa } from '../../utils/seo';
 import { VEHICLE_CATEGORIES } from '../../data/mockData';
 import { isSuperAdminUser, normalizeSuperAdminIdentity } from '../../utils/adminRbac';
+import {
+  normalizeVehicleNumber,
+  validateVehicleNumber
+} from '../../utils/vehicleNumber';
+import { showToast } from '../shared/Toast';
 
 interface CustomerProfileModalProps {
   currentUser: User;
@@ -51,8 +56,15 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
   // Driver / Transporter form fields
   const [isFleetOwner, setIsFleetOwner] = useState(false);
   const [fleetSize, setFleetSize] = useState(1);
-  const [dlNumber, setDlNumber] = useState('AS-01-2022-0049182');
-  const [vehicleReg, setVehicleReg] = useState('AS-01-GC-9921');
+  const [dlNumber, setDlNumber] = useState(currentUser.dlNumber || '');
+  const [vehicleReg, setVehicleReg] = useState(() => {
+    const existingVeh = logisticsStore
+      .getVehicles()
+      .find((v) => v.ownerId === currentUser.id || v.assignedDriverId === currentUser.id);
+    return normalizeVehicleNumber(
+      existingVeh?.registrationNumber || existingVeh?.vehicleNumber || currentUser.rcNumber || ''
+    );
+  });
   const [vehicleCategory, setVehicleCategory] = useState<VehicleCategoryType>('tata_ace');
   const [insuranceNumber, setInsuranceNumber] = useState('NIC/COMM/2026/89410');
 
@@ -82,6 +94,15 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
 
+    const normalizedReg = normalizeVehicleNumber(vehicleReg);
+    if (isDriver && normalizedReg) {
+      const regCheck = validateVehicleNumber(normalizedReg, { required: false });
+      if (!regCheck.valid) {
+        showToast(regCheck.error || 'Enter a valid vehicle registration number (e.g., AS01DH3748).', 'error');
+        return;
+      }
+    }
+
     const updatedUser: User = {
       ...currentUser,
       name: name.trim(),
@@ -91,6 +112,7 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
         : (businessName.trim() || `${name.trim()} Transport`),
       gstin: gstin.trim().toUpperCase() || undefined,
       pan: pan.trim().toUpperCase() || undefined,
+      ...(isDriver && normalizedReg ? { rcNumber: normalizedReg } : {}),
       address: address.trim() || undefined,
       city,
       state
@@ -433,11 +455,21 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
                   <input
                     type="text"
                     value={vehicleReg}
-                    onChange={(e) => setVehicleReg(e.target.value.toUpperCase())}
-                    placeholder="e.g. AS-01-GC-9921"
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs text-[#171318] font-mono uppercase focus:outline-none focus:border-[#E83E83]"
+                    maxLength={12}
+                    onChange={(e) => setVehicleReg(normalizeVehicleNumber(e.target.value))}
+                    placeholder="e.g. AS01DH3748"
+                    className={`w-full bg-gray-50 border rounded-xl px-3 py-2 text-xs text-[#171318] font-mono uppercase focus:outline-none ${
+                      vehicleReg && !validateVehicleNumber(vehicleReg).valid
+                        ? 'border-rose-500 focus:border-rose-500'
+                        : 'border-gray-200 focus:border-[#E83E83]'
+                    }`}
                     required
                   />
+                  {vehicleReg && !validateVehicleNumber(vehicleReg).valid && (
+                    <p className="mt-1 text-[10px] font-medium text-rose-600">
+                      {validateVehicleNumber(vehicleReg).error}
+                    </p>
+                  )}
                 </div>
               </div>
 

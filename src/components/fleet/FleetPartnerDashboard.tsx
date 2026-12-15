@@ -48,6 +48,11 @@ import {
   extractCancellationMetadata,
   isLoadOrBookingCancelled
 } from '../../utils/loadCancellation';
+import {
+  formatVehicleNumberDisplay,
+  normalizeVehicleNumber,
+  validateVehicleNumber
+} from '../../utils/vehicleNumber';
 
 interface FleetPartnerDashboardProps {
   currentUser: User;
@@ -156,9 +161,24 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
     }
   };
 
-  const handleAddVehicle = (e: React.FormEvent) => {
+  const handleAddVehicle = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newRegNo.trim() || !newModel.trim()) return;
+    if (!newModel.trim()) return;
+
+    const regCheck = validateVehicleNumber(newRegNo, { required: true });
+    if (!regCheck.valid) {
+      showToast(regCheck.error || 'Enter a valid vehicle registration number (e.g., AS01DH3748).', 'error');
+      return;
+    }
+
+    const dupCheck = await logisticsStore.checkVehicleDuplicateInSupabase(regCheck.normalized);
+    if (dupCheck.duplicate) {
+      showToast(
+        dupCheck.message || `Vehicle ${regCheck.normalized} is already registered on Zuggi.`,
+        'error'
+      );
+      return;
+    }
 
     const capacityTons = parseFloat(newCapacity) || 2.5;
     const assignedDrv = drivers.find(d => d.id === newDriverId);
@@ -167,7 +187,8 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
       id: `veh_${Date.now()}`,
       ownerId: currentUser.id,
       transporterName: currentUser.businessName || currentUser.name,
-      registrationNumber: newRegNo.toUpperCase().trim(),
+      registrationNumber: regCheck.normalized,
+      vehicleNumber: regCheck.normalized,
       category: newCategory,
       bodyType: 'closed_container',
       capacityKg: Math.round(capacityTons * 1000),
@@ -192,10 +213,14 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
       photoUrl: 'https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=600'
     };
 
-    logisticsStore.saveVehicle(newVeh);
+    const syncRes = await logisticsStore.saveVehicleAndSync(newVeh, { silent: true });
+    if (!syncRes.ok) {
+      showToast(syncRes.message || 'Could not register vehicle.', 'error');
+      return;
+    }
     setNewRegNo('');
     setNewModel('');
-    showToast(`Vehicle ${newVeh.registrationNumber} submitted for Admin RC verification!`, 'info');
+    showToast(`Vehicle ${formatVehicleNumberDisplay(newVeh.registrationNumber)} submitted for Admin RC verification!`, 'info');
     setActiveTab('fleet');
   };
 
@@ -748,11 +773,21 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
                 <input
                   type="text"
                   required
-                  placeholder="e.g. AS-01-GB-9921"
+                  placeholder="e.g. AS01DH3748"
+                  maxLength={12}
                   value={newRegNo}
-                  onChange={(e) => setNewRegNo(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-[#E83E83]"
+                  onChange={(e) => setNewRegNo(normalizeVehicleNumber(e.target.value))}
+                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-mono uppercase focus:outline-none focus:ring-2 ${
+                    newRegNo && !validateVehicleNumber(newRegNo).valid
+                      ? 'border-rose-500 focus:ring-rose-500'
+                      : 'border-gray-300 focus:ring-[#E83E83]'
+                  }`}
                 />
+                {newRegNo && !validateVehicleNumber(newRegNo).valid && (
+                  <p className="text-[11px] font-medium text-rose-600">
+                    {validateVehicleNumber(newRegNo).error}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">

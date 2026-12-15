@@ -36,6 +36,10 @@ import { showToast } from '../shared/Toast';
 import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 import { normalizeDocumentUrl, normalizePartner } from '../../utils/adminNormalizer';
 import { formatIstDateTime } from '../../utils/dateTime';
+import {
+  normalizeVehicleNumber,
+  validateVehicleNumber
+} from '../../utils/vehicleNumber';
 
 type DocKey = 'dl' | 'pan' | 'aadhaar' | 'rc' | 'insurance' | 'selfie';
 
@@ -198,7 +202,7 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
       selfie: norm.selfieDoc
     });
     setDocNumbers({
-      rc: norm.rcNumber || norm.vehicleNumber,
+      rc: normalizeVehicleNumber(norm.rcNumber || norm.vehicleNumber),
       dl: norm.dlNumber,
       pan: norm.panNumber,
       aadhaar: norm.aadhaarNumber
@@ -251,7 +255,7 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
     setIfscCode(norm.ifsc || '');
     setUpiId(norm.upiId || '');
 
-    setVehicleReg(norm.vehicleNumber || norm.rcNumber || '');
+    setVehicleReg(normalizeVehicleNumber(norm.vehicleNumber || norm.rcNumber || ''));
     const matchedCategory = VEHICLE_CATEGORIES.find((c) => c.id === norm.vehicleCategory)?.id;
     setVehicleCategory((matchedCategory as VehicleCategoryType) || vehicle?.category || 'eicher_17ft');
     setVehicleModel(norm.vehicleModel || vehicle?.modelName || '');
@@ -392,7 +396,33 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
       const cleanDl = docNumbers.dl.trim().toUpperCase();
       const cleanPan = docNumbers.pan.trim().toUpperCase();
       const cleanAadhaar = docNumbers.aadhaar.trim();
-      const cleanReg = (vehicleReg.trim() || docNumbers.rc.trim()).toUpperCase();
+      const cleanReg = normalizeVehicleNumber(vehicleReg || docNumbers.rc);
+
+      if (cleanReg && mode !== 'reject') {
+        const regCheck = validateVehicleNumber(cleanReg, { required: false });
+        if (!regCheck.valid) {
+          showToast(
+            regCheck.error || 'Enter a valid vehicle registration number (e.g., AS01DH3748).',
+            'error'
+          );
+          setSaving(false);
+          setSavingMode(null);
+          return;
+        }
+        const dupCheck = await logisticsStore.checkVehicleDuplicateInSupabase(
+          regCheck.normalized,
+          vehicle?.id
+        );
+        if (dupCheck.duplicate) {
+          showToast(
+            dupCheck.message || `Vehicle ${regCheck.normalized} is already registered to another record.`,
+            'error'
+          );
+          setSaving(false);
+          setSavingMode(null);
+          return;
+        }
+      }
 
       const userUpdates: Record<string, any> = {
         partnerCode: resolveDisplayPartnerId(partner),
@@ -474,7 +504,10 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
           };
           const vehPatch = await zuggiOpsClient.patchAdminEntity('zuggi_vehicles', vehicle.id, vehicleUpdates);
           if (!vehPatch.success) {
-            await logisticsStore.saveVehicleAndSync({ ...vehicle, ...vehicleUpdates }, { silent: true });
+            const fallbackVehSync = await logisticsStore.saveVehicleAndSync({ ...vehicle, ...vehicleUpdates }, { silent: true });
+            if (!fallbackVehSync.ok) {
+              throw new Error(vehPatch.message || fallbackVehSync.message || 'Could not update vehicle record.');
+            }
           }
         } else if (cleanReg) {
           const newVeh: CommercialVehicle = {
@@ -510,7 +543,10 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
             photoUrl: '',
             isBlocked: isBlocked || nextAccountStatus === 'commission_hold'
           };
-          await logisticsStore.saveVehicleAndSync(newVeh, { silent: true });
+          const newVehSync = await logisticsStore.saveVehicleAndSync(newVeh, { silent: true });
+          if (!newVehSync.ok) {
+            throw new Error(newVehSync.message || 'Could not save vehicle record.');
+          }
         }
       }
 
@@ -1171,14 +1207,29 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
                             type="text"
                             disabled={!canEdit}
                             value={docNumbers[doc.key as 'rc' | 'dl' | 'pan' | 'aadhaar']}
-                            onChange={(e) =>
-                              setDocNumbers((prev) => ({
-                                ...prev,
-                                [doc.key]: e.target.value
-                              }))
-                            }
-                            placeholder={doc.numberLabel}
-                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-mono text-[11px] text-slate-900 disabled:opacity-70"
+                            onChange={(e) => {
+                              if (doc.key === 'rc') {
+                                const normalized = normalizeVehicleNumber(e.target.value);
+                                setDocNumbers((prev) => ({ ...prev, rc: normalized }));
+                                setVehicleReg(normalized);
+                              } else {
+                                setDocNumbers((prev) => ({
+                                  ...prev,
+                                  [doc.key]: e.target.value
+                                }));
+                              }
+                            }}
+                            placeholder={doc.key === 'rc' ? 'AS01DH3748' : doc.numberLabel}
+                            maxLength={doc.key === 'rc' ? 12 : undefined}
+                            className={`px-2.5 py-1.5 rounded-lg border bg-slate-50 font-mono text-[11px] text-slate-900 disabled:opacity-70 ${
+                              doc.key === 'rc' &&
+                              docNumbers.rc &&
+                              !validateVehicleNumber(docNumbers.rc).valid
+                                ? 'border-rose-500 uppercase'
+                                : doc.key === 'rc'
+                                ? 'border-slate-200 uppercase'
+                                : 'border-slate-200'
+                            }`}
                           />
                         )}
                         <input
@@ -1223,10 +1274,24 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
                     type="text"
                     disabled={!canEdit}
                     value={vehicleReg}
-                    onChange={(e) => setVehicleReg(e.target.value.toUpperCase())}
-                    placeholder="AS-01-EC-4921"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono uppercase text-slate-900 disabled:bg-slate-100"
+                    maxLength={12}
+                    onChange={(e) => {
+                      const normalized = normalizeVehicleNumber(e.target.value);
+                      setVehicleReg(normalized);
+                      setDocNumbers((prev) => ({ ...prev, rc: normalized }));
+                    }}
+                    placeholder="AS01DH3748"
+                    className={`w-full px-3 py-2 rounded-lg border bg-white font-mono uppercase text-slate-900 disabled:bg-slate-100 ${
+                      vehicleReg && !validateVehicleNumber(vehicleReg).valid
+                        ? 'border-rose-500'
+                        : 'border-slate-300'
+                    }`}
                   />
+                  {vehicleReg && !validateVehicleNumber(vehicleReg).valid && (
+                    <p className="mt-1 text-[10px] font-medium text-rose-600">
+                      {validateVehicleNumber(vehicleReg).error}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">Category</label>

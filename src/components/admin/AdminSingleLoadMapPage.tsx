@@ -20,6 +20,7 @@ import { navigateSpa } from '../../utils/seo';
 import { LiveTelemetryFallbackMap } from '../maps/LiveTelemetryFallbackMap';
 import { showToast } from '../shared/Toast';
 import type { ControlTowerLoadStatus } from './AdminLoadControlDrawer';
+import { formatVehicleNumberDisplay } from '../../utils/vehicleNumber';
 
 interface AdminSingleLoadMapPageProps {
   loadId: string;
@@ -370,8 +371,10 @@ export const AdminSingleLoadMapPage: React.FC<AdminSingleLoadMapPageProps> = ({ 
     matchedLiveTrip?.driverName || normalized.partnerName || 'Unassigned';
   const driverPhoneDisplay =
     matchedLiveTrip?.driverPhone || normalized.partnerMobile || '';
-  const truckRegDisplay =
-    matchedLiveTrip?.vehicleReg || normalized.vehicleNumber || 'Truck Pending';
+  const truckRegDisplay = formatVehicleNumberDisplay(
+    matchedLiveTrip?.vehicleReg || normalized.vehicleNumber,
+    'Truck Pending'
+  );
   const showVehiclePin = Boolean(
     !normalized.isCancelled && (mapPoints.hasLiveGpsFix || normalized.isAssigned)
   );

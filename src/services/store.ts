@@ -42,6 +42,10 @@ import { extractPartnerKycFields } from '../utils/partnerOnboarding';
 import { generateDistinctHandoverPins, resolveLoadHandoverPins } from '../utils/handoverPins';
 import { sanitizeOversizedImagesInRecord } from './driveUpload';
 import {
+  normalizeVehicleNumber,
+  validateVehicleNumber
+} from '../utils/vehicleNumber';
+import {
   DEFAULT_GEOFENCE_CONFIG,
   evaluateGeofenceCrossing,
   buildGeofenceEventMessage,
@@ -1522,31 +1526,104 @@ class LogisticsStore {
 
   // --- Vehicles ---
   public getVehicles(): CommercialVehicle[] {
-    return this.safeJsonParse<CommercialVehicle[]>(STORAGE_KEYS.VEHICLES, []).filter(
-      (v) => !isBotVehicleRecord(v)
-    );
+    return this.safeJsonParse<CommercialVehicle[]>(STORAGE_KEYS.VEHICLES, [])
+      .filter((v) => !isBotVehicleRecord(v))
+      .map((v) => {
+        const cleanReg = normalizeVehicleNumber(v.registrationNumber || v.vehicleNumber);
+        if (!cleanReg || (v.registrationNumber === cleanReg && v.vehicleNumber === cleanReg)) {
+          return v;
+        }
+        return {
+          ...v,
+          registrationNumber: cleanReg,
+          vehicleNumber: cleanReg
+        };
+      });
   }
 
   public getVehicleById(id: string): CommercialVehicle | undefined {
     return this.getVehicles().find((v) => v.id === id);
   }
 
+  public async checkVehicleDuplicateInSupabase(
+    rawRegNo: string,
+    excludeVehicleId?: string
+  ): Promise<{ valid: boolean; duplicate: boolean; normalized: string; message?: string }> {
+    const check = validateVehicleNumber(rawRegNo);
+    if (!check.valid) {
+      return {
+        valid: false,
+        duplicate: false,
+        normalized: check.normalized,
+        message: check.error || 'Invalid vehicle registration number.'
+      };
+    }
+
+    const localDup = this.getVehicles().find(
+      (v) =>
+        normalizeVehicleNumber(v.registrationNumber || v.vehicleNumber) === check.normalized &&
+        (!excludeVehicleId || v.id !== excludeVehicleId)
+    );
+    if (localDup) {
+      return {
+        valid: true,
+        duplicate: true,
+        normalized: check.normalized,
+        message: `Vehicle ${check.normalized} is already registered on Zuggi.`
+      };
+    }
+
+    try {
+      const res = await fetch('/api/supabase/check-vehicle-duplicate', {
+        method: 'POST',
+        credentials: 'include',
+        headers: this.buildAuthHeaders(true),
+        body: JSON.stringify({
+          registrationNumber: check.normalized,
+          ...(excludeVehicleId ? { excludeVehicleId } : {})
+        })
+      });
+      const data = await res.json().catch(() => null);
+      if (data && typeof data.duplicate === 'boolean') {
+        return {
+          valid: data.valid !== false,
+          duplicate: Boolean(data.duplicate),
+          normalized: data.normalized || check.normalized,
+          message: data.message
+        };
+      }
+    } catch {
+      // Non-fatal network fallback: server-side upsert still enforces uniqueness
+    }
+
+    return {
+      valid: true,
+      duplicate: false,
+      normalized: check.normalized
+    };
+  }
+
   public saveVehicle(vehicle: CommercialVehicle, options?: { skipImmediateSync?: boolean }): Promise<CloudSyncResult> {
+    const cleanReg = normalizeVehicleNumber(vehicle.registrationNumber || vehicle.vehicleNumber);
+    const normalizedVehicle: CommercialVehicle = cleanReg
+      ? { ...vehicle, registrationNumber: cleanReg, vehicleNumber: cleanReg }
+      : vehicle;
+
     const vehicles = this.getVehicles();
-    const idx = vehicles.findIndex((v) => v.id === vehicle.id);
+    const idx = vehicles.findIndex((v) => v.id === normalizedVehicle.id);
     if (idx >= 0) {
-      vehicles[idx] = vehicle;
+      vehicles[idx] = normalizedVehicle;
     } else {
-      vehicles.unshift(vehicle);
+      vehicles.unshift(normalizedVehicle);
     }
     localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(vehicles));
-    setDoc(doc(db, 'vehicles', vehicle.id), vehicle).catch(() => {});
+    setDoc(doc(db, 'vehicles', normalizedVehicle.id), normalizedVehicle).catch(() => {});
 
-    const contactPhone = vehicle.driverPhone || this.getUserById(vehicle.ownerId)?.phone;
+    const contactPhone = normalizedVehicle.driverPhone || this.getUserById(normalizedVehicle.ownerId)?.phone;
     if (contactPhone) {
       const reg = this.getRegisteredProfile(contactPhone);
       if (reg) {
-        this.saveRegisteredProfile(contactPhone, reg.user, vehicle);
+        this.saveRegisteredProfile(contactPhone, reg.user, normalizedVehicle);
       }
     }
 
@@ -1555,11 +1632,15 @@ class LogisticsStore {
     if (options?.skipImmediateSync) {
       return Promise.resolve({ ok: true });
     }
-    return this.syncToSupabase('zuggi_vehicles', vehicle);
+    return this.syncToSupabase('zuggi_vehicles', normalizedVehicle);
   }
 
   public async saveVehicleAndSync(vehicle: CommercialVehicle, options?: { silent?: boolean }): Promise<CloudSyncResult> {
-    const cleanVehicle = await sanitizeOversizedImagesInRecord(vehicle);
+    const cleanReg = normalizeVehicleNumber(vehicle.registrationNumber || vehicle.vehicleNumber);
+    const normalizedVehicle: CommercialVehicle = cleanReg
+      ? { ...vehicle, registrationNumber: cleanReg, vehicleNumber: cleanReg }
+      : vehicle;
+    const cleanVehicle = await sanitizeOversizedImagesInRecord(normalizedVehicle);
     this.saveVehicle(cleanVehicle, { skipImmediateSync: true });
     return this.syncToSupabase('zuggi_vehicles', cleanVehicle, options);
   }

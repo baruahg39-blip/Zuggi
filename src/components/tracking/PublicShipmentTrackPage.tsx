@@ -40,6 +40,7 @@ import {
   isLoadCancelledStatus,
   MASKED_CANCELLED_CONTACT_TEXT
 } from '../../utils/loadCancellation';
+import { formatVehicleNumberDisplay } from '../../utils/vehicleNumber';
 
 interface TrackedShipment {
   id: string;
@@ -1069,7 +1070,7 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
                     address: shipment.delivery.address
                   }}
                   currentLocation={mapVehiclePos}
-                  vehicleNumber={shipment.driver?.vehicleReg || shipment.trackingCode}
+                  vehicleNumber={formatVehicleNumberDisplay(shipment.driver?.vehicleReg, shipment.trackingCode)}
                   speedKmh={shipment.driverLocation?.speedKmh || 0}
                   heading={shipment.driverLocation?.heading || 0}
                   autoFollowVehicle={hasLiveGps}
@@ -1103,7 +1104,7 @@ export const PublicShipmentTrackPage: React.FC<PublicShipmentTrackPageProps> = (
                       Assigned Truck
                     </div>
                     <div className="text-xs sm:text-sm font-extrabold font-mono text-[#0B1120] truncate">
-                      {shipment.driver?.vehicleReg || 'Assigning Verified Truck'}
+                      {formatVehicleNumberDisplay(shipment.driver?.vehicleReg, 'Assigning Verified Truck')}
                     </div>
                   </div>
                 </div>

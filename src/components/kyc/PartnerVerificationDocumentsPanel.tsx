@@ -33,6 +33,12 @@ import {
 } from '../../services/kycClient';
 import { showToast } from '../shared/Toast';
 import type { User } from '../../types';
+import { logisticsStore } from '../../services/store';
+import {
+  formatVehicleNumberDisplay,
+  normalizeVehicleNumber,
+  validateVehicleNumber
+} from '../../utils/vehicleNumber';
 
 interface PartnerVerificationDocumentsPanelProps {
   currentUser: User;
@@ -249,10 +255,26 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
 
   const handleRegisterVehicle = async (e: React.FormEvent) => {
     e.preventDefault();
+    const regCheck = validateVehicleNumber(vehRegNo, { required: true });
+    if (!regCheck.valid) {
+      showToast(regCheck.error || 'Enter a valid vehicle registration number (e.g., AS01DH3748).', 'error');
+      return;
+    }
+
     setAddingVehicle(true);
     try {
+      const dupCheck = await logisticsStore.checkVehicleDuplicateInSupabase(regCheck.normalized);
+      if (dupCheck.duplicate) {
+        showToast(
+          dupCheck.message || `Vehicle ${regCheck.normalized} is already registered on Zuggi.`,
+          'error'
+        );
+        setAddingVehicle(false);
+        return;
+      }
+
       await kycClient.registerVehicle({
-        registration_number: vehRegNo.trim().toUpperCase(),
+        registration_number: regCheck.normalized,
         vehicle_category: vehCategory,
         model_name: vehModel.trim() || undefined,
         capacity_kg: Number(vehCapacity) || 0,
@@ -277,8 +299,9 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
 
   const handleImportLegacyVehicle = async (lv: PartnerKycMeResponse['legacyVehiclesAvailableToImport'][number]) => {
     try {
+      const normalizedReg = normalizeVehicleNumber(lv.registrationNumber);
       await kycClient.registerVehicle({
-        registration_number: lv.registrationNumber,
+        registration_number: normalizedReg,
         vehicle_category: lv.category,
         model_name: lv.modelName,
         capacity_kg: lv.capacityKg,
@@ -286,7 +309,7 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
         legacy_vehicle_id: lv.id,
         owner_name_on_rc: currentUser.name
       });
-      showToast(`Imported ${lv.registrationNumber} into Vehicle Verification.`, 'success');
+      showToast(`Imported ${formatVehicleNumberDisplay(normalizedReg)} into Vehicle Verification.`, 'success');
       await loadData();
     } catch (err: any) {
       showToast(err?.message || 'Vehicle already added or invalid registration number.', 'error');
@@ -956,7 +979,7 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
                         onClick={() => handleImportLegacyVehicle(lv)}
                         className="px-3 py-1.5 rounded-xl bg-white border border-indigo-300 text-indigo-800 font-bold hover:bg-indigo-100 cursor-pointer"
                       >
-                        + Link {lv.registrationNumber} ({lv.modelName || lv.category})
+                        + Link {formatVehicleNumberDisplay(lv.registrationNumber, lv.registrationNumber)} ({lv.modelName || lv.category})
                       </button>
                     ))}
                 </div>
@@ -981,7 +1004,7 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-base font-black font-mono text-[#171318]">
-                          {veh.registration_number}
+                          {formatVehicleNumberDisplay(veh.registration_number, veh.registration_number)}
                         </span>
                         <span
                           className={`px-2.5 py-0.5 rounded-lg border text-[11px] font-bold ${
@@ -1192,11 +1215,21 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
                   <input
                     type="text"
                     required
-                    placeholder="AS01MC4521"
+                    placeholder="AS01DH3748"
+                    maxLength={12}
                     value={vehRegNo}
-                    onChange={(e) => setVehRegNo(e.target.value.toUpperCase())}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 font-mono uppercase"
+                    onChange={(e) => setVehRegNo(normalizeVehicleNumber(e.target.value))}
+                    className={`w-full px-3 py-2 rounded-xl border bg-gray-50 font-mono uppercase focus:outline-none ${
+                      vehRegNo && !validateVehicleNumber(vehRegNo).valid
+                        ? 'border-rose-500'
+                        : 'border-gray-200'
+                    }`}
                   />
+                  {vehRegNo && !validateVehicleNumber(vehRegNo).valid && (
+                    <p className="mt-1 text-[10px] font-medium text-rose-600">
+                      {validateVehicleNumber(vehRegNo).error}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block font-bold mb-1">Vehicle Category</label>

@@ -1,6 +1,11 @@
 import express from 'express';
 import crypto from 'crypto';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import {
+  normalizeVehicleNumber,
+  isValidVehicleNumber,
+  VEHICLE_NUMBER_FORMAT_ERROR
+} from './vehicleNumber.js';
 
 export type SupabaseSyncTable =
   | 'zuggi_users'
@@ -581,7 +586,7 @@ export function filterSelfUserFields(user: any) {
     dlVehicleClasses: user.dlVehicleClasses || user.dl_vehicle_classes,
     aadhaarNumber: user.aadhaarNumber || user.aadhaar_number,
     aadhaarLast4: user.aadhaarLast4 || user.aadhaar_last4,
-    rcNumber: user.rcNumber || user.rc_number,
+    rcNumber: normalizeVehicleNumber(user.rcNumber || user.rc_number) || undefined,
     dateOfBirth: user.dateOfBirth || user.date_of_birth,
     fatherName: user.fatherName || user.father_name,
     kycExtractedData: user.kycExtractedData && typeof user.kycExtractedData === 'object' ? user.kycExtractedData : undefined,
@@ -1159,10 +1164,18 @@ function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string,
     }
     case 'zuggi_vehicles': {
       const hasAssignedDriver = Boolean(record.assignedDriverId);
+      const normalizedReg = normalizeVehicleNumber(
+        record.registrationNumber || record.vehicleNumber || record.registration_number
+      );
+      const normalizedRecord = {
+        ...record,
+        registrationNumber: normalizedReg,
+        vehicleNumber: normalizedReg
+      };
       return {
         id: String(record.id),
         owner_id: String(record.ownerId || ''),
-        registration_number: String(record.registrationNumber || ''),
+        registration_number: normalizedReg,
         vehicle_type: String(record.category || record.vehicleType || ''),
         capacity_tons: Number(record.capacityTons || (record.capacityKg ? Number(record.capacityKg) / 1000 : 0)),
         assigned_driver_id: record.assignedDriverId || null,
@@ -1172,7 +1185,7 @@ function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string,
         is_online: Boolean(record.isOnline) && hasAssignedDriver,
         is_available: record.isAvailable !== false && hasAssignedDriver,
         verification_status: String(record.verificationStatus || 'pending'),
-        data: record,
+        data: normalizedRecord,
         updated_at: now
       };
     }
@@ -1260,17 +1273,26 @@ function buildMinimalRowForTable(table: SupabaseSyncTable, record: any): Record<
         updated_at: now
       };
     }
-    case 'zuggi_vehicles':
+    case 'zuggi_vehicles': {
+      const normalizedReg = normalizeVehicleNumber(
+        record.registrationNumber || record.vehicleNumber || record.registration_number
+      );
+      const normalizedRecord = {
+        ...record,
+        registrationNumber: normalizedReg,
+        vehicleNumber: normalizedReg
+      };
       return {
         id: String(record.id),
         owner_id: String(record.ownerId || ''),
-        registration_number: String(record.registrationNumber || ''),
+        registration_number: normalizedReg,
         is_online: Boolean(record.isOnline),
         is_available: record.isAvailable !== false,
         verification_status: String(record.verificationStatus || 'pending'),
-        data: record,
+        data: normalizedRecord,
         updated_at: now
       };
+    }
     case 'zuggi_loads':
       return {
         id: String(record.id),
@@ -1549,6 +1571,41 @@ export async function upsertSupabaseRecords(
       }
 
       prepared = Array.from(mergedById.values());
+    }
+
+    // Normalize, validate, and enforce global uniqueness on zuggi_vehicles registration numbers
+    if (table === 'zuggi_vehicles') {
+      const batchSeenRegs = new Map<string, string>();
+      for (const rec of prepared) {
+        const normalizedReg = normalizeVehicleNumber(
+          rec.registrationNumber || rec.vehicleNumber || rec.registration_number
+        );
+        if (!normalizedReg) {
+          return { ok: false, error: 'INVALID_VEHICLE: Vehicle registration number is required (e.g., AS01DH3748).' };
+        }
+        if (!isValidVehicleNumber(normalizedReg)) {
+          return { ok: false, error: `INVALID_VEHICLE: ${VEHICLE_NUMBER_FORMAT_ERROR}` };
+        }
+        const recId = String(rec.id || '').trim();
+        const batchOwner = batchSeenRegs.get(normalizedReg);
+        if (batchOwner && batchOwner !== recId) {
+          return {
+            ok: false,
+            error: `DUPLICATE_VEHICLE: Vehicle ${normalizedReg} is already registered on Zuggi.`
+          };
+        }
+        batchSeenRegs.set(normalizedReg, recId);
+        rec.registrationNumber = normalizedReg;
+        rec.vehicleNumber = normalizedReg;
+
+        const existingDup = await findDuplicateVehicleByRegNumber(normalizedReg, recId ? [recId] : []);
+        if (existingDup) {
+          return {
+            ok: false,
+            error: `DUPLICATE_VEHICLE: Vehicle ${normalizedReg} is already registered on Zuggi.`
+          };
+        }
+      }
     }
 
     // Prevent non-admin clients from self-verifying commercial vehicles or marking unassigned trucks available
@@ -2734,16 +2791,131 @@ supabaseRouter.post('/sync', async (req, res) => {
 
   const result = await upsertSupabaseRecords(table, list, { isAdmin });
   if (!result.ok) {
+    const rawError = String(result.error || 'Failed to save record to Supabase.');
+    if (rawError.startsWith('DUPLICATE_VEHICLE:')) {
+      const cleanMessage = rawError.replace(/^DUPLICATE_VEHICLE:\s*/, '');
+      return res.status(409).json({
+        success: false,
+        ok: false,
+        code: 'DUPLICATE_VEHICLE',
+        error: cleanMessage,
+        message: cleanMessage
+      });
+    }
+    if (rawError.startsWith('INVALID_VEHICLE:')) {
+      const cleanMessage = rawError.replace(/^INVALID_VEHICLE:\s*/, '');
+      return res.status(400).json({
+        success: false,
+        ok: false,
+        code: 'INVALID_VEHICLE',
+        error: cleanMessage,
+        message: cleanMessage
+      });
+    }
     const statusCode = isSupabaseConfigured() ? 500 : 503;
-    console.error(`[Supabase Sync Error] table=${table} status=${statusCode} error=${result.error || 'unknown_error'}`);
+    console.error(`[Supabase Sync Error] table=${table} status=${statusCode} error=${rawError}`);
     return res.status(statusCode).json({
       success: false,
       ok: false,
-      error: result.error || 'Failed to save record to Supabase.',
-      message: `Supabase save failed (${table}): ${result.error || 'Unknown database error'}`
+      error: rawError,
+      message: `Supabase save failed (${table}): ${rawError}`
     });
   }
   return res.json({ success: true, ok: true, syncedCount: list.length });
+});
+
+/**
+ * Checks Supabase `zuggi_vehicles` for any existing vehicle with the same normalized
+ * uppercase registration number (e.g., "AS01DH3748"), regardless of legacy formatting.
+ */
+export async function findDuplicateVehicleByRegNumber(
+  rawRegNo: string,
+  excludeVehicleIds: string[] = []
+): Promise<{ id: string; ownerId: string; registrationNumber: string } | null> {
+  const normalized = normalizeVehicleNumber(rawRegNo);
+  if (!normalized) return null;
+  const client = getSupabaseClient();
+  if (!client) return null;
+
+  const excludedSet = new Set<string>();
+  for (const id of excludeVehicleIds) {
+    const clean = String(id || '').trim();
+    if (!clean) continue;
+    excludedSet.add(clean);
+    if (!isValidUuid(clean)) {
+      excludedSet.add(toDeterministicUuid(clean));
+    }
+  }
+
+  try {
+    const { data, error } = await client
+      .from('zuggi_vehicles')
+      .select('id, owner_id, registration_number, data')
+      .limit(2000);
+    if (error || !Array.isArray(data)) return null;
+
+    for (const row of data as any[]) {
+      const rowId = String(row?.id || '').trim();
+      const legacyId = String(row?.data?.id || row?.data?.legacyId || '').trim();
+      if (excludedSet.has(rowId) || (legacyId && excludedSet.has(legacyId))) continue;
+
+      const rowReg = normalizeVehicleNumber(
+        row?.registration_number || row?.data?.registrationNumber || row?.data?.vehicleNumber
+      );
+      if (rowReg && rowReg === normalized) {
+        return {
+          id: rowId,
+          ownerId: String(row?.owner_id || row?.data?.ownerId || ''),
+          registrationNumber: rowReg
+        };
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+supabaseRouter.post('/check-vehicle-duplicate', async (req, res) => {
+  if (!isCsrfSafeMutation(req)) {
+    return res.status(403).json({ success: false, message: 'Cross-site request blocked.' });
+  }
+  const isAdmin = verifyAdminTokenFromReq(req);
+  const callerSession = !isAdmin ? verifyUserTokenFromReq(req) : null;
+  if (!isAdmin && !callerSession) {
+    return res.status(401).json({ success: false, message: 'Authentication required.' });
+  }
+
+  const normalized = normalizeVehicleNumber(req.body?.registrationNumber || req.body?.vehicleNumber);
+  const excludeVehicleId = String(req.body?.excludeVehicleId || '').trim();
+
+  if (!normalized) {
+    return res.status(400).json({
+      success: false,
+      valid: false,
+      duplicate: false,
+      normalized: '',
+      message: 'Vehicle registration number is required (e.g., AS01DH3748).'
+    });
+  }
+  if (!isValidVehicleNumber(normalized)) {
+    return res.status(400).json({
+      success: false,
+      valid: false,
+      duplicate: false,
+      normalized,
+      message: VEHICLE_NUMBER_FORMAT_ERROR
+    });
+  }
+
+  const dup = await findDuplicateVehicleByRegNumber(normalized, excludeVehicleId ? [excludeVehicleId] : []);
+  return res.json({
+    success: true,
+    valid: true,
+    normalized,
+    duplicate: Boolean(dup),
+    ...(dup ? { message: `Vehicle ${normalized} is already registered on Zuggi.` } : {})
+  });
 });
 
 // ============================================================================

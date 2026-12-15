@@ -1,5 +1,6 @@
 import type { User, UserRole, VehicleCategoryType } from '../types';
 import { ZUGGI_ADMIN_WHATSAPP } from '../constants/whatsapp';
+import { normalizeVehicleNumber } from './vehicleNumber';
 
 export const PARTNER_OPERATING_HUBS = [
   'Guwahati',
@@ -334,21 +335,23 @@ export function extractPartnerKycFields(raw: any, vehicle?: any): NormalizedPart
     nestedKyc.panNumber
   ).toUpperCase();
 
-  const rcNumber = firstNonEmptyString(
-    src.rcNumber,
-    src.rc_number,
-    src.rcNo,
-    src.vehicleNumber,
-    src.vehicle_number,
-    nested.rcNumber,
-    nested.rc_number,
-    nested.rcNo,
-    nested.vehicleNumber,
-    veh.registrationNumber,
-    veh.vehicleNumber,
-    vehNested.registrationNumber,
-    vehNested.vehicleNumber
-  ).toUpperCase();
+  const rcNumber = normalizeVehicleNumber(
+    firstNonEmptyString(
+      src.rcNumber,
+      src.rc_number,
+      src.rcNo,
+      src.vehicleNumber,
+      src.vehicle_number,
+      nested.rcNumber,
+      nested.rc_number,
+      nested.rcNo,
+      nested.vehicleNumber,
+      veh.registrationNumber,
+      veh.vehicleNumber,
+      vehNested.registrationNumber,
+      vehNested.vehicleNumber
+    )
+  );
 
   const dlUrl = firstNonEmptyString(
     src.dlUrl,

@@ -19,6 +19,11 @@ import { zuggiOpsClient } from '../../services/zuggiOpsClient';
 import { uploadToGoogleDrive } from '../../services/driveUpload';
 import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 import { showToast } from '../shared/Toast';
+import {
+  formatVehicleNumberDisplay,
+  normalizeVehicleNumber,
+  validateVehicleNumber
+} from '../../utils/vehicleNumber';
 
 interface DriverFleetManagementProps {
   currentUser: User;
@@ -212,9 +217,16 @@ export const DriverFleetManagement: React.FC<DriverFleetManagementProps> = ({
     setAssignError(null);
   };
 
-  const handleAddVehicle = (e: React.FormEvent) => {
+  const handleAddVehicle = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!regNumber.trim() || isSaving) return;
+    if (isSaving) return;
+
+    const regCheck = validateVehicleNumber(regNumber, { required: true });
+    if (!regCheck.valid) {
+      showToast(regCheck.error || 'Enter a valid vehicle registration number (e.g., AS01DH3748).', 'error');
+      return;
+    }
+
     if (!rcUrl) {
       showToast('Please upload the Vehicle RC document.', 'error');
       return;
@@ -223,7 +235,17 @@ export const DriverFleetManagement: React.FC<DriverFleetManagementProps> = ({
 
     const parsedTons = Math.max(0.5, Number(capacityTons) || 1.5);
     const capacityKg = Math.round(parsedTons * 1000);
-    const normalizedReg = regNumber.trim().toUpperCase();
+    const normalizedReg = regCheck.normalized;
+
+    const dupCheck = await logisticsStore.checkVehicleDuplicateInSupabase(normalizedReg);
+    if (dupCheck.duplicate) {
+      showToast(
+        dupCheck.message || `Vehicle ${normalizedReg} is already registered on Zuggi.`,
+        'error'
+      );
+      setIsSaving(false);
+      return;
+    }
 
     const isSelfDriver = currentUser.role === 'driver';
     const assignedDriverId = foundDriver?.id || (isSelfDriver ? currentUser.id : undefined);
@@ -301,11 +323,15 @@ export const DriverFleetManagement: React.FC<DriverFleetManagementProps> = ({
     };
 
     try {
-      logisticsStore.saveVehicle(newVehicle);
+      const syncResult = await logisticsStore.saveVehicleAndSync(newVehicle, { silent: true });
+      if (!syncResult.ok) {
+        showToast(syncResult.message || 'Could not save vehicle to database.', 'error');
+        return;
+      }
       showToast(
         assignedDriverId
-          ? `Truck ${newVehicle.registrationNumber} added and queued for Admin RC verification.`
-          : `Truck ${newVehicle.registrationNumber} saved as Unavailable — assign a verified driver to unlock bidding.`,
+          ? `Truck ${formatVehicleNumberDisplay(newVehicle.registrationNumber)} added and queued for Admin RC verification.`
+          : `Truck ${formatVehicleNumberDisplay(newVehicle.registrationNumber)} saved as Unavailable — assign a verified driver to unlock bidding.`,
         'success'
       );
       setShowAddVehicleModal(false);
@@ -630,10 +656,20 @@ export const DriverFleetManagement: React.FC<DriverFleetManagementProps> = ({
                   type="text"
                   required
                   value={regNumber}
-                  onChange={(e) => setRegNumber(e.target.value.toUpperCase())}
-                  placeholder="AS-01-XX-0000"
-                  className="w-full bg-[#F8F6F8] border border-[#E6DCE4] rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#171318] uppercase focus:outline-none focus:border-[#E83E83]"
+                  maxLength={12}
+                  onChange={(e) => setRegNumber(normalizeVehicleNumber(e.target.value))}
+                  placeholder="AS01DH3748"
+                  className={`w-full bg-[#F8F6F8] border rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#171318] uppercase focus:outline-none ${
+                    regNumber && !validateVehicleNumber(regNumber).valid
+                      ? 'border-rose-500 focus:border-rose-500'
+                      : 'border-[#E6DCE4] focus:border-[#E83E83]'
+                  }`}
                 />
+                {regNumber && !validateVehicleNumber(regNumber).valid && (
+                  <p className="mt-1 text-[10px] font-medium text-rose-600">
+                    {validateVehicleNumber(regNumber).error}
+                  </p>
+                )}
               </div>
 
               <div>

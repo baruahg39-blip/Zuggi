@@ -20,6 +20,7 @@ import { GeofenceMonitorPanel } from './GeofenceMonitorPanel';
 import { LiveTelemetryFallbackMap } from '../maps/LiveTelemetryFallbackMap';
 import { buildLocalTrackingFallback, syncLocalTripToServer } from '../../utils/trackingFallback';
 import { showToast } from '../shared/Toast';
+import { formatVehicleNumberDisplay } from '../../utils/vehicleNumber';
 
 export interface ShipperLiveTrackerProps {
   loadId?: string;
@@ -355,7 +356,7 @@ export const ShipperLiveTracker: React.FC<ShipperLiveTrackerProps> = ({
                 <span className="text-emerald-400 font-mono font-bold">{telemetry?.tracking_source}</span>
               </div>
               <div className="text-sm font-black flex items-center gap-2">
-                <span>{telemetry?.vehicle.vehicle_number}</span>
+                <span className="font-mono">{formatVehicleNumberDisplay(telemetry?.vehicle.vehicle_number)}</span>
                 <span className="text-xs px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-400 border border-emerald-800 font-mono font-bold">
                   {telemetry?.latest_location?.speed || 0} km/h
                 </span>
@@ -397,7 +398,7 @@ export const ShipperLiveTracker: React.FC<ShipperLiveTrackerProps> = ({
               drop={telemetry.drop}
               currentLocation={animatedCoord || telemetry.latest_location}
               historyPings={telemetry.location_history}
-              vehicleNumber={telemetry.vehicle.vehicle_number}
+              vehicleNumber={formatVehicleNumberDisplay(telemetry.vehicle.vehicle_number)}
               speedKmh={telemetry.latest_location?.speed || 0}
               heading={animatedHeading}
               remainingKm={telemetry.eta.distance_remaining_km}

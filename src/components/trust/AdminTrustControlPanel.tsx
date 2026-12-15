@@ -24,6 +24,10 @@ import {
   type ComplaintStatus
 } from '../../services/trustClient';
 import { VerifiedPartnerBadge } from './VerifiedPartnerBadge';
+import {
+  normalizeVehicleNumber,
+  validateVehicleNumber
+} from '../../utils/vehicleNumber';
 
 type SubTab =
   | 'partners'
@@ -146,13 +150,26 @@ export const AdminTrustControlPanel: React.FC = () => {
     action: 'seeking_replacement' | 'replacement_assigned' | 'fallback_policy_applied' | 'closed'
   ) => {
     const draft = replacementDraft[inc.id] || { driverName: '', driverPhone: '', vehicleNumber: '', notes: '' };
+    const normalizedVeh = normalizeVehicleNumber(draft.vehicleNumber);
+    if (action === 'replacement_assigned' || normalizedVeh) {
+      const regCheck = validateVehicleNumber(normalizedVeh, {
+        required: action === 'replacement_assigned'
+      });
+      if (!regCheck.valid) {
+        setNotice({
+          kind: 'error',
+          text: regCheck.error || 'Enter a valid replacement vehicle registration number (e.g., AS01DH3748).'
+        });
+        return;
+      }
+    }
     setNotice(null);
     try {
       await trustClient.resolveProtectionIncident(inc.id, {
         action,
         replacementDriverName: draft.driverName,
         replacementDriverPhone: draft.driverPhone,
-        replacementVehicleNumber: draft.vehicleNumber,
+        replacementVehicleNumber: normalizedVeh,
         adminNotes: draft.notes
       });
       setNotice({ kind: 'success', text: `Protection incident updated -> ${action}.` });
@@ -863,15 +880,30 @@ export const AdminTrustControlPanel: React.FC = () => {
                       placeholder="Replacement Driver Phone"
                       className="px-3 py-2 rounded-xl border border-[#D8CBD5]"
                     />
-                    <input
-                      type="text"
-                      value={draft.vehicleNumber}
-                      onChange={(e) =>
-                        setReplacementDraft({ ...replacementDraft, [inc.id]: { ...draft, vehicleNumber: e.target.value } })
-                      }
-                      placeholder="Replacement Vehicle No."
-                      className="px-3 py-2 rounded-xl border border-[#D8CBD5]"
-                    />
+                    <div>
+                      <input
+                        type="text"
+                        value={draft.vehicleNumber}
+                        maxLength={12}
+                        onChange={(e) =>
+                          setReplacementDraft({
+                            ...replacementDraft,
+                            [inc.id]: { ...draft, vehicleNumber: normalizeVehicleNumber(e.target.value) }
+                          })
+                        }
+                        placeholder="Vehicle No. (AS01DH3748)"
+                        className={`w-full px-3 py-2 rounded-xl border font-mono uppercase ${
+                          draft.vehicleNumber && !validateVehicleNumber(draft.vehicleNumber).valid
+                            ? 'border-rose-500'
+                            : 'border-[#D8CBD5]'
+                        }`}
+                      />
+                      {draft.vehicleNumber && !validateVehicleNumber(draft.vehicleNumber).valid && (
+                        <p className="mt-1 text-[10px] font-medium text-rose-600">
+                          {validateVehicleNumber(draft.vehicleNumber).error}
+                        </p>
+                      )}
+                    </div>
                     <input
                       type="text"
                       value={draft.notes}

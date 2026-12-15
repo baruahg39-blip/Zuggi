@@ -1,4 +1,8 @@
 import React, { useState, useRef, useId } from 'react';
+import {
+  normalizeVehicleNumber,
+  validateVehicleNumber
+} from '../../utils/vehicleNumber';
 import { 
   UploadCloud, 
   FileText, 
@@ -69,10 +73,10 @@ const KYC_VALIDATION_RULES: Record<
     example: 'AS01 20210048192'
   },
   rc: {
-    regex: /^[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{4}$/,
-    formatPlaceholder: 'AS01MC7822',
-    helperText: 'Vehicle Registration Certificate number',
-    example: 'AS-01-MC-7822'
+    regex: /^(?:[A-Z]{2}[0-9]{1,2}[A-Z]{1,3}[0-9]{4}|[0-9]{2}BH[0-9]{4}[A-Z]{1,2})$/,
+    formatPlaceholder: 'AS01DH3748',
+    helperText: 'Enter a valid Indian RTO (e.g., AS01DH3748) or BH series (e.g., 22BH1234AB) number',
+    example: 'AS01DH3748'
   },
   fitness: {
     regex: /^.+$/,
@@ -118,12 +122,14 @@ export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
 
   const rule = KYC_VALIDATION_RULES[documentType] || KYC_VALIDATION_RULES.pan;
 
-  // Format Aadhaar with spaces automatically
+  // Format Aadhaar with spaces automatically; normalize RC strictly to AS01DH3748
   const handleDocNumberChange = (raw: string) => {
     let formatted = raw.toUpperCase();
     if (documentType === 'aadhaar') {
       const clean = raw.replace(/\D/g, '').slice(0, 12);
       formatted = clean.replace(/(\d{4})(?=\d)/g, '$1 ').trim();
+    } else if (documentType === 'rc') {
+      formatted = normalizeVehicleNumber(raw).slice(0, 12);
     }
 
     setDocNumInput(formatted);
@@ -138,6 +144,9 @@ export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
         } else {
           setDocNumError(null);
         }
+      } else if (documentType === 'rc') {
+        const rcCheck = validateVehicleNumber(formatted, { required: false });
+        setDocNumError(rcCheck.valid ? null : rcCheck.error);
       } else if (!rule.regex.test(formatted)) {
         setDocNumError(rule.helperText);
       } else {

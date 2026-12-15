@@ -35,8 +35,8 @@ import { generateIdempotencyKey } from '../../utils/idempotency';
 import { showToast } from '../shared/Toast';
 import { SEO_CORRIDORS, TOP_PRIORITY_CORRIDOR_SLUGS } from '../../data/seoCatalog';
 import { SEO_LOCATIONS } from '../../data/seoLocations';
-import highwayFleetImg from '../../assets/images/zuggi_highway_fleet_1795160250051.jpg';
-import operationsHubImg from '../../assets/images/zuggi_operations_hub_1795160248893.jpg';
+import highwayFleetImg from '../../assets/images/zuggi_highway_fleet_1795160250051.webp';
+import operationsHubImg from '../../assets/images/zuggi_operations_hub_1795160248893.webp';
 
 interface LandingPageProps {
   portalMode?: AppPortalMode;
@@ -569,6 +569,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               src={highwayFleetImg}
               alt=""
               aria-hidden="true"
+              width={1024}
+              height={571}
+              loading="lazy"
+              decoding="async"
+              fetchPriority="low"
               onError={() => setHeroImgFailed(true)}
               className="w-full h-full object-cover opacity-20"
             />
@@ -1245,6 +1250,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <img
                     src={operationsHubImg}
                     alt="Zuggi Guwahati Commercial Freight Control Desk"
+                    width={800}
+                    height={597}
+                    loading="lazy"
+                    decoding="async"
                     onError={() => setHubImgFailed(true)}
                     className="w-full h-56 sm:h-64 object-cover"
                   />
@@ -1550,6 +1559,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <img
                     src="/zuggi-logo.png"
                     alt="Zuggi Logo"
+                    width={40}
+                    height={40}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-contain p-0.5"
                   />
                 </div>

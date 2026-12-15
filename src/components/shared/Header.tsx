@@ -113,6 +113,10 @@ export const Header: React.FC<HeaderProps> = ({
                 <img
                   src="/zuggi-logo.png"
                   alt="Zuggi Logo"
+                  width={40}
+                  height={40}
+                  decoding="async"
+                  fetchPriority="high"
                   className="w-full h-full object-contain p-0.5"
                 />
               </div>
@@ -131,6 +135,10 @@ export const Header: React.FC<HeaderProps> = ({
                 <img
                   src="/zuggi-logo.png"
                   alt={portalMode === 'partner' ? 'Zuggi Partner Logo' : 'Zuggi Logo'}
+                  width={40}
+                  height={40}
+                  decoding="async"
+                  fetchPriority="high"
                   className="w-full h-full object-contain p-0.5"
                 />
               </div>

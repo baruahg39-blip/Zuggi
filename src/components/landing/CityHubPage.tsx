@@ -16,7 +16,7 @@ import {
 } from '../../data/seoLocations';
 import { SEO_GUIDES } from '../../data/seoGuides';
 import { applyClientSeo, CANONICAL_SITE_ORIGIN, navigateSpa } from '../../utils/seo';
-import highwayFleetImg from '../../assets/images/zuggi_highway_fleet_1795160250051.jpg';
+import highwayFleetImg from '../../assets/images/zuggi_highway_fleet_1795160250051.webp';
 import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
 import { SocialLinks } from '../shared/SocialLinks';
@@ -216,7 +216,7 @@ export const CityHubPage: React.FC<CityHubPageProps> = ({
                     alt={`Commercial trucks and goods transport operating in ${cityHub.city}, ${cityHub.state}`}
                     width={960}
                     height={540}
-                    loading="eager"
+                    loading="lazy"
                     decoding="async"
                     referrerPolicy="no-referrer"
                     onError={() => setHeroImgFailed(true)}
@@ -625,6 +625,10 @@ export const CityHubPage: React.FC<CityHubPageProps> = ({
                   <img
                     src="/zuggi-logo.png"
                     alt="Zuggi Logo"
+                    width={36}
+                    height={36}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-contain p-0.5"
                   />
                 </div>

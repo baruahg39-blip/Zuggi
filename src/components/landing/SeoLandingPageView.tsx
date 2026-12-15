@@ -19,8 +19,8 @@ import {
 import { applyClientSeo, buildSeoLandingJsonLd, navigateSpa } from '../../utils/seo';
 import { SEO_LOCATIONS } from '../../data/seoLocations';
 import { SEO_GUIDES } from '../../data/seoGuides';
-import highwayFleetImg from '../../assets/images/zuggi_highway_fleet_1795160250051.jpg';
-import operationsHubImg from '../../assets/images/zuggi_operations_hub_1795160248893.jpg';
+import highwayFleetImg from '../../assets/images/zuggi_highway_fleet_1795160250051.webp';
+import operationsHubImg from '../../assets/images/zuggi_operations_hub_1795160248893.webp';
 import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
 import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
 import { WhatsAppIcon } from '../shared/FloatingWhatsAppButton';
@@ -175,7 +175,7 @@ export const SeoLandingPageView: React.FC<SeoLandingPageViewProps> = ({
                     alt={page.heroImageAlt}
                     width={960}
                     height={540}
-                    loading="eager"
+                    loading="lazy"
                     decoding="async"
                     referrerPolicy="no-referrer"
                     onError={() => setHeroImgFailed(true)}
@@ -559,6 +559,10 @@ export const SeoLandingPageView: React.FC<SeoLandingPageViewProps> = ({
                   <img
                     src="/zuggi-logo.png"
                     alt="Zuggi Logo"
+                    width={36}
+                    height={36}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-contain p-0.5"
                   />
                 </div>

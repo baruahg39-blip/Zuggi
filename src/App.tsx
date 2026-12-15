@@ -4,59 +4,58 @@
  * Production Architecture: Strict Role-Based Access Control & Centralized Firestore Backend
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { User, UserRole } from './types';
 import { logisticsStore } from './services/store';
 import { authService } from './services/authService';
 import { setupFcmPushForUser } from './services/fcmClient';
 import { SUPER_ADMIN_EMAIL, testFirestoreConnection } from './services/firebase';
 import { Header } from './components/shared/Header';
-import { CustomerHome } from './components/customer/CustomerHome';
-import { CustomerLoadDetails } from './components/customer/CustomerLoadDetails';
-import { CreateLoadModal } from './components/customer/CreateLoadModal';
-import { CustomerProfileModal } from './components/customer/CustomerProfileModal';
-import { BusinessDashboard } from './components/business/BusinessDashboard';
 import type { RebookTripPrefill } from './services/businessClient';
-import { DriverHome } from './components/driver/DriverHome';
-import { FindLoads } from './components/driver/FindLoads';
-import { DriverTripExecution } from './components/driver/DriverTripExecution';
-import { DriverFleetManagement } from './components/driver/DriverFleetManagement';
-import { DriverEarnings } from './components/driver/DriverEarnings';
-import { DriverTripHistory } from './components/driver/DriverTripHistory';
-import { AdminDashboard } from './components/admin/AdminDashboard';
-import { AdminSingleLoadMapPage } from './components/admin/AdminSingleLoadMapPage';
-import { CreatorPortal } from './components/creator/CreatorPortal';
-import { VehicleOwnerDashboard } from './components/owner/VehicleOwnerDashboard';
-import { FleetPartnerDashboard } from './components/fleet/FleetPartnerDashboard';
-import { InvoiceModal } from './components/shared/InvoiceModal';
-import { KycManagerModal } from './components/shared/KycManagerModal';
-import { SupportTicketModal } from './components/shared/SupportTicketModal';
-import { AuthModal } from './components/auth/AuthModal';
 import { LandingPage } from './components/landing/LandingPage';
-import { PublicRouteView } from './components/landing/PublicRouteView';
-import { LegalPagesView } from './components/landing/LegalPagesView';
-import { AboutContactPagesView } from './components/landing/AboutContactPagesView';
-import { SeoLandingPageView } from './components/landing/SeoLandingPageView';
-import { NotFoundView } from './components/landing/NotFoundView';
-import { FreeBiltyMakerPage } from './components/tools/FreeBiltyMakerPage';
-import { FreightCalculatorPage } from './components/tools/FreightCalculatorPage';
-import { GstFreightInvoicePage } from './components/tools/GstFreightInvoicePage';
-import { CityHubPage } from './components/landing/CityHubPage';
-import { GuidesView } from './components/landing/GuidesView';
 import { isSeoLandingRoute } from './data/seoLandingPages';
 import { isSeoLocationRoute } from './data/seoLocations';
 import { isSeoGuideRoute } from './data/seoGuides';
-import { MobileAppInstallModal } from './components/mobile/MobileAppInstallModal';
-import { MobileBottomNav } from './components/mobile/MobileBottomNav';
 import { ToastContainer, showToast } from './components/shared/Toast';
 import { FloatingWhatsAppButton } from './components/shared/FloatingWhatsAppButton';
-import { DriverWebTrackingPage } from './components/tracking/DriverWebTrackingPage';
-import { PublicShipmentTrackPage } from './components/tracking/PublicShipmentTrackPage';
-import { PartnerPermissionsModal } from './components/partner/PartnerPermissionsModal';
-import { PartnerAppEntry } from './components/partner/PartnerAppEntry';
-import { PartnerOnboardingWizard } from './components/partner/PartnerOnboardingWizard';
-import { PartnerTopBar } from './components/partner/PartnerTopBar';
-import { PartnerProfileTab } from './components/partner/PartnerProfileTab';
+
+// Code-split heavy non-homepage portals, maps, PDF tools, and modals so the homepage JS stays tiny
+const CustomerHome = lazy(() => import('./components/customer/CustomerHome').then((m) => ({ default: m.CustomerHome })));
+const CustomerLoadDetails = lazy(() => import('./components/customer/CustomerLoadDetails').then((m) => ({ default: m.CustomerLoadDetails })));
+const CreateLoadModal = lazy(() => import('./components/customer/CreateLoadModal').then((m) => ({ default: m.CreateLoadModal })));
+const CustomerProfileModal = lazy(() => import('./components/customer/CustomerProfileModal').then((m) => ({ default: m.CustomerProfileModal })));
+const BusinessDashboard = lazy(() => import('./components/business/BusinessDashboard').then((m) => ({ default: m.BusinessDashboard })));
+const FindLoads = lazy(() => import('./components/driver/FindLoads').then((m) => ({ default: m.FindLoads })));
+const DriverTripExecution = lazy(() => import('./components/driver/DriverTripExecution').then((m) => ({ default: m.DriverTripExecution })));
+const DriverFleetManagement = lazy(() => import('./components/driver/DriverFleetManagement').then((m) => ({ default: m.DriverFleetManagement })));
+const DriverEarnings = lazy(() => import('./components/driver/DriverEarnings').then((m) => ({ default: m.DriverEarnings })));
+const DriverTripHistory = lazy(() => import('./components/driver/DriverTripHistory').then((m) => ({ default: m.DriverTripHistory })));
+const AdminDashboard = lazy(() => import('./components/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const AdminSingleLoadMapPage = lazy(() => import('./components/admin/AdminSingleLoadMapPage').then((m) => ({ default: m.AdminSingleLoadMapPage })));
+const CreatorPortal = lazy(() => import('./components/creator/CreatorPortal').then((m) => ({ default: m.CreatorPortal })));
+const InvoiceModal = lazy(() => import('./components/shared/InvoiceModal').then((m) => ({ default: m.InvoiceModal })));
+const KycManagerModal = lazy(() => import('./components/shared/KycManagerModal').then((m) => ({ default: m.KycManagerModal })));
+const SupportTicketModal = lazy(() => import('./components/shared/SupportTicketModal').then((m) => ({ default: m.SupportTicketModal })));
+const AuthModal = lazy(() => import('./components/auth/AuthModal').then((m) => ({ default: m.AuthModal })));
+const PublicRouteView = lazy(() => import('./components/landing/PublicRouteView').then((m) => ({ default: m.PublicRouteView })));
+const LegalPagesView = lazy(() => import('./components/landing/LegalPagesView').then((m) => ({ default: m.LegalPagesView })));
+const AboutContactPagesView = lazy(() => import('./components/landing/AboutContactPagesView').then((m) => ({ default: m.AboutContactPagesView })));
+const SeoLandingPageView = lazy(() => import('./components/landing/SeoLandingPageView').then((m) => ({ default: m.SeoLandingPageView })));
+const NotFoundView = lazy(() => import('./components/landing/NotFoundView').then((m) => ({ default: m.NotFoundView })));
+const FreeBiltyMakerPage = lazy(() => import('./components/tools/FreeBiltyMakerPage').then((m) => ({ default: m.FreeBiltyMakerPage })));
+const FreightCalculatorPage = lazy(() => import('./components/tools/FreightCalculatorPage').then((m) => ({ default: m.FreightCalculatorPage })));
+const GstFreightInvoicePage = lazy(() => import('./components/tools/GstFreightInvoicePage').then((m) => ({ default: m.GstFreightInvoicePage })));
+const CityHubPage = lazy(() => import('./components/landing/CityHubPage').then((m) => ({ default: m.CityHubPage })));
+const GuidesView = lazy(() => import('./components/landing/GuidesView').then((m) => ({ default: m.GuidesView })));
+const MobileAppInstallModal = lazy(() => import('./components/mobile/MobileAppInstallModal').then((m) => ({ default: m.MobileAppInstallModal })));
+const MobileBottomNav = lazy(() => import('./components/mobile/MobileBottomNav').then((m) => ({ default: m.MobileBottomNav })));
+const DriverWebTrackingPage = lazy(() => import('./components/tracking/DriverWebTrackingPage').then((m) => ({ default: m.DriverWebTrackingPage })));
+const PublicShipmentTrackPage = lazy(() => import('./components/tracking/PublicShipmentTrackPage').then((m) => ({ default: m.PublicShipmentTrackPage })));
+const PartnerPermissionsModal = lazy(() => import('./components/partner/PartnerPermissionsModal').then((m) => ({ default: m.PartnerPermissionsModal })));
+const PartnerAppEntry = lazy(() => import('./components/partner/PartnerAppEntry').then((m) => ({ default: m.PartnerAppEntry })));
+const PartnerOnboardingWizard = lazy(() => import('./components/partner/PartnerOnboardingWizard').then((m) => ({ default: m.PartnerOnboardingWizard })));
+const PartnerTopBar = lazy(() => import('./components/partner/PartnerTopBar').then((m) => ({ default: m.PartnerTopBar })));
+const PartnerProfileTab = lazy(() => import('./components/partner/PartnerProfileTab').then((m) => ({ default: m.PartnerProfileTab })));
 import { ShieldAlert, LogIn, Lock, Truck, Building2, ArrowRight, ShieldCheck } from 'lucide-react';
 import { AppPortalMode, detectPortalMode, isPartnerRole, navigateToPortal } from './utils/portalMode';
 import { isPartnerKycVerified, isPartnerUserRole, shouldGatePartnerOnboarding } from './utils/partnerOnboarding';
@@ -539,7 +538,7 @@ export default function App() {
   // Zero-login Driver Link Web GPS Transmitter route
   if (driverLinkParams) {
     return (
-      <>
+      <Suspense fallback={null}>
         <DriverWebTrackingPage
           tripId={driverLinkParams.tripId}
           token={driverLinkParams.token}
@@ -549,17 +548,17 @@ export default function App() {
           }}
         />
         <ToastContainer />
-      </>
+      </Suspense>
     );
   }
 
   // Standalone Influencer / Creator Dashboard (/creator)
   if (isCreatorRoute(currentPath)) {
     return (
-      <>
+      <Suspense fallback={null}>
         <CreatorPortal onBackHome={() => navigateSpa('/')} />
         <ToastContainer />
-      </>
+      </Suspense>
     );
   }
 
@@ -570,10 +569,10 @@ export default function App() {
   );
   if (adminMapLoadId && currentUser && isAuthorizedAdmin) {
     return (
-      <>
+      <Suspense fallback={null}>
         <AdminSingleLoadMapPage loadId={adminMapLoadId} currentUser={currentUser} />
         <ToastContainer />
-      </>
+      </Suspense>
     );
   }
 
@@ -629,6 +628,7 @@ export default function App() {
             : 'flex-1 p-2.5 sm:p-5 lg:p-8 pb-24 md:pb-8 max-w-7xl mx-auto w-full'
         }
       >
+        <Suspense fallback={<div className="min-h-[40vh]" />}>
         {/* Legal Policy Pages, About/Contact Pages & No-Login Free Logistics Tools */}
         {isLegalRoute(currentPath) ? (
           <LegalPagesView pathname={currentPath} isSignedIn={Boolean(currentUser)} />
@@ -1086,6 +1086,7 @@ export default function App() {
             )}
           </>
         )}
+        </Suspense>
       </main>
 
       {/* Highway Offline Connectivity Banner */}
@@ -1097,6 +1098,7 @@ export default function App() {
       )}
 
       {/* Mobile Fixed Bottom Navigation Bar (hidden for unverified partners gated in Onboarding Wizard) */}
+      <Suspense fallback={null}>
       {currentUser && !isPartnerOnboardingGated && (
         <MobileBottomNav
           currentUser={currentUser}
@@ -1189,32 +1191,34 @@ export default function App() {
       )}
 
       {/* Authentication Modal with Real SMS OTP, Staff Login & Owner Portal */}
-      <AuthModal
-        isOpen={isAuthOpen}
-        initialRole={initialRole}
-        initialLoginMethod={initialLoginMethod}
-        initialAdminMode={initialAdminMode}
-        initialPhone={authInitialPhone}
-        autoSendOtp={authAutoSendOtp}
-        portalMode={portalMode}
-        onClose={() => {
-          setIsAuthOpen(false);
-          setAuthAutoSendOtp(false);
-        }}
-        onLoginSuccess={(user) => {
-          setCurrentUser(user);
-          setIsAuthOpen(false);
-          void logisticsStore.flushPendingCloudSyncLoadsWithIds().then((publishedIds) => {
-            if (publishedIds.length > 0) {
-              showToast(
-                `${publishedIds.length} saved load${publishedIds.length > 1 ? 's' : ''} automatically published to transporters!`,
-                'success'
-              );
-              setCustomerActiveLoadId(publishedIds[0]);
-            }
-          });
-        }}
-      />
+      {isAuthOpen && (
+        <AuthModal
+          isOpen={isAuthOpen}
+          initialRole={initialRole}
+          initialLoginMethod={initialLoginMethod}
+          initialAdminMode={initialAdminMode}
+          initialPhone={authInitialPhone}
+          autoSendOtp={authAutoSendOtp}
+          portalMode={portalMode}
+          onClose={() => {
+            setIsAuthOpen(false);
+            setAuthAutoSendOtp(false);
+          }}
+          onLoginSuccess={(user) => {
+            setCurrentUser(user);
+            setIsAuthOpen(false);
+            void logisticsStore.flushPendingCloudSyncLoadsWithIds().then((publishedIds) => {
+              if (publishedIds.length > 0) {
+                showToast(
+                  `${publishedIds.length} saved load${publishedIds.length > 1 ? 's' : ''} automatically published to transporters!`,
+                  'success'
+                );
+                setCustomerActiveLoadId(publishedIds[0]);
+              }
+            });
+          }}
+        />
+      )}
 
       {/* GST Consignment Tax Invoice Modal */}
       {activeInvoiceBookingId && (
@@ -1223,6 +1227,7 @@ export default function App() {
           onClose={() => setActiveInvoiceBookingId(null)}
         />
       )}
+      </Suspense>
 
       {/* Floating Customer WhatsApp CTA (hidden on /partner, /driver-app, /admin, /track/driver, and for admin/partner roles) */}
       {(() => {

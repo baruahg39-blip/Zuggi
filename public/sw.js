@@ -1,18 +1,11 @@
-const CACHE_NAME = 'zuggi-pwa-v8';
+const CACHE_NAME = 'zuggi-pwa-v9';
 const PRECACHE_ASSETS = [
   '/',
-  '/partner',
   '/index.html',
-  '/manifest.json',
-  '/driver-manifest.json',
-  '/manifest-partner.json',
-  '/favicon.ico',
-  '/favicon.png',
+  '/zuggi-logo.png',
   '/favicon-48x48.png',
-  '/apple-touch-icon.png',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png',
-  '/pwa-maskable-512x512.png'
+  '/driver-manifest.json',
+  '/manifest-partner.json'
 ];
 
 self.addEventListener('install', (event) => {

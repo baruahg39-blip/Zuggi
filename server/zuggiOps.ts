@@ -13,6 +13,7 @@ import {
   revokeUserSessions,
   findSupabaseUserById,
   findSupabaseUserByPhone,
+  findSupabaseVehicleById,
   findSupabaseBookingById,
   findSupabaseLoadById,
   findDuplicateVehicleByRegNumber,
@@ -1763,8 +1764,15 @@ zuggiOpsRouter.patch('/ops/admin/entity/:table/:id', async (req, res) => {
     return res.status(400).json({ success: false, message: 'Updates object is required.' });
   }
 
-  const rows = await listSupabaseTableData(table, 1000);
-  const existing = rows.find((r: any) => String(r.id) === id);
+  let existing: any = null;
+  if (table === 'zuggi_users') {
+    existing = await findSupabaseUserById(id);
+  } else if (table === 'zuggi_vehicles') {
+    existing = await findSupabaseVehicleById(id);
+  } else {
+    const rows = await listSupabaseTableData(table, 1000);
+    existing = rows.find((r: any) => String(r.id) === id) || null;
+  }
   if (!existing) {
     return res.status(404).json({ success: false, message: `Record ${id} not found in ${table}.` });
   }

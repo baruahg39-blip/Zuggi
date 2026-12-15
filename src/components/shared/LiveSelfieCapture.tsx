@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Camera, CheckCircle2, RefreshCw, ShieldAlert, Video } from 'lucide-react';
 import { uploadToGoogleDrive } from '../../services/driveUpload';
+import { showToast } from './Toast';
 
 interface LiveSelfieCaptureProps {
   value?: string | null;
@@ -129,7 +130,7 @@ export const LiveSelfieCapture: React.FC<LiveSelfieCaptureProps> = ({
     if (!videoRef.current) return;
     setCapturing(true);
     try {
-      const dataUrl = compressVideoFrameToDataUrl(videoRef.current, 1000, 0.72);
+      const dataUrl = compressVideoFrameToDataUrl(videoRef.current, 1200, 0.75);
       if (dataUrl) {
         stopCamera();
         const uploaded = await uploadToGoogleDrive(dataUrl, {
@@ -137,9 +138,12 @@ export const LiveSelfieCapture: React.FC<LiveSelfieCaptureProps> = ({
           fileName: `ZUG-PRT_Selfie_${Date.now()}.jpg`
         });
         onChange(uploaded.url);
+        showToast('Live selfie uploaded securely to Google Drive.', 'success');
       }
-    } catch {
-      setCameraError('Failed to upload live selfie. Please retry.');
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to upload live selfie to Google Drive. Please retry.';
+      setCameraError(msg);
+      showToast(msg, 'error');
     } finally {
       setCapturing(false);
     }
@@ -161,8 +165,11 @@ export const LiveSelfieCapture: React.FC<LiveSelfieCaptureProps> = ({
         fileName: `ZUG-PRT_Selfie_${Date.now()}.jpg`
       });
       onChange(uploaded.url);
+      showToast('Live selfie uploaded securely to Google Drive.', 'success');
     } catch (err: any) {
-      setCameraError(err?.message || 'Failed to capture live selfie.');
+      const msg = err?.message || 'Failed to upload live selfie to Google Drive. Please retry.';
+      setCameraError(msg);
+      showToast(msg, 'error');
     } finally {
       setCapturing(false);
     }

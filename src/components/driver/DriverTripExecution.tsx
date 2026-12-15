@@ -1122,23 +1122,13 @@ export const DriverTripExecution: React.FC<DriverTripExecutionProps> = ({
       });
       if (type === 'loading') {
         setLoadingProofDataUrl(result.url);
-        showToast(
-          result.uploadedToDrive
-            ? 'Loading photo uploaded to Google Drive!'
-            : 'Loading photo compressed & attached!',
-          'success'
-        );
+        showToast('Loading photo uploaded to Google Drive!', 'success');
       } else {
         setPodPhotoDataUrl(result.url);
-        showToast(
-          result.uploadedToDrive
-            ? 'Signed e-POD uploaded to Google Drive!'
-            : 'Signed e-POD compressed & attached!',
-          'success'
-        );
+        showToast('Signed e-POD uploaded to Google Drive!', 'success');
       }
     } catch (err: any) {
-      showToast(err?.message || 'Could not process selected photo.', 'error');
+      showToast(err?.message || 'Photo upload to Google Drive failed. Please retry.', 'error');
     } finally {
       setUploadingPhotoType(null);
       e.target.value = '';

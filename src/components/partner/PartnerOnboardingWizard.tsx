@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import type { CommercialVehicle, KycExtractedDocumentFields, User, VehicleCategoryType } from '../../types';
 import { logisticsStore } from '../../services/store';
+import { zuggiOpsClient } from '../../services/zuggiOpsClient';
 import {
   sanitizeOversizedImagesInRecord,
   uploadToGoogleDrive
@@ -278,6 +279,72 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
   const [checkingStatus, setCheckingStatus] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<boolean>(false);
   const [stepError, setStepError] = useState<string>('');
+
+  // On-demand fetch of partner's own Google Drive KYC document URLs when opening onboarding
+  useEffect(() => {
+    if (!liveUser?.id) return;
+    let cancelled = false;
+
+    const hydrateOwnKycDocs = async () => {
+      const [userRes, vehRes] = await Promise.all([
+        zuggiOpsClient.fetchUserKycDocuments(liveUser.id),
+        existingVehicle?.id
+          ? zuggiOpsClient.fetchVehicleKycDocuments(existingVehicle.id)
+          : Promise.resolve(null)
+      ]);
+      if (cancelled) return;
+
+      if (userRes?.success) {
+        const docs = userRes.documents || {};
+        const meta = userRes.kycMeta || {};
+        if (docs.panUrl) setPanUrl((prev) => prev || docs.panUrl || '');
+        if (docs.aadhaarUrl) setAadhaarUrl((prev) => prev || docs.aadhaarUrl || '');
+        if (docs.dlUrl) setDlUrl((prev) => prev || docs.dlUrl || '');
+        if (docs.selfieUrl) setSelfieUrl((prev) => prev || docs.selfieUrl || '');
+        if (docs.bankProofUrl) setBankProofUrl((prev) => prev || docs.bankProofUrl || '');
+        if (meta.pan) setPanNumber((prev) => prev || meta.pan || '');
+        if (meta.aadhaarNumber) setAadhaarNumber((prev) => prev || meta.aadhaarNumber || '');
+        if (meta.aadhaarLast4) setAadhaarLast4((prev) => prev || meta.aadhaarLast4 || '');
+        if (meta.dlNumber) setDlNumber((prev) => prev || meta.dlNumber || '');
+        if (meta.dlExpiry) setDlExpiry((prev) => prev || meta.dlExpiry || '');
+        if (meta.dateOfBirth) setDateOfBirth((prev) => prev || meta.dateOfBirth || '');
+        if (meta.fatherName) setFatherName((prev) => prev || meta.fatherName || '');
+        if (meta.dlVehicleClasses) setDlVehicleClasses((prev) => prev || meta.dlVehicleClasses || '');
+        if (meta.rcNumber) setVehicleNumber((prev) => prev || normalizeVehicleNumber(meta.rcNumber || ''));
+        if (meta.bankDetails) {
+          if (meta.bankDetails.accountHolderName) {
+            setAccountHolderName((prev) => prev || meta.bankDetails?.accountHolderName || '');
+          }
+          if (meta.bankDetails.bankName) {
+            setBankName((prev) => prev || meta.bankDetails?.bankName || '');
+          }
+          if (meta.bankDetails.ifscCode) {
+            setIfscCode((prev) => prev || meta.bankDetails?.ifscCode || '');
+          }
+          if (meta.bankDetails.upiId) {
+            setUpiId((prev) => prev || meta.bankDetails?.upiId || '');
+          }
+        }
+      }
+
+      if (vehRes && vehRes.success) {
+        const vDocs = vehRes.documents || {};
+        const vMeta = vehRes.vehicleMeta || {};
+        if (vDocs.rcUrl) setRcUrl((prev) => prev || vDocs.rcUrl || '');
+        if (vDocs.insuranceUrl) setInsuranceUrl((prev) => prev || vDocs.insuranceUrl || '');
+        if (vDocs.fitnessUrl) setFitnessUrl((prev) => prev || vDocs.fitnessUrl || '');
+        if (vMeta.ownerNameOnRc) setRcOwnerName((prev) => prev || vMeta.ownerNameOnRc || '');
+        if (vMeta.modelName) setVehicleModel((prev) => prev || vMeta.modelName || '');
+        if (vMeta.fitnessValidUpto) setFitnessValidUpto((prev) => prev || vMeta.fitnessValidUpto || '');
+        if (vMeta.insuranceValidUpto) setInsuranceValidUpto((prev) => prev || vMeta.insuranceValidUpto || '');
+      }
+    };
+
+    void hydrateOwnKycDocs();
+    return () => {
+      cancelled = true;
+    };
+  }, [liveUser?.id, existingVehicle?.id]);
   const hydratedOnceRef = useRef<boolean>(false);
 
   // Read live browser/TWA permission snapshot on mount and when permissions gate opens
@@ -853,15 +920,12 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
         const result = uploadOutcome.value;
         setter(result.url);
         if (!shouldScanOcr) {
-          showToast(
-            result.uploadedToDrive
-              ? `${docTag} uploaded securely to Google Drive.`
-              : `${docTag} compressed and attached.`,
-            'success'
-          );
+          showToast(`${docTag} uploaded securely to Google Drive.`, 'success');
         }
       } else {
-        const msg = uploadOutcome.reason?.message || 'Could not process image file.';
+        const msg =
+          uploadOutcome.reason?.message ||
+          'Document upload to Google Drive failed. Please check your connection and try again.';
         setStepError(msg);
         showToast(msg, 'error');
       }
@@ -890,7 +954,7 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
         }
       }
     } catch (err: any) {
-      const msg = err?.message || 'Could not process image file.';
+      const msg = err?.message || 'Document upload to Google Drive failed. Please try again.';
       setStepError(msg);
       showToast(msg, 'error');
     } finally {
@@ -927,31 +991,30 @@ export const PartnerOnboardingWizard: React.FC<PartnerOnboardingWizardProps> = (
     const video = videoRef.current;
     if (!video || !video.videoWidth) return;
     const canvas = document.createElement('canvas');
-    const maxDim = 1000;
+    const maxDim = 1200;
     const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const captured = canvas.toDataURL('image/jpeg', 0.72);
+    const captured = canvas.toDataURL('image/jpeg', 0.75);
     stopCamera();
     setUploadingField('selfie');
+    setStepError('');
     try {
       const result = await uploadToGoogleDrive(captured, {
         folder: 'Partner_KYC',
         fileName: `${partnerCode}_Selfie.jpg`
       });
       setSelfieUrl(result.url);
-      showToast(
-        result.uploadedToDrive
-          ? 'Live selfie uploaded securely to Google Drive.'
-          : 'Live selfie captured and optimized.',
-        'success'
-      );
-    } catch {
-      setSelfieUrl(captured);
-      showToast('Selfie captured successfully.', 'success');
+      showToast('Live selfie uploaded securely to Google Drive.', 'success');
+    } catch (err: any) {
+      const msg =
+        err?.message || 'Live selfie upload to Google Drive failed. Please check your connection and try again.';
+      setCameraError(msg);
+      setStepError(msg);
+      showToast(msg, 'error');
     } finally {
       setUploadingField(null);
     }

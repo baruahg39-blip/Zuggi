@@ -397,35 +397,249 @@ export function revokeUserSessions(userId?: string, phone10?: string): void {
   }
 }
 
-// Strict server-side upload MIME & size validator (prevents SVG/HTML XSS & oversized payloads)
-const ALLOWED_UPLOAD_MIME_PREFIXES = [
-  'data:image/jpeg;base64,',
-  'data:image/jpg;base64,',
-  'data:image/png;base64,',
-  'data:image/webp;base64,',
-  'data:application/pdf;base64,'
-];
-const MAX_UPLOAD_DATA_URI_LENGTH = 7 * 1024 * 1024; // ~5 MB binary file encoded in base64
+export const ZUGGI_USERS_LIGHT_COLUMNS_ARR = [
+  'id',
+  'name',
+  'phone',
+  'role',
+  'is_blocked',
+  'kyc_status',
+  'kyc_rejection_reason',
+  'has_unpaid_commission',
+  'pending_commission_amount',
+  'designation',
+  'permissions',
+  'created_at',
+  'updated_at',
+  'last_login_at',
+  'last_seen_at'
+] as const;
 
+export const ZUGGI_VEHICLES_LIGHT_COLUMNS_ARR = [
+  'id',
+  'owner_id',
+  'registration_number',
+  'vehicle_type',
+  'capacity_tons',
+  'assigned_driver_id',
+  'verification_status',
+  'kyc_rejection_reason',
+  'is_online',
+  'is_available',
+  'created_at',
+  'updated_at',
+  'vehicle_number'
+] as const;
+
+export const ZUGGI_USERS_LIGHT_COLUMNS = ZUGGI_USERS_LIGHT_COLUMNS_ARR.join(', ');
+export const ZUGGI_VEHICLES_LIGHT_COLUMNS = ZUGGI_VEHICLES_LIGHT_COLUMNS_ARR.join(', ');
+
+// Lightweight scalar JSONB projections used ONLY on single-user auth/upsert lookups (NEVER bulk lists, NEVER Base64 URLs)
+const ZUGGI_USERS_SINGLE_AUTH_EXTRA_COLS = [
+  'email',
+  'fcm_token',
+  'passcodeHash:data->>passcodeHash',
+  'adminPasscodeHash:data->>adminPasscodeHash',
+  'passcodeUpdatedAt:data->>passcodeUpdatedAt',
+  'partnerCode:data->>partnerCode',
+  'onboardingCompleted:data->>onboardingCompleted',
+  'onboardingStep:data->>onboardingStep',
+  'city:data->>city',
+  'state:data->>state',
+  'businessName:data->>businessName',
+  'isVerified:data->>isVerified',
+  'blockedReason:data->>blockedReason',
+  'accountStatus:data->>accountStatus',
+  'pan:data->>pan',
+  'dlNumber:data->>dlNumber',
+  'aadhaarNumber:data->>aadhaarNumber',
+  'rcNumber:data->>rcNumber'
+] as const;
+
+// On-demand single-record KYC document URL columns (fetched ONLY when viewing a single user/vehicle KYC modal)
+const ZUGGI_USERS_KYC_DOC_COLS = [
+  'id',
+  'selfie_url',
+  'dl_url',
+  'pan_url',
+  'aadhaar_url',
+  'pan:data->>pan',
+  'dlNumber:data->>dlNumber',
+  'dlExpiry:data->>dlExpiry',
+  'aadhaarNumber:data->>aadhaarNumber',
+  'aadhaarLast4:data->>aadhaarLast4',
+  'rcNumber:data->>rcNumber',
+  'bankProofUrl:data->>bankProofUrl',
+  'dateOfBirth:data->>dateOfBirth',
+  'fatherName:data->>fatherName',
+  'dlVehicleClasses:data->>dlVehicleClasses',
+  'kycDocStatuses:data->kycDocStatuses',
+  'kycDocNotes:data->kycDocNotes',
+  'kycExtractedData:data->kycExtractedData',
+  'bankDetails:data->bankDetails',
+  'preferredRoutes:data->preferredRoutes',
+  'email',
+  'city:data->>city',
+  'state:data->>state',
+  'partnerCode:data->>partnerCode',
+  'onboardingCompleted:data->>onboardingCompleted',
+  'onboardingStep:data->>onboardingStep',
+  'accountStatus:data->>accountStatus',
+  'blockedReason:data->>blockedReason'
+] as const;
+
+const ZUGGI_VEHICLES_KYC_DOC_COLS = [
+  'id',
+  'owner_id',
+  'rc_url',
+  'insurance_url',
+  'fitness_url',
+  'modelName:data->>modelName',
+  'bodyType:data->>bodyType',
+  'permitType:data->>permitType',
+  'ownerNameOnRc:data->>ownerNameOnRc',
+  'fitnessValidUpto:data->>fitnessValidUpto',
+  'insuranceValidUpto:data->>insuranceValidUpto',
+  'driverName:data->>driverName',
+  'driverPhone:data->>driverPhone'
+] as const;
+
+// Remember columns absent in live SQL schema so we never repeatedly retry missing columns (NEVER falls back to * or data)
+const prunedMissingColumnsByTable = new Map<string, Set<string>>();
+
+async function selectExplicitColumnsWithPruning(
+  client: SupabaseClient,
+  table: 'zuggi_users' | 'zuggi_vehicles',
+  columns: readonly string[],
+  applyFilters: (query: any) => any
+): Promise<{ data: any[] | null; error: any }> {
+  const knownMissing = prunedMissingColumnsByTable.get(table) || new Set<string>();
+  let activeCols = columns.filter((col) => {
+    const bare = col.includes(':') ? '' : col.toLowerCase();
+    return !bare || !knownMissing.has(bare);
+  });
+  if (activeCols.length === 0) activeCols = ['id'];
+
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const res = await applyFilters(client.from(table).select(activeCols.join(', ')));
+    if (!res.error) return res;
+
+    const code = String(res.error?.code || '');
+    const msg = String(res.error?.message || '');
+    const isColErr = code === '42703' || code === 'PGRST204' || /column .* does not exist/i.test(msg);
+    if (!isColErr) {
+      // If PostgREST rejects JSON arrow alias syntax (PGRST100), strip arrow projections and retry scalar columns only
+      if (code === 'PGRST100' && activeCols.some((c) => c.includes('->'))) {
+        activeCols = activeCols.filter((c) => !c.includes('->'));
+        if (activeCols.length > 0) continue;
+      }
+      return res;
+    }
+
+    const match =
+      msg.match(/column\s+(?:[a-zA-Z0-9_]+\.)?([a-zA-Z0-9_]+)\s+does not exist/i) ||
+      msg.match(/Could not find the '([a-zA-Z0-9_]+)' column/i);
+    if (match?.[1]) {
+      const missingCol = match[1].toLowerCase();
+      if (missingCol === 'data') {
+        activeCols = activeCols.filter((c) => !c.includes('data->'));
+      } else {
+        knownMissing.add(missingCol);
+        prunedMissingColumnsByTable.set(table, knownMissing);
+        activeCols = activeCols.filter((c) => c.toLowerCase() !== missingCol);
+      }
+      if (activeCols.length > 0) continue;
+    }
+    return res;
+  }
+
+  return { data: null, error: { message: `Column pruning exhausted for ${table}` } };
+}
+
+function withQueryTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, timeoutMs);
+    promise
+      .then((value) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(value);
+        }
+      })
+      .catch(() => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(fallback);
+        }
+      });
+  });
+}
+
+export function isBase64DataUrl(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim().toLowerCase();
+  return (
+    trimmed.startsWith('data:image/') ||
+    trimmed.startsWith('data:application/pdf') ||
+    trimmed.startsWith('data:application/octet-stream')
+  );
+}
+
+/**
+ * Accepts ONLY valid HTTPS document URLs (e.g. https://lh3.googleusercontent.com/d/...).
+ * Strictly rejects Base64 data URIs and unsafe schemes (javascript:, data:, vbscript:).
+ */
+export function sanitizeExternalDocUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || isBase64DataUrl(trimmed)) return null;
+  if (/^https:\/\//i.test(trimmed)) return trimmed;
+  return null;
+}
+
+/**
+ * Recursively removes ALL Base64 `data:image/` and `data:application/pdf` strings from any record
+ * before persisting to Supabase columns or `data` JSONB.
+ */
+export function stripBase64FromRecord<T>(value: T, depth = 0): T {
+  if (depth > 8 || value === null || value === undefined) return value;
+  if (typeof value === 'string') {
+    return (isBase64DataUrl(value) ? '' : value) as unknown as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => stripBase64FromRecord(item, depth + 1)) as unknown as T;
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value as Record<string, any>)) {
+      if (typeof v === 'string' && isBase64DataUrl(v)) {
+        continue;
+      }
+      out[k] = stripBase64FromRecord(v, depth + 1);
+    }
+    return out as T;
+  }
+  return value;
+}
+
+// Strict server-side upload validator: rejects ALL inline Base64 data URIs in Supabase sync payloads
 export function validateSafeUploadDataUris(value: unknown, depth = 0): { ok: boolean; reason?: string } {
   if (depth > 8 || value === null || value === undefined) return { ok: true };
   if (typeof value === 'string') {
     const trimmed = value.trim();
     if (/^data:/i.test(trimmed)) {
-      const lower = trimmed.toLowerCase();
-      const allowed = ALLOWED_UPLOAD_MIME_PREFIXES.some((prefix) => lower.startsWith(prefix));
-      if (!allowed) {
-        return {
-          ok: false,
-          reason: 'Unsupported file upload format. Only JPEG, PNG, WebP images and PDF documents are allowed.'
-        };
-      }
-      if (trimmed.length > MAX_UPLOAD_DATA_URI_LENGTH) {
-        return {
-          ok: false,
-          reason: 'Uploaded file exceeds the 5 MB maximum size limit.'
-        };
-      }
+      return {
+        ok: false,
+        reason: 'Inline Base64 image/file data is not allowed in Supabase. Upload documents to Google Drive first.'
+      };
     }
     return { ok: true };
   }
@@ -480,9 +694,19 @@ function pickLatestIsoTimestamp(...candidates: unknown[]): string | undefined {
   return latestIso;
 }
 
+function parseLooseBoolean(val: unknown): boolean | undefined {
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'string') {
+    const lower = val.trim().toLowerCase();
+    if (lower === 'true') return true;
+    if (lower === 'false') return false;
+  }
+  return undefined;
+}
+
 /**
- * Merges a raw Supabase `zuggi_users` row (which may store fields in top-level SQL columns,
- * inside `row.data` JSONB, or both — using camelCase or snake_case) into one unified User object.
+ * Merges a lightweight or single-user Supabase `zuggi_users` row into one unified User object.
+ * Never returns inline Base64 strings.
  */
 export function mergeUserRowFromSupabase(row: any): Record<string, any> | null {
   if (!row || typeof row !== 'object') return null;
@@ -494,7 +718,6 @@ export function mergeUserRowFromSupabase(row: any): Record<string, any> | null {
   const hasExplicitJsonbName = Object.prototype.hasOwnProperty.call(jsonb, 'name');
   const rawJsonbName = typeof jsonb.name === 'string' ? jsonb.name : '';
   const rawTopName = typeof row.name === 'string' ? row.name : '';
-  // Preserve explicit empty string on brand-new OTP users whose SQL NOT NULL column defaulted to 'User'
   const resolvedName =
     rawJsonbName.trim().length > 0
       ? rawJsonbName
@@ -506,11 +729,13 @@ export function mergeUserRowFromSupabase(row: any): Record<string, any> | null {
   const resolvedEmail = String(jsonb.email || row.email || '').trim();
   const resolvedRole = String(jsonb.role || row.role || 'shipper').trim() || 'shipper';
   const rawKyc = jsonb.kycStatus ?? jsonb.kyc_status ?? row.kyc_status;
+  const explicitIsVerified =
+    parseLooseBoolean(jsonb.isVerified) ??
+    parseLooseBoolean(jsonb.is_verified) ??
+    parseLooseBoolean(row.isVerified);
   const resolvedIsVerified =
-    typeof jsonb.isVerified === 'boolean'
-      ? jsonb.isVerified
-      : typeof jsonb.is_verified === 'boolean'
-      ? jsonb.is_verified
+    explicitIsVerified !== undefined
+      ? explicitIsVerified
       : normalizeKycStatusUpper(rawKyc, false) === 'APPROVED';
   const kycUpper = normalizeKycStatusUpper(rawKyc, resolvedIsVerified);
   const kycLower = kycUpper.toLowerCase() as 'pending' | 'approved' | 'rejected';
@@ -520,18 +745,46 @@ export function mergeUserRowFromSupabase(row: any): Record<string, any> | null {
   const resolvedUpdatedAt = String(row.updated_at || jsonb.updatedAt || jsonb.updated_at || resolvedCreatedAt);
   const resolvedLastLoginAt = pickLatestIsoTimestamp(row.last_login_at, jsonb.last_login_at, jsonb.lastLoginAt);
   const resolvedLastSeenAt = pickLatestIsoTimestamp(row.last_seen_at, jsonb.last_seen_at, jsonb.lastSeenAt);
+  const resolvedOnboardingCompleted =
+    parseLooseBoolean(jsonb.onboardingCompleted) ??
+    parseLooseBoolean(jsonb.onboarding_completed) ??
+    parseLooseBoolean(row.onboardingCompleted);
+  const rawOnboardingStep = jsonb.onboardingStep ?? row.onboardingStep;
+  const parsedOnboardingStep =
+    rawOnboardingStep !== undefined && rawOnboardingStep !== null && String(rawOnboardingStep).trim() !== ''
+      ? Number(rawOnboardingStep)
+      : undefined;
+  const resolvedPasscodeHash = jsonb.passcodeHash || row.passcodeHash || undefined;
+  const resolvedAdminPasscodeHash = jsonb.adminPasscodeHash || row.adminPasscodeHash || undefined;
 
   return {
-    ...jsonb,
+    ...stripBase64FromRecord(jsonb),
     id,
     name: resolvedName,
     phone: resolvedPhone,
     email: resolvedEmail,
     role: resolvedRole,
-    selfieUrl: jsonb.selfieUrl || jsonb.selfie_url || row.selfie_url || undefined,
-    dlUrl: jsonb.dlUrl || jsonb.dl_url || row.dl_url || undefined,
-    panUrl: jsonb.panUrl || jsonb.pan_url || row.pan_url || undefined,
-    aadhaarUrl: jsonb.aadhaarUrl || jsonb.aadhaar_url || row.aadhaar_url || undefined,
+    designation: row.designation ?? jsonb.designation ?? undefined,
+    permissions: row.permissions ?? jsonb.permissions ?? undefined,
+    partnerCode: jsonb.partnerCode || row.partnerCode || undefined,
+    businessName: jsonb.businessName || row.businessName || undefined,
+    accountStatus: jsonb.accountStatus || row.accountStatus || undefined,
+    blockedReason: jsonb.blockedReason || row.blockedReason || undefined,
+    pan: jsonb.pan || row.pan || undefined,
+    dlNumber: jsonb.dlNumber || row.dlNumber || undefined,
+    aadhaarNumber: jsonb.aadhaarNumber || row.aadhaarNumber || undefined,
+    rcNumber: normalizeVehicleNumber(jsonb.rcNumber || row.rcNumber) || undefined,
+    ...(resolvedOnboardingCompleted !== undefined ? { onboardingCompleted: resolvedOnboardingCompleted } : {}),
+    ...(Number.isFinite(parsedOnboardingStep) ? { onboardingStep: parsedOnboardingStep } : {}),
+    ...(resolvedPasscodeHash ? { passcodeHash: resolvedPasscodeHash, hasPasscode: true } : {}),
+    ...(resolvedAdminPasscodeHash ? { adminPasscodeHash: resolvedAdminPasscodeHash } : {}),
+    ...(jsonb.passcodeUpdatedAt || row.passcodeUpdatedAt
+      ? { passcodeUpdatedAt: jsonb.passcodeUpdatedAt || row.passcodeUpdatedAt }
+      : {}),
+    selfieUrl: sanitizeExternalDocUrl(jsonb.selfieUrl || jsonb.selfie_url || row.selfie_url) || undefined,
+    dlUrl: sanitizeExternalDocUrl(jsonb.dlUrl || jsonb.dl_url || row.dl_url) || undefined,
+    panUrl: sanitizeExternalDocUrl(jsonb.panUrl || jsonb.pan_url || row.pan_url) || undefined,
+    aadhaarUrl: sanitizeExternalDocUrl(jsonb.aadhaarUrl || jsonb.aadhaar_url || row.aadhaar_url) || undefined,
     kycStatus: kycUpper,
     kyc_status: kycLower,
     kycRejectionReason: jsonb.kycRejectionReason ?? jsonb.kyc_rejection_reason ?? row.kyc_rejection_reason ?? undefined,
@@ -553,6 +806,66 @@ export function mergeUserRowFromSupabase(row: any): Record<string, any> | null {
     createdAt: resolvedCreatedAt,
     created_at: resolvedCreatedAt,
     updatedAt: resolvedUpdatedAt
+  };
+}
+
+/**
+ * Merges a lightweight scalar Supabase `zuggi_vehicles` row into a UI-ready CommercialVehicle object.
+ * Never reads `data` JSONB in list views and never returns inline Base64 strings.
+ */
+export function mergeVehicleRowFromSupabase(row: any): Record<string, any> | null {
+  if (!row || typeof row !== 'object') return null;
+  const jsonb = row.data && typeof row.data === 'object' ? stripBase64FromRecord(row.data) : {};
+  const id = String(row.id || jsonb.id || '').trim();
+  if (!id) return null;
+
+  const regNo = normalizeVehicleNumber(
+    row.registration_number || row.vehicle_number || jsonb.registrationNumber || jsonb.vehicleNumber || ''
+  );
+  const category = String(row.vehicle_type || jsonb.category || jsonb.vehicleType || 'eicher_17ft').trim() || 'eicher_17ft';
+  const capacityTons = Number(row.capacity_tons ?? jsonb.capacityTons ?? 0);
+  const capacityKg =
+    Number(jsonb.capacityKg) > 0
+      ? Number(jsonb.capacityKg)
+      : capacityTons > 0
+      ? Math.round(capacityTons * 1000)
+      : 5000;
+  const assignedDriverId = row.assigned_driver_id || jsonb.assignedDriverId || undefined;
+  const verificationStatus = String(row.verification_status || jsonb.verificationStatus || 'pending').trim() || 'pending';
+  const rejectionReason = row.kyc_rejection_reason ?? jsonb.kycRejectionReason ?? jsonb.rejectionReason ?? undefined;
+  const createdAt = String(row.created_at || jsonb.createdAt || row.updated_at || new Date().toISOString());
+  const updatedAt = String(row.updated_at || jsonb.updatedAt || createdAt);
+
+  return {
+    modelName: category.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase()),
+    transporterName: '',
+    bodyType: 'open',
+    fuelType: 'diesel',
+    permitType: 'all_northeast',
+    currentLocation: { lat: 26.1445, lng: 91.7362, address: 'Guwahati', city: 'Guwahati' },
+    documents: [],
+    driverRating: 4.8,
+    completedTrips: 0,
+    photoUrl: '',
+    ...jsonb,
+    id,
+    ownerId: String(row.owner_id || jsonb.ownerId || ''),
+    registrationNumber: regNo,
+    vehicleNumber: regNo,
+    category,
+    vehicleType: category,
+    capacityTons: capacityTons || Number((capacityKg / 1000).toFixed(1)),
+    capacityKg,
+    assignedDriverId,
+    verificationStatus,
+    ...(rejectionReason ? { rejectionReason, kycRejectionReason: rejectionReason } : {}),
+    isOnline: Boolean(row.is_online ?? jsonb.isOnline ?? false),
+    isAvailable: row.is_available !== undefined ? Boolean(row.is_available) : jsonb.isAvailable !== false,
+    rcUrl: sanitizeExternalDocUrl(row.rc_url || jsonb.rcUrl) || undefined,
+    insuranceUrl: sanitizeExternalDocUrl(row.insurance_url || jsonb.insuranceUrl) || undefined,
+    fitnessUrl: sanitizeExternalDocUrl(row.fitness_url || jsonb.fitnessUrl) || undefined,
+    createdAt,
+    updatedAt
   };
 }
 
@@ -1097,25 +1410,30 @@ export async function runSupabaseHealthCheck(): Promise<{
 }
 
 function normalizeUserJsonbData(record: any, now: string): Record<string, any> {
-  const phone10 = extractTenDigits(record.phone);
+  const cleanedRecord = stripBase64FromRecord(record || {});
+  const phone10 = extractTenDigits(cleanedRecord.phone);
   const isSuperAdminPhone = phone10 === SUPER_ADMIN_PHONE_10;
-  const normalizedPhone = normalizePhoneForStorage(record.phone) || '';
-  const effectiveIsVerified = isSuperAdminPhone ? true : Boolean(record.isVerified);
-  const kycUpper = normalizeKycStatusUpper(record.kycStatus ?? record.kyc_status, effectiveIsVerified);
+  const normalizedPhone = normalizePhoneForStorage(cleanedRecord.phone) || '';
+  const effectiveIsVerified = isSuperAdminPhone ? true : Boolean(cleanedRecord.isVerified);
+  const kycUpper = normalizeKycStatusUpper(cleanedRecord.kycStatus ?? cleanedRecord.kyc_status, effectiveIsVerified);
   const kycLower = kycUpper.toLowerCase() as 'pending' | 'approved' | 'rejected';
-  const createdIso = String(record.created_at || record.createdAt || now);
-  const lastLoginIso = pickLatestIsoTimestamp(record.last_login_at, record.lastLoginAt);
-  const lastSeenIso = pickLatestIsoTimestamp(record.last_seen_at, record.lastSeenAt);
+  const createdIso = String(cleanedRecord.created_at || cleanedRecord.createdAt || now);
+  const lastLoginIso = pickLatestIsoTimestamp(cleanedRecord.last_login_at, cleanedRecord.lastLoginAt);
+  const lastSeenIso = pickLatestIsoTimestamp(cleanedRecord.last_seen_at, cleanedRecord.lastSeenAt);
+  const safeSelfie = sanitizeExternalDocUrl(cleanedRecord.selfieUrl || cleanedRecord.selfie_url);
+  const safeDl = sanitizeExternalDocUrl(cleanedRecord.dlUrl || cleanedRecord.dl_url);
+  const safePan = sanitizeExternalDocUrl(cleanedRecord.panUrl || cleanedRecord.pan_url);
+  const safeAadhaar = sanitizeExternalDocUrl(cleanedRecord.aadhaarUrl || cleanedRecord.aadhaar_url);
   return {
-    ...record,
-    id: String(record.id),
+    ...cleanedRecord,
+    id: String(cleanedRecord.id),
     phone: isSuperAdminPhone ? SUPER_ADMIN_CANONICAL_PHONE : normalizedPhone,
     name: isSuperAdminPhone
       ? SUPER_ADMIN_CANONICAL_NAME
-      : typeof record.name === 'string'
-      ? record.name
+      : typeof cleanedRecord.name === 'string'
+      ? cleanedRecord.name
       : '',
-    role: isSuperAdminPhone ? 'super_admin' : String(record.role || 'shipper'),
+    role: isSuperAdminPhone ? 'super_admin' : String(cleanedRecord.role || 'shipper'),
     ...(isSuperAdminPhone
       ? {
           designation: 'Super Admin',
@@ -1124,6 +1442,10 @@ function normalizeUserJsonbData(record: any, now: string): Record<string, any> {
           is_blocked: false
         }
       : {}),
+    selfieUrl: safeSelfie || undefined,
+    dlUrl: safeDl || undefined,
+    panUrl: safePan || undefined,
+    aadhaarUrl: safeAadhaar || undefined,
     kyc_status: kycLower,
     kycStatus: kycUpper,
     ...(lastLoginIso ? { last_login_at: lastLoginIso, lastLoginAt: lastLoginIso } : {}),
@@ -1135,9 +1457,10 @@ function normalizeUserJsonbData(record: any, now: string): Record<string, any> {
 
 function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string, any> {
   const now = new Date().toISOString();
+  const cleanRec = stripBase64FromRecord(record || {});
   switch (table) {
     case 'zuggi_users': {
-      const jsonbData = normalizeUserJsonbData(record, now);
+      const jsonbData = normalizeUserJsonbData(cleanRec, now);
       const normalizedTopPhone = normalizePhoneForStorage(jsonbData.phone);
       return {
         id: jsonbData.id,
@@ -1145,11 +1468,13 @@ function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string,
         phone: normalizedTopPhone,
         email: jsonbData.email ? String(jsonbData.email).trim() : null,
         role: jsonbData.role,
+        designation: jsonbData.designation || null,
+        permissions: jsonbData.permissions || null,
         is_blocked: Boolean(jsonbData.isBlocked ?? jsonbData.is_blocked),
-        selfie_url: jsonbData.selfieUrl || jsonbData.selfie_url || null,
-        dl_url: jsonbData.dlUrl || jsonbData.dl_url || null,
-        pan_url: jsonbData.panUrl || jsonbData.pan_url || null,
-        aadhaar_url: jsonbData.aadhaarUrl || jsonbData.aadhaar_url || null,
+        selfie_url: sanitizeExternalDocUrl(jsonbData.selfieUrl || jsonbData.selfie_url),
+        dl_url: sanitizeExternalDocUrl(jsonbData.dlUrl || jsonbData.dl_url),
+        pan_url: sanitizeExternalDocUrl(jsonbData.panUrl || jsonbData.pan_url),
+        aadhaar_url: sanitizeExternalDocUrl(jsonbData.aadhaarUrl || jsonbData.aadhaar_url),
         kyc_status: jsonbData.kyc_status,
         kyc_rejection_reason: jsonbData.kycRejectionReason || jsonbData.kyc_rejection_reason || null,
         has_unpaid_commission: Boolean(jsonbData.hasUnpaidCommission ?? jsonbData.has_unpaid_commission),
@@ -1163,93 +1488,101 @@ function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string,
       };
     }
     case 'zuggi_vehicles': {
-      const hasAssignedDriver = Boolean(record.assignedDriverId);
+      const hasAssignedDriver = Boolean(cleanRec.assignedDriverId);
       const normalizedReg = normalizeVehicleNumber(
-        record.registrationNumber || record.vehicleNumber || record.registration_number
+        cleanRec.registrationNumber || cleanRec.vehicleNumber || cleanRec.registration_number
       );
+      const safeRc = sanitizeExternalDocUrl(cleanRec.rcUrl || cleanRec.rc_url);
+      const safeInsurance = sanitizeExternalDocUrl(cleanRec.insuranceUrl || cleanRec.insurance_url);
+      const safeFitness = sanitizeExternalDocUrl(cleanRec.fitnessUrl || cleanRec.fitness_url);
       const normalizedRecord = {
-        ...record,
+        ...cleanRec,
         registrationNumber: normalizedReg,
-        vehicleNumber: normalizedReg
+        vehicleNumber: normalizedReg,
+        rcUrl: safeRc || undefined,
+        insuranceUrl: safeInsurance || undefined,
+        fitnessUrl: safeFitness || undefined
       };
       return {
-        id: String(record.id),
-        owner_id: String(record.ownerId || ''),
+        id: String(cleanRec.id),
+        owner_id: String(cleanRec.ownerId || ''),
         registration_number: normalizedReg,
-        vehicle_type: String(record.category || record.vehicleType || ''),
-        capacity_tons: Number(record.capacityTons || (record.capacityKg ? Number(record.capacityKg) / 1000 : 0)),
-        assigned_driver_id: record.assignedDriverId || null,
-        rc_url: record.rcUrl || null,
-        insurance_url: record.insuranceUrl || null,
-        fitness_url: record.fitnessUrl || null,
-        is_online: Boolean(record.isOnline) && hasAssignedDriver,
-        is_available: record.isAvailable !== false && hasAssignedDriver,
-        verification_status: String(record.verificationStatus || 'pending'),
+        vehicle_number: normalizedReg,
+        vehicle_type: String(cleanRec.category || cleanRec.vehicleType || ''),
+        capacity_tons: Number(cleanRec.capacityTons || (cleanRec.capacityKg ? Number(cleanRec.capacityKg) / 1000 : 0)),
+        assigned_driver_id: cleanRec.assignedDriverId || null,
+        rc_url: safeRc,
+        insurance_url: safeInsurance,
+        fitness_url: safeFitness,
+        kyc_rejection_reason: cleanRec.kycRejectionReason || cleanRec.rejectionReason || null,
+        is_online: Boolean(cleanRec.isOnline) && hasAssignedDriver,
+        is_available: cleanRec.isAvailable !== false && hasAssignedDriver,
+        verification_status: String(cleanRec.verificationStatus || 'pending'),
         data: normalizedRecord,
         updated_at: now
       };
     }
     case 'zuggi_loads':
       return {
-        id: String(record.id),
-        customer_id: String(record.customerId || ''),
-        status: String(record.status || 'posted'),
-        pickup_city: record.pickup?.city || null,
-        delivery_city: record.delivery?.city || null,
-        pickup_lat: Number.isFinite(Number(record.pickup?.lat)) ? Number(record.pickup.lat) : null,
-        pickup_lng: Number.isFinite(Number(record.pickup?.lng)) ? Number(record.pickup.lng) : null,
-        drop_lat: Number.isFinite(Number(record.delivery?.lat)) ? Number(record.delivery.lat) : null,
-        drop_lng: Number.isFinite(Number(record.delivery?.lng)) ? Number(record.delivery.lng) : null,
-        receiver_name: record.receiverName || record.delivery?.contactName || null,
-        receiver_phone: record.receiverPhone || record.delivery?.contactPhone || null,
-        delivery_otp: record.deliveryOtp || record.deliveryPodPin || null,
-        delivery_pod_pin: record.deliveryPodPin || record.deliveryOtp || null,
-        referral_code: record.referralCode || null,
-        weight_kg: Number(record.weightKg || 0),
-        data: record,
-        created_at: record.createdAt || now,
+        id: String(cleanRec.id),
+        customer_id: String(cleanRec.customerId || ''),
+        status: String(cleanRec.status || 'posted'),
+        pickup_city: cleanRec.pickup?.city || null,
+        delivery_city: cleanRec.delivery?.city || null,
+        pickup_lat: Number.isFinite(Number(cleanRec.pickup?.lat)) ? Number(cleanRec.pickup.lat) : null,
+        pickup_lng: Number.isFinite(Number(cleanRec.pickup?.lng)) ? Number(cleanRec.pickup.lng) : null,
+        drop_lat: Number.isFinite(Number(cleanRec.delivery?.lat)) ? Number(cleanRec.delivery.lat) : null,
+        drop_lng: Number.isFinite(Number(cleanRec.delivery?.lng)) ? Number(cleanRec.delivery.lng) : null,
+        receiver_name: cleanRec.receiverName || cleanRec.delivery?.contactName || null,
+        receiver_phone: cleanRec.receiverPhone || cleanRec.delivery?.contactPhone || null,
+        delivery_otp: cleanRec.deliveryOtp || cleanRec.deliveryPodPin || null,
+        delivery_pod_pin: cleanRec.deliveryPodPin || cleanRec.deliveryOtp || null,
+        referral_code: cleanRec.referralCode || null,
+        weight_kg: Number(cleanRec.weightKg || 0),
+        data: cleanRec,
+        created_at: cleanRec.createdAt || now,
         updated_at: now
       };
     case 'zuggi_bids':
       return {
-        id: String(record.id),
-        load_id: String(record.loadId || ''),
-        transporter_id: String(record.transporterId || ''),
-        driver_id: record.driverId || null,
-        status: String(record.status || 'submitted'),
-        quote_amount_inr: Number(record.quoteAmountInr || 0),
-        data: record,
-        created_at: record.createdAt || now,
+        id: String(cleanRec.id),
+        load_id: String(cleanRec.loadId || ''),
+        transporter_id: String(cleanRec.transporterId || ''),
+        driver_id: cleanRec.driverId || null,
+        status: String(cleanRec.status || 'submitted'),
+        quote_amount_inr: Number(cleanRec.quoteAmountInr || 0),
+        data: cleanRec,
+        created_at: cleanRec.createdAt || now,
         updated_at: now
       };
     case 'zuggi_bookings':
       return {
-        id: String(record.id),
-        load_id: String(record.loadId || ''),
-        customer_id: String(record.customerId || ''),
-        transporter_id: String(record.transporterId || ''),
-        driver_id: record.driverId || null,
-        vehicle_id: record.vehicleId || null,
-        status: String(record.status || 'assigned'),
-        total_agreed_amount_inr: Number(record.totalAgreedAmountInr || 0),
-        delivery_otp: record.deliveryOtp || record.deliveryPodPin || null,
-        delivery_pod_pin: record.deliveryPodPin || record.deliveryOtp || null,
-        pod_photo_url: record.podPhotoUrl || record.podDocumentUrl || null,
-        pod_verified: Boolean(record.podVerified),
-        partner_commission_amount: Number(record.partnerCommissionAmount || record.platformCommissionInr || 0),
-        partner_commission_settled: Boolean(record.partnerCommissionSettled),
-        commission_utr: record.commissionUtr || record.driverCommissionUtr || null,
-        commission_settled_at: record.commissionSettledAt || null,
-        data: record,
-        created_at: record.createdAt || now,
+        id: String(cleanRec.id),
+        load_id: String(cleanRec.loadId || ''),
+        customer_id: String(cleanRec.customerId || ''),
+        transporter_id: String(cleanRec.transporterId || ''),
+        driver_id: cleanRec.driverId || null,
+        vehicle_id: cleanRec.vehicleId || null,
+        status: String(cleanRec.status || 'assigned'),
+        total_agreed_amount_inr: Number(cleanRec.totalAgreedAmountInr || 0),
+        delivery_otp: cleanRec.deliveryOtp || cleanRec.deliveryPodPin || null,
+        delivery_pod_pin: cleanRec.deliveryPodPin || cleanRec.deliveryOtp || null,
+        pod_photo_url: sanitizeExternalDocUrl(cleanRec.podPhotoUrl || cleanRec.podDocumentUrl),
+        pod_verified: Boolean(cleanRec.podVerified),
+        partner_commission_amount: Number(cleanRec.partnerCommissionAmount || cleanRec.platformCommissionInr || 0),
+        partner_commission_settled: Boolean(cleanRec.partnerCommissionSettled),
+        commission_utr: cleanRec.commissionUtr || cleanRec.driverCommissionUtr || null,
+        commission_settled_at: cleanRec.commissionSettledAt || null,
+        data: cleanRec,
+        created_at: cleanRec.createdAt || now,
         updated_at: now
       };
     case 'zuggi_support_tickets':
       return {
-        id: String(record.id),
-        user_id: String(record.userId || ''),
-        status: String(record.status || 'open'),
-        data: record,
+        id: String(cleanRec.id),
+        user_id: String(cleanRec.userId || ''),
+        status: String(cleanRec.status || 'open'),
+        data: cleanRec,
         updated_at: now
       };
   }
@@ -1257,9 +1590,10 @@ function buildRowForTable(table: SupabaseSyncTable, record: any): Record<string,
 
 function buildMinimalRowForTable(table: SupabaseSyncTable, record: any): Record<string, any> {
   const now = new Date().toISOString();
+  const cleanRec = stripBase64FromRecord(record || {});
   switch (table) {
     case 'zuggi_users': {
-      const jsonbData = normalizeUserJsonbData(record, now);
+      const jsonbData = normalizeUserJsonbData(cleanRec, now);
       const normalizedTopPhone = normalizePhoneForStorage(jsonbData.phone);
       return {
         id: jsonbData.id,
@@ -1268,6 +1602,11 @@ function buildMinimalRowForTable(table: SupabaseSyncTable, record: any): Record<
         email: jsonbData.email ? String(jsonbData.email).trim() : null,
         role: jsonbData.role,
         is_blocked: Boolean(jsonbData.isBlocked ?? jsonbData.is_blocked),
+        selfie_url: sanitizeExternalDocUrl(jsonbData.selfieUrl || jsonbData.selfie_url),
+        dl_url: sanitizeExternalDocUrl(jsonbData.dlUrl || jsonbData.dl_url),
+        pan_url: sanitizeExternalDocUrl(jsonbData.panUrl || jsonbData.pan_url),
+        aadhaar_url: sanitizeExternalDocUrl(jsonbData.aadhaarUrl || jsonbData.aadhaar_url),
+        kyc_status: jsonbData.kyc_status,
         data: jsonbData,
         created_at: jsonbData.created_at,
         updated_at: now
@@ -1275,20 +1614,29 @@ function buildMinimalRowForTable(table: SupabaseSyncTable, record: any): Record<
     }
     case 'zuggi_vehicles': {
       const normalizedReg = normalizeVehicleNumber(
-        record.registrationNumber || record.vehicleNumber || record.registration_number
+        cleanRec.registrationNumber || cleanRec.vehicleNumber || cleanRec.registration_number
       );
+      const safeRc = sanitizeExternalDocUrl(cleanRec.rcUrl || cleanRec.rc_url);
+      const safeInsurance = sanitizeExternalDocUrl(cleanRec.insuranceUrl || cleanRec.insurance_url);
+      const safeFitness = sanitizeExternalDocUrl(cleanRec.fitnessUrl || cleanRec.fitness_url);
       const normalizedRecord = {
-        ...record,
+        ...cleanRec,
         registrationNumber: normalizedReg,
-        vehicleNumber: normalizedReg
+        vehicleNumber: normalizedReg,
+        rcUrl: safeRc || undefined,
+        insuranceUrl: safeInsurance || undefined,
+        fitnessUrl: safeFitness || undefined
       };
       return {
-        id: String(record.id),
-        owner_id: String(record.ownerId || ''),
+        id: String(cleanRec.id),
+        owner_id: String(cleanRec.ownerId || ''),
         registration_number: normalizedReg,
-        is_online: Boolean(record.isOnline),
-        is_available: record.isAvailable !== false,
-        verification_status: String(record.verificationStatus || 'pending'),
+        rc_url: safeRc,
+        insurance_url: safeInsurance,
+        fitness_url: safeFitness,
+        is_online: Boolean(cleanRec.isOnline),
+        is_available: cleanRec.isAvailable !== false,
+        verification_status: String(cleanRec.verificationStatus || 'pending'),
         data: normalizedRecord,
         updated_at: now
       };
@@ -1379,10 +1727,20 @@ export async function upsertSupabaseRecords(
 
       const existingByIdMap = new Map<string, Record<string, any>>();
       if (idCandidates.size > 0) {
-        const { data: existingRows, error: lookupError } = await client
-          .from('zuggi_users')
-          .select('*')
-          .in('id', Array.from(idCandidates));
+        const preLookupCols = [
+          ...ZUGGI_USERS_LIGHT_COLUMNS_ARR,
+          ...ZUGGI_USERS_SINGLE_AUTH_EXTRA_COLS,
+          'selfie_url',
+          'dl_url',
+          'pan_url',
+          'aadhaar_url'
+        ];
+        const { data: existingRows, error: lookupError } = await selectExplicitColumnsWithPruning(
+          client,
+          'zuggi_users',
+          preLookupCols,
+          (q) => q.in('id', Array.from(idCandidates))
+        );
         if (lookupError) {
           console.warn(`[Supabase Pre-Upsert Lookup Warning] table=zuggi_users code=${lookupError.code || 'unknown'} message=${lookupError.message}`);
         }
@@ -1486,6 +1844,19 @@ export async function upsertSupabaseRecords(
         }
         if (!next.fcmToken && (prev.fcmToken || prev.fcm_token)) {
           next.fcmToken = prev.fcmToken || prev.fcm_token;
+        }
+        // Preserve existing valid Drive document URLs on lightweight updates when omitted
+        if (!next.selfieUrl && !next.selfie_url && prev.selfieUrl) {
+          next.selfieUrl = sanitizeExternalDocUrl(prev.selfieUrl) || undefined;
+        }
+        if (!next.dlUrl && !next.dl_url && prev.dlUrl) {
+          next.dlUrl = sanitizeExternalDocUrl(prev.dlUrl) || undefined;
+        }
+        if (!next.panUrl && !next.pan_url && prev.panUrl) {
+          next.panUrl = sanitizeExternalDocUrl(prev.panUrl) || undefined;
+        }
+        if (!next.aadhaarUrl && !next.aadhaar_url && prev.aadhaarUrl) {
+          next.aadhaarUrl = sanitizeExternalDocUrl(prev.aadhaarUrl) || undefined;
         }
         // Preserve server-tracked activity timestamps so stale client syncs never erase or roll them back
         const preservedLastLoginAt = pickLatestIsoTimestamp(
@@ -1608,23 +1979,37 @@ export async function upsertSupabaseRecords(
       }
     }
 
-    // Prevent non-admin clients from self-verifying commercial vehicles or marking unassigned trucks available
-    if (table === 'zuggi_vehicles' && !isAdmin) {
+    // Preserve existing Drive document URLs and enforce non-admin verification/availability rules on zuggi_vehicles
+    if (table === 'zuggi_vehicles') {
       const ids = prepared.map((r) => String(r.id));
-      const { data: existingRows } = await client
-        .from('zuggi_vehicles')
-        .select('id, data')
-        .in('id', ids);
+      const { data: existingRows } = await selectExplicitColumnsWithPruning(
+        client,
+        'zuggi_vehicles',
+        [...ZUGGI_VEHICLES_LIGHT_COLUMNS_ARR, 'rc_url', 'insurance_url', 'fitness_url'],
+        (q) => q.in('id', ids)
+      );
       const existingMap = new Map(
-        (Array.isArray(existingRows) ? existingRows : []).map((row: any) => [String(row.id), row.data || {}])
+        (Array.isArray(existingRows) ? existingRows : [])
+          .map((row: any) => mergeVehicleRowFromSupabase(row))
+          .filter(Boolean)
+          .map((v: any) => [String(v.id), v])
       );
 
       prepared = prepared.map((rec) => {
         const prev = existingMap.get(String(rec.id));
+        const mergedDocs = {
+          rcUrl: sanitizeExternalDocUrl(rec.rcUrl || rec.rc_url || prev?.rcUrl) || undefined,
+          insuranceUrl: sanitizeExternalDocUrl(rec.insuranceUrl || rec.insurance_url || prev?.insuranceUrl) || undefined,
+          fitnessUrl: sanitizeExternalDocUrl(rec.fitnessUrl || rec.fitness_url || prev?.fitnessUrl) || undefined
+        };
+        if (isAdmin) {
+          return { ...rec, ...mergedDocs };
+        }
         const authoritativeStatus = prev?.verificationStatus || 'pending';
         const hasAssignedDriver = Boolean(rec.assignedDriverId);
         return {
           ...rec,
+          ...mergedDocs,
           verificationStatus: authoritativeStatus,
           isBlocked: typeof prev?.isBlocked === 'boolean' ? prev.isBlocked : Boolean(rec.isBlocked),
           blockedReason: prev?.blockedReason ?? rec.blockedReason,
@@ -1708,11 +2093,20 @@ export async function upsertSupabaseRecords(
         let existingRow: Record<string, any> | null = null;
 
         if (normalizedPhone) {
-          const { data: exactRows } = await client
-            .from('zuggi_users')
-            .select('*')
-            .eq('phone', normalizedPhone)
-            .limit(1);
+          const conflictCols = [
+            ...ZUGGI_USERS_LIGHT_COLUMNS_ARR,
+            ...ZUGGI_USERS_SINGLE_AUTH_EXTRA_COLS,
+            'selfie_url',
+            'dl_url',
+            'pan_url',
+            'aadhaar_url'
+          ];
+          const { data: exactRows } = await selectExplicitColumnsWithPruning(
+            client,
+            'zuggi_users',
+            conflictCols,
+            (q) => q.eq('phone', normalizedPhone).limit(1)
+          );
           if (Array.isArray(exactRows) && exactRows.length > 0) {
             existingRow = mergeUserRowFromSupabase(exactRows[0]);
           }
@@ -1847,7 +2241,7 @@ export async function upsertSupabaseRecords(
         const nowIso = new Date().toISOString();
         let bareRows = recordsToWrite.map((r) => ({
           id: String(r.id),
-          data: table === 'zuggi_users' ? normalizeUserJsonbData(r, nowIso) : r,
+          data: table === 'zuggi_users' ? normalizeUserJsonbData(r, nowIso) : stripBase64FromRecord(r),
           updated_at: nowIso
         }));
         res = await client.from(table).upsert(bareRows, upsertOpts);
@@ -1863,7 +2257,7 @@ export async function upsertSupabaseRecords(
         const nowIso = new Date().toISOString();
         let ultraBareRows = recordsToWrite.map((r) => ({
           id: String(r.id),
-          data: table === 'zuggi_users' ? normalizeUserJsonbData(r, nowIso) : r
+          data: table === 'zuggi_users' ? normalizeUserJsonbData(r, nowIso) : stripBase64FromRecord(r)
         }));
         res = await client.from(table).upsert(ultraBareRows, upsertOpts);
         if (isUuidSyntaxErr(res.error)) {
@@ -1897,17 +2291,14 @@ export async function findSupabaseUserById(userId: string): Promise<any | null> 
   const client = getSupabaseClient();
   if (!client || !userId) return null;
   try {
-    let { data, error } = await client
-      .from('zuggi_users')
-      .select('*')
-      .eq('id', userId)
-      .limit(1);
+    const singleUserCols = [...ZUGGI_USERS_LIGHT_COLUMNS_ARR, ...ZUGGI_USERS_SINGLE_AUTH_EXTRA_COLS];
+    let { data, error } = await selectExplicitColumnsWithPruning(client, 'zuggi_users', singleUserCols, (q) =>
+      q.eq('id', userId).limit(1)
+    );
     if ((error || !Array.isArray(data) || data.length === 0) && !isValidUuid(userId)) {
-      const retry = await client
-        .from('zuggi_users')
-        .select('*')
-        .eq('id', toDeterministicUuid(userId))
-        .limit(1);
+      const retry = await selectExplicitColumnsWithPruning(client, 'zuggi_users', singleUserCols, (q) =>
+        q.eq('id', toDeterministicUuid(userId)).limit(1)
+      );
       data = retry.data;
       error = retry.error;
     }
@@ -1918,26 +2309,55 @@ export async function findSupabaseUserById(userId: string): Promise<any | null> 
   }
 }
 
+export async function findSupabaseVehicleById(vehicleId: string): Promise<any | null> {
+  const client = getSupabaseClient();
+  if (!client || !vehicleId) return null;
+  try {
+    let { data, error } = await selectExplicitColumnsWithPruning(
+      client,
+      'zuggi_vehicles',
+      ZUGGI_VEHICLES_LIGHT_COLUMNS_ARR,
+      (q) => q.eq('id', vehicleId).limit(1)
+    );
+    if ((error || !Array.isArray(data) || data.length === 0) && !isValidUuid(vehicleId)) {
+      const retry = await selectExplicitColumnsWithPruning(
+        client,
+        'zuggi_vehicles',
+        ZUGGI_VEHICLES_LIGHT_COLUMNS_ARR,
+        (q) => q.eq('id', toDeterministicUuid(vehicleId)).limit(1)
+      );
+      data = retry.data;
+      error = retry.error;
+    }
+    if (error || !Array.isArray(data) || data.length === 0) return null;
+    return mergeVehicleRowFromSupabase(data[0]);
+  } catch {
+    return null;
+  }
+}
+
 export async function findSupabaseVehiclesByOwner(ownerId: string): Promise<any[]> {
   const client = getSupabaseClient();
   if (!client || !ownerId) return [];
   try {
-    let { data, error } = await client
-      .from('zuggi_vehicles')
-      .select('data')
-      .eq('owner_id', ownerId)
-      .limit(50);
+    let { data, error } = await selectExplicitColumnsWithPruning(
+      client,
+      'zuggi_vehicles',
+      ZUGGI_VEHICLES_LIGHT_COLUMNS_ARR,
+      (q) => q.eq('owner_id', ownerId).limit(50)
+    );
     if ((error || !Array.isArray(data) || data.length === 0) && !isValidUuid(ownerId)) {
-      const retry = await client
-        .from('zuggi_vehicles')
-        .select('data')
-        .eq('owner_id', toDeterministicUuid(ownerId))
-        .limit(50);
+      const retry = await selectExplicitColumnsWithPruning(
+        client,
+        'zuggi_vehicles',
+        ZUGGI_VEHICLES_LIGHT_COLUMNS_ARR,
+        (q) => q.eq('owner_id', toDeterministicUuid(ownerId)).limit(50)
+      );
       data = retry.data;
       error = retry.error;
     }
     if (error || !Array.isArray(data)) return [];
-    return data.map((r: any) => r.data).filter(Boolean);
+    return data.map((r: any) => mergeVehicleRowFromSupabase(r)).filter(Boolean);
   } catch {
     return [];
   }
@@ -1951,13 +2371,15 @@ export async function findSupabaseUserByPhone(cleanTenDigits: string): Promise<a
     const deterministicId = `usr_${cleanTenDigits}`;
     const deterministicUuid = toDeterministicUuid(deterministicId);
     const candidates: Array<Record<string, any>> = [];
+    const singleUserCols = [...ZUGGI_USERS_LIGHT_COLUMNS_ARR, ...ZUGGI_USERS_SINGLE_AUTH_EXTRA_COLS];
 
-    // 1. Primary lookup: match top-level phone (continuous or spaced) OR deterministic UUID
-    const { data: phoneRows, error: phoneErr } = await client
-      .from('zuggi_users')
-      .select('*')
-      .or(`id.eq.${deterministicUuid},phone.ilike.%${cleanTenDigits}%,phone.ilike.${spacedPattern}`)
-      .limit(10);
+    // 1. Primary lookup: explicit lightweight + scalar auth columns (NEVER SELECT * or full data JSONB)
+    const { data: phoneRows, error: phoneErr } = await selectExplicitColumnsWithPruning(
+      client,
+      'zuggi_users',
+      singleUserCols,
+      (q) => q.or(`id.eq.${deterministicUuid},phone.ilike.%${cleanTenDigits}%,phone.ilike.${spacedPattern}`).limit(10)
+    );
 
     if (!phoneErr && Array.isArray(phoneRows)) {
       for (const row of phoneRows) {
@@ -1972,12 +2394,9 @@ export async function findSupabaseUserByPhone(cleanTenDigits: string): Promise<a
         }
       }
     } else if (phoneErr) {
-      // Fallback if top-level `phone` column does not exist yet on live schema
-      const { data: uuidRows } = await client
-        .from('zuggi_users')
-        .select('*')
-        .eq('id', deterministicUuid)
-        .limit(1);
+      const { data: uuidRows } = await selectExplicitColumnsWithPruning(client, 'zuggi_users', singleUserCols, (q) =>
+        q.eq('id', deterministicUuid).limit(1)
+      );
       if (Array.isArray(uuidRows)) {
         for (const row of uuidRows) {
           const merged = mergeUserRowFromSupabase(row);
@@ -1985,11 +2404,9 @@ export async function findSupabaseUserByPhone(cleanTenDigits: string): Promise<a
         }
       }
       if (candidates.length === 0) {
-        const { data: idRows } = await client
-          .from('zuggi_users')
-          .select('*')
-          .eq('id', deterministicId)
-          .limit(1);
+        const { data: idRows } = await selectExplicitColumnsWithPruning(client, 'zuggi_users', singleUserCols, (q) =>
+          q.eq('id', deterministicId).limit(1)
+        );
         if (Array.isArray(idRows)) {
           for (const row of idRows) {
             const merged = mergeUserRowFromSupabase(row);
@@ -1999,12 +2416,14 @@ export async function findSupabaseUserByPhone(cleanTenDigits: string): Promise<a
       }
     }
 
-    // 2. Fallback scan if phone was stored only inside `data` JSONB with unusual formatting
+    // 2. Fallback scan using ONLY lightweight scalar columns (NEVER SELECT * or Base64 columns)
     if (candidates.length === 0) {
-      const { data: recentRows } = await client
-        .from('zuggi_users')
-        .select('*')
-        .limit(500);
+      const { data: recentRows } = await selectExplicitColumnsWithPruning(
+        client,
+        'zuggi_users',
+        ZUGGI_USERS_LIGHT_COLUMNS_ARR,
+        (q) => q.limit(300)
+      );
       if (Array.isArray(recentRows)) {
         for (const row of recentRows) {
           const merged = mergeUserRowFromSupabase(row);
@@ -2014,21 +2433,21 @@ export async function findSupabaseUserByPhone(cleanTenDigits: string): Promise<a
               merged.id === deterministicUuid ||
               extractTenDigits(merged.phone) === cleanTenDigits)
           ) {
-            candidates.push(merged);
+            // Hydrate single matching user's scalar auth columns
+            const fullSingle = await findSupabaseUserById(merged.id);
+            candidates.push(fullSingle || merged);
           }
         }
       }
     }
 
     if (candidates.length === 0) return null;
-    // For the canonical Super Admin phone, prefer the row already holding super_admin/admin privileges
     if (cleanTenDigits === SUPER_ADMIN_PHONE_10) {
       const superAdminRow = candidates.find((u) => String(u.role || '').trim().toLowerCase() === 'super_admin');
       if (superAdminRow) return superAdminRow;
       const adminRow = candidates.find((u) => isAdminRole(u.role));
       if (adminRow) return adminRow;
     }
-    // Prefer an exact normalized phone match, then passcodeHash, then non-empty name, then first match
     const normalizedTarget = `+91 ${cleanTenDigits}`;
     const exactNormalized = candidates.find((u) => String(u.phone || '').trim() === normalizedTarget);
     if (exactNormalized) return exactNormalized;
@@ -2113,18 +2532,36 @@ export async function listSupabaseTableData(table: SupabaseSyncTable, limit = 50
   const client = getSupabaseClient();
   if (!client) return [];
   try {
-    const selectColumns = table === 'zuggi_users' ? '*' : 'data, updated_at';
-    const { data, error } = await client
-      .from(table)
-      .select(selectColumns)
-      .order('updated_at', { ascending: false })
-      .limit(limit);
-    if (error || !Array.isArray(data)) return [];
     if (table === 'zuggi_users') {
+      const { data, error } = await selectExplicitColumnsWithPruning(
+        client,
+        'zuggi_users',
+        ZUGGI_USERS_LIGHT_COLUMNS_ARR,
+        (q) => q.order('updated_at', { ascending: false }).limit(limit)
+      );
+      if (error || !Array.isArray(data)) return [];
       return data
         .map((row: any) => mergeUserRowFromSupabase(row))
         .filter((item: any) => item && typeof item === 'object' && item.id);
     }
+    if (table === 'zuggi_vehicles') {
+      const { data, error } = await selectExplicitColumnsWithPruning(
+        client,
+        'zuggi_vehicles',
+        ZUGGI_VEHICLES_LIGHT_COLUMNS_ARR,
+        (q) => q.order('updated_at', { ascending: false }).limit(limit)
+      );
+      if (error || !Array.isArray(data)) return [];
+      return data
+        .map((row: any) => mergeVehicleRowFromSupabase(row))
+        .filter((item: any) => item && typeof item === 'object' && item.id);
+    }
+    const { data, error } = await client
+      .from(table)
+      .select('data, updated_at')
+      .order('updated_at', { ascending: false })
+      .limit(limit);
+    if (error || !Array.isArray(data)) return [];
     return data
       .map((row: any) => row?.data)
       .filter((item: any) => item && typeof item === 'object' && item.id);
@@ -2348,19 +2785,26 @@ async function fetchBootstrapTableRows(
 
   const runFetch = (async () => {
     const executeQuery = async () => {
-      const selectColumns = table === 'zuggi_users' ? '*' : 'data';
-      const q = client.from(table).select(selectColumns);
-      return orderByUpdatedAt
-        ? q.order('updated_at', { ascending: false }).limit(500)
-        : q.limit(500);
+      if (table === 'zuggi_users') {
+        return selectExplicitColumnsWithPruning(client, 'zuggi_users', ZUGGI_USERS_LIGHT_COLUMNS_ARR, (q) =>
+          orderByUpdatedAt ? q.order('updated_at', { ascending: false }).limit(500) : q.limit(500)
+        );
+      }
+      if (table === 'zuggi_vehicles') {
+        return selectExplicitColumnsWithPruning(client, 'zuggi_vehicles', ZUGGI_VEHICLES_LIGHT_COLUMNS_ARR, (q) =>
+          orderByUpdatedAt ? q.order('updated_at', { ascending: false }).limit(500) : q.limit(500)
+        );
+      }
+      const q = client.from(table).select('data');
+      return orderByUpdatedAt ? q.order('updated_at', { ascending: false }).limit(500) : q.limit(500);
     };
 
     try {
-      let res = await executeQuery();
-      if (res.error && !isMissingSchemaError(res.error)) {
-        // One quick retry for transient network / socket resets from Supabase
-        await new Promise((resolve) => setTimeout(resolve, 250));
-        res = await executeQuery();
+      const timeoutSentinel = { data: null as any, error: { code: 'TIMEOUT', message: 'Query timed out after 5s' } };
+      let res = await withQueryTimeout(executeQuery(), 5000, timeoutSentinel);
+      if (res.error && res.error.code !== 'TIMEOUT' && !isMissingSchemaError(res.error)) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        res = await withQueryTimeout(executeQuery(), 3000, timeoutSentinel);
       }
 
       if (res.error) {
@@ -2375,7 +2819,13 @@ async function fetchBootstrapTableRows(
       }
 
       const cleaned = (res.data || [])
-        .map((r: any) => (table === 'zuggi_users' ? mergeUserRowFromSupabase(r) : r?.data))
+        .map((r: any) =>
+          table === 'zuggi_users'
+            ? mergeUserRowFromSupabase(r)
+            : table === 'zuggi_vehicles'
+            ? mergeVehicleRowFromSupabase(r)
+            : r?.data
+        )
         .filter((r: any) => r && !isLegacyBotRecord(r));
       bootstrapTableCache.set(table, { rows: cleaned, fetchedAt: Date.now() });
       return { rows: cleaned, schemaMissing: false, transientError: false };
@@ -2848,24 +3298,24 @@ export async function findDuplicateVehicleByRegNumber(
   }
 
   try {
-    const { data, error } = await client
-      .from('zuggi_vehicles')
-      .select('id, owner_id, registration_number, data')
-      .limit(2000);
+    // Query ONLY lightweight registration columns (NEVER pull `data` JSONB or image URLs)
+    const { data, error } = await selectExplicitColumnsWithPruning(
+      client,
+      'zuggi_vehicles',
+      ['id', 'owner_id', 'registration_number', 'vehicle_number'],
+      (q) => q.limit(2000)
+    );
     if (error || !Array.isArray(data)) return null;
 
     for (const row of data as any[]) {
       const rowId = String(row?.id || '').trim();
-      const legacyId = String(row?.data?.id || row?.data?.legacyId || '').trim();
-      if (excludedSet.has(rowId) || (legacyId && excludedSet.has(legacyId))) continue;
+      if (excludedSet.has(rowId)) continue;
 
-      const rowReg = normalizeVehicleNumber(
-        row?.registration_number || row?.data?.registrationNumber || row?.data?.vehicleNumber
-      );
+      const rowReg = normalizeVehicleNumber(row?.registration_number || row?.vehicle_number);
       if (rowReg && rowReg === normalized) {
         return {
           id: rowId,
-          ownerId: String(row?.owner_id || row?.data?.ownerId || ''),
+          ownerId: String(row?.owner_id || ''),
           registrationNumber: rowReg
         };
       }
@@ -2919,6 +3369,186 @@ supabaseRouter.post('/check-vehicle-duplicate', async (req, res) => {
 });
 
 // ============================================================================
+// ON-DEMAND SINGLE-RECORD KYC DOCUMENT FETCH ENDPOINTS (ZERO BULK EGRESS)
+// ============================================================================
+
+supabaseRouter.get('/kyc-documents/user/:id', async (req, res) => {
+  const isAdmin = verifyAdminTokenFromReq(req);
+  const callerSession = !isAdmin ? verifyUserTokenFromReq(req) : null;
+  if (!isAdmin && !callerSession) {
+    return res.status(401).json({ success: false, message: 'Authentication required.' });
+  }
+
+  const targetId = String(req.params.id || '').trim();
+  if (!targetId || !/^[a-zA-Z0-9_-]{1,80}$/.test(targetId)) {
+    return res.status(400).json({ success: false, message: 'Invalid user ID.' });
+  }
+
+  if (!isAdmin && callerSession) {
+    const matchesSelf =
+      callerSession.userId === targetId ||
+      (!isValidUuid(callerSession.userId) && toDeterministicUuid(callerSession.userId) === targetId);
+    if (!matchesSelf) {
+      return res.status(403).json({ success: false, message: 'Forbidden: You can only view your own KYC documents.' });
+    }
+  }
+
+  const client = getSupabaseClient();
+  if (!client) {
+    return res.json({ success: true, userId: targetId, documents: {}, kycMeta: {} });
+  }
+
+  try {
+    let { data, error } = await selectExplicitColumnsWithPruning(
+      client,
+      'zuggi_users',
+      ZUGGI_USERS_KYC_DOC_COLS,
+      (q) => q.eq('id', targetId).limit(1)
+    );
+    if ((error || !Array.isArray(data) || data.length === 0) && !isValidUuid(targetId)) {
+      const retry = await selectExplicitColumnsWithPruning(
+        client,
+        'zuggi_users',
+        ZUGGI_USERS_KYC_DOC_COLS,
+        (q) => q.eq('id', toDeterministicUuid(targetId)).limit(1)
+      );
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error || !Array.isArray(data) || data.length === 0) {
+      return res.status(404).json({ success: false, message: 'User record not found.' });
+    }
+
+    const row = data[0] as any;
+    const bankDetails =
+      row.bankDetails && typeof row.bankDetails === 'object'
+        ? {
+            accountHolderName: row.bankDetails.accountHolderName || '',
+            bankName: row.bankDetails.bankName || '',
+            accountNumber: isAdmin
+              ? maskAccountNumber(row.bankDetails.accountNumber)
+              : maskAccountNumber(row.bankDetails.accountNumber),
+            ifscCode: row.bankDetails.ifscCode || '',
+            upiId: row.bankDetails.upiId || '',
+            isVerified: Boolean(row.bankDetails.isVerified),
+            updatedAt: row.bankDetails.updatedAt
+          }
+        : undefined;
+
+    return res.json({
+      success: true,
+      userId: String(row.id || targetId),
+      documents: {
+        selfieUrl: sanitizeExternalDocUrl(row.selfie_url) || '',
+        dlUrl: sanitizeExternalDocUrl(row.dl_url) || '',
+        panUrl: sanitizeExternalDocUrl(row.pan_url) || '',
+        aadhaarUrl: sanitizeExternalDocUrl(row.aadhaar_url) || '',
+        bankProofUrl: sanitizeExternalDocUrl(row.bankProofUrl) || ''
+      },
+      kycMeta: {
+        email: row.email || '',
+        city: row.city || '',
+        state: row.state || '',
+        partnerCode: row.partnerCode || '',
+        pan: row.pan || '',
+        dlNumber: row.dlNumber || '',
+        dlExpiry: row.dlExpiry || '',
+        aadhaarNumber: row.aadhaarNumber || '',
+        aadhaarLast4: row.aadhaarLast4 || '',
+        rcNumber: normalizeVehicleNumber(row.rcNumber) || '',
+        dateOfBirth: row.dateOfBirth || '',
+        fatherName: row.fatherName || '',
+        dlVehicleClasses: row.dlVehicleClasses || '',
+        accountStatus: row.accountStatus || '',
+        blockedReason: row.blockedReason || '',
+        kycDocStatuses: row.kycDocStatuses && typeof row.kycDocStatuses === 'object' ? row.kycDocStatuses : undefined,
+        kycDocNotes: row.kycDocNotes && typeof row.kycDocNotes === 'object' ? row.kycDocNotes : undefined,
+        kycExtractedData: row.kycExtractedData && typeof row.kycExtractedData === 'object' ? row.kycExtractedData : undefined,
+        preferredRoutes: Array.isArray(row.preferredRoutes) ? row.preferredRoutes : undefined,
+        bankDetails
+      }
+    });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Failed to load user KYC documents.' });
+  }
+});
+
+supabaseRouter.get('/kyc-documents/vehicle/:id', async (req, res) => {
+  const isAdmin = verifyAdminTokenFromReq(req);
+  const callerSession = !isAdmin ? verifyUserTokenFromReq(req) : null;
+  if (!isAdmin && !callerSession) {
+    return res.status(401).json({ success: false, message: 'Authentication required.' });
+  }
+
+  const targetId = String(req.params.id || '').trim();
+  if (!targetId || !/^[a-zA-Z0-9_-]{1,80}$/.test(targetId)) {
+    return res.status(400).json({ success: false, message: 'Invalid vehicle ID.' });
+  }
+
+  const client = getSupabaseClient();
+  if (!client) {
+    return res.json({ success: true, vehicleId: targetId, documents: {}, vehicleMeta: {} });
+  }
+
+  try {
+    let { data, error } = await selectExplicitColumnsWithPruning(
+      client,
+      'zuggi_vehicles',
+      ZUGGI_VEHICLES_KYC_DOC_COLS,
+      (q) => q.eq('id', targetId).limit(1)
+    );
+    if ((error || !Array.isArray(data) || data.length === 0) && !isValidUuid(targetId)) {
+      const retry = await selectExplicitColumnsWithPruning(
+        client,
+        'zuggi_vehicles',
+        ZUGGI_VEHICLES_KYC_DOC_COLS,
+        (q) => q.eq('id', toDeterministicUuid(targetId)).limit(1)
+      );
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error || !Array.isArray(data) || data.length === 0) {
+      return res.status(404).json({ success: false, message: 'Vehicle record not found.' });
+    }
+
+    const row = data[0] as any;
+    if (!isAdmin && callerSession) {
+      const ownerId = String(row.owner_id || '');
+      const isOwner =
+        ownerId === callerSession.userId ||
+        (!isValidUuid(callerSession.userId) && ownerId === toDeterministicUuid(callerSession.userId));
+      if (!isOwner) {
+        return res.status(403).json({ success: false, message: 'Forbidden: You can only view documents for your own vehicles.' });
+      }
+    }
+
+    return res.json({
+      success: true,
+      vehicleId: String(row.id || targetId),
+      documents: {
+        rcUrl: sanitizeExternalDocUrl(row.rc_url) || '',
+        insuranceUrl: sanitizeExternalDocUrl(row.insurance_url) || '',
+        fitnessUrl: sanitizeExternalDocUrl(row.fitness_url) || ''
+      },
+      vehicleMeta: {
+        modelName: row.modelName || '',
+        bodyType: row.bodyType || '',
+        permitType: row.permitType || '',
+        ownerNameOnRc: row.ownerNameOnRc || '',
+        fitnessValidUpto: row.fitnessValidUpto || '',
+        insuranceValidUpto: row.insuranceValidUpto || '',
+        driverName: row.driverName || '',
+        driverPhone: row.driverPhone || ''
+      }
+    });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Failed to load vehicle KYC documents.' });
+  }
+});
+
+// ============================================================================
 // FIREBASE CLOUD MESSAGING (FCM) TOKEN PERSISTENCE HELPERS (SUPABASE)
 // ============================================================================
 
@@ -2940,43 +3570,11 @@ export async function saveUserFcmTokenInSupabase(
 
   try {
     const now = new Date().toISOString();
-    const { data: existingRows } = await client
+    // Direct scalar update on `fcm_token` without reading `data` JSONB
+    const { error } = await client
       .from('zuggi_users')
-      .select('id, data')
-      .eq('id', safeUserId)
-      .limit(1);
-
-    const existingData =
-      Array.isArray(existingRows) && existingRows.length > 0 && existingRows[0]?.data
-        ? existingRows[0].data
-        : null;
-
-    const mergedData = existingData
-      ? { ...existingData, fcmToken: safeToken, fcmTokenUpdatedAt: now }
-      : null;
-
-    // 1. Try updating both dedicated `fcm_token` column and `data` JSONB
-    const updatePayload: Record<string, any> = {
-      fcm_token: safeToken,
-      updated_at: now
-    };
-    if (mergedData) {
-      updatePayload.data = mergedData;
-    }
-
-    let { error } = await client
-      .from('zuggi_users')
-      .update(updatePayload)
+      .update({ fcm_token: safeToken, updated_at: now })
       .eq('id', safeUserId);
-
-    // Fallback if the `fcm_token` SQL column has not yet been migrated on zuggi_users
-    if (error && (error.code === '42703' || error.code === 'PGRST204') && mergedData) {
-      const retry = await client
-        .from('zuggi_users')
-        .update({ data: mergedData, updated_at: now })
-        .eq('id', safeUserId);
-      error = retry.error;
-    }
 
     if (error) {
       return { ok: false, error: error.message };
@@ -3016,29 +3614,24 @@ export async function touchUserActivityInSupabase(params: {
 
   try {
     let targetId = '';
-    let existingData: Record<string, any> | null = null;
 
-    const loadRowById = async (candidateId: string) => {
+    const checkRowIdExists = async (candidateId: string): Promise<string | null> => {
       if (!candidateId) return null;
       const { data } = await client
         .from('zuggi_users')
-        .select('id, data')
+        .select('id')
         .eq('id', candidateId)
         .limit(1);
       if (Array.isArray(data) && data.length > 0 && data[0]?.id) {
-        return data[0];
+        return String(data[0].id);
       }
       return null;
     };
 
     if (safeUserId) {
-      let found = await loadRowById(safeUserId);
-      if (!found && !isValidUuid(safeUserId)) {
-        found = await loadRowById(toDeterministicUuid(safeUserId));
-      }
-      if (found) {
-        targetId = String(found.id);
-        existingData = found.data && typeof found.data === 'object' ? found.data : {};
+      targetId = (await checkRowIdExists(safeUserId)) || '';
+      if (!targetId && !isValidUuid(safeUserId)) {
+        targetId = (await checkRowIdExists(toDeterministicUuid(safeUserId))) || '';
       }
     }
 
@@ -3046,8 +3639,6 @@ export async function touchUserActivityInSupabase(params: {
       const byPhone = await findSupabaseUserByPhone(phone10);
       if (byPhone?.id) {
         targetId = String(byPhone.id);
-        const found = await loadRowById(targetId);
-        existingData = found?.data && typeof found.data === 'object' ? found.data : byPhone;
       }
     }
 
@@ -3055,37 +3646,17 @@ export async function touchUserActivityInSupabase(params: {
       return { ok: false, error: 'User record not found in zuggi_users' };
     }
 
-    const nextLastLoginAt = params.updateLogin
-      ? now
-      : pickLatestIsoTimestamp(existingData?.last_login_at, existingData?.lastLoginAt);
-    const mergedData: Record<string, any> = {
-      ...(existingData || {}),
-      id: targetId,
-      lastSeenAt: now,
-      last_seen_at: now,
-      ...(nextLastLoginAt ? { lastLoginAt: nextLastLoginAt, last_login_at: nextLastLoginAt } : {})
-    };
-
+    // Direct lightweight scalar UPDATE (zero `data` JSONB read or write on every 3-minute heartbeat)
     const updatePayload: Record<string, any> = {
       last_seen_at: now,
       ...(params.updateLogin ? { last_login_at: now } : {}),
-      data: mergedData,
       updated_at: now
     };
 
-    let { error } = await client
+    const { error } = await client
       .from('zuggi_users')
       .update(updatePayload)
       .eq('id', targetId);
-
-    // Graceful fallback if last_login_at / last_seen_at SQL columns have not yet been migrated
-    if (error && (error.code === '42703' || error.code === 'PGRST204')) {
-      const retry = await client
-        .from('zuggi_users')
-        .update({ data: mergedData, updated_at: now })
-        .eq('id', targetId);
-      error = retry.error;
-    }
 
     if (error) {
       return { ok: false, error: error.message };
@@ -3094,7 +3665,7 @@ export async function touchUserActivityInSupabase(params: {
     invalidateBootstrapTableCache('zuggi_users');
     return {
       ok: true,
-      ...(nextLastLoginAt ? { lastLoginAt: nextLastLoginAt } : {}),
+      ...(params.updateLogin ? { lastLoginAt: now } : {}),
       lastSeenAt: now
     };
   } catch (err: any) {
@@ -3107,37 +3678,20 @@ export async function getDriverFcmTokensFromSupabase(): Promise<string[]> {
   if (!client) return [];
 
   try {
-    // Primary query: dedicated `fcm_token` column where fcm_token IS NOT NULL for driver/partner roles
+    // Select ONLY lightweight scalar columns (NEVER pull `data` JSONB)
     const { data, error } = await client
       .from('zuggi_users')
-      .select('id, role, fcm_token, is_blocked, data')
+      .select('id, role, fcm_token, is_blocked')
       .in('role', FCM_DRIVER_ROLES)
       .not('fcm_token', 'is', null)
       .limit(2000);
 
-    if (!error && Array.isArray(data)) {
-      const tokens = new Set<string>();
-      for (const row of data as any[]) {
-        if (row?.is_blocked || row?.data?.isBlocked) continue;
-        const tok = String(row?.fcm_token || row?.data?.fcmToken || '').trim();
-        if (tok) tokens.add(tok);
-      }
-      if (tokens.size > 0) return Array.from(tokens);
-    }
-
-    // Fallback query: read from `data` JSONB if `fcm_token` column hasn't been added yet
-    const { data: fallbackRows, error: fallbackError } = await client
-      .from('zuggi_users')
-      .select('id, role, is_blocked, data')
-      .in('role', FCM_DRIVER_ROLES)
-      .limit(2000);
-
-    if (fallbackError || !Array.isArray(fallbackRows)) return [];
+    if (error || !Array.isArray(data)) return [];
 
     const tokens = new Set<string>();
-    for (const row of fallbackRows as any[]) {
-      if (row?.is_blocked || row?.data?.isBlocked) continue;
-      const tok = String(row?.data?.fcmToken || row?.data?.fcm_token || '').trim();
+    for (const row of data as any[]) {
+      if (row?.is_blocked) continue;
+      const tok = String(row?.fcm_token || '').trim();
       if (tok) tokens.add(tok);
     }
     return Array.from(tokens);
@@ -3154,28 +3708,14 @@ export async function getUserFcmTokenFromSupabase(targetUserId: string): Promise
   try {
     const { data, error } = await client
       .from('zuggi_users')
-      .select('id, fcm_token, data')
+      .select('id, fcm_token')
       .eq('id', safeId)
       .limit(1);
 
     if (!error && Array.isArray(data) && data.length > 0) {
       const row = data[0] as any;
-      const tok = String(row?.fcm_token || row?.data?.fcmToken || row?.data?.fcm_token || '').trim();
+      const tok = String(row?.fcm_token || '').trim();
       return tok || null;
-    }
-
-    // Fallback if `fcm_token` column isn't migrated yet
-    if (error && (error.code === '42703' || error.code === 'PGRST204')) {
-      const { data: fallbackData } = await client
-        .from('zuggi_users')
-        .select('id, data')
-        .eq('id', safeId)
-        .limit(1);
-      if (Array.isArray(fallbackData) && fallbackData.length > 0) {
-        const row = fallbackData[0] as any;
-        const tok = String(row?.data?.fcmToken || row?.data?.fcm_token || '').trim();
-        return tok || null;
-      }
     }
 
     return null;

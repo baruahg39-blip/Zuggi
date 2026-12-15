@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   CheckCircle2,
@@ -8,6 +8,7 @@ import {
   FileText,
   IndianRupee,
   KeyRound,
+  Loader2,
   MapPin,
   MessageSquare,
   Package,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 import { Booking, CommercialVehicle, LoadItem, Quotation, User } from '../../types';
 import { logisticsStore } from '../../services/store';
+import { zuggiOpsClient } from '../../services/zuggiOpsClient';
 import { formatIstDateTime } from '../../utils/dateTime';
 import type { EditableEntityTable } from './AdminEntityEditModal';
 
@@ -75,6 +77,61 @@ export const AdminDetailDrawer: React.FC<AdminDetailDrawerProps> = ({
   const [zoomedImage, setZoomedImage] = useState<{ label: string; url: string } | null>(null);
   const [rejectReason, setRejectReason] = useState<string>('');
   const [showRejectBox, setShowRejectBox] = useState<boolean>(false);
+  const [onDemandUserDocs, setOnDemandUserDocs] = useState<{
+    selfieUrl?: string;
+    dlUrl?: string;
+    panUrl?: string;
+    aadhaarUrl?: string;
+  }>({});
+  const [onDemandVehicleDocs, setOnDemandVehicleDocs] = useState<
+    Record<string, { rcUrl?: string; insuranceUrl?: string; fitnessUrl?: string }>
+  >({});
+  const [loadingDriverDocs, setLoadingDriverDocs] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (target.kind !== 'driver' || !target.id) {
+      setOnDemandUserDocs({});
+      setOnDemandVehicleDocs({});
+      return;
+    }
+    let cancelled = false;
+    setLoadingDriverDocs(true);
+    setOnDemandUserDocs({});
+    setOnDemandVehicleDocs({});
+
+    const linkedVehicles = vehicles.filter(
+      (v) => v.ownerId === target.id || v.assignedDriverId === target.id
+    );
+
+    const run = async () => {
+      try {
+        const [uRes, ...vResults] = await Promise.all([
+          zuggiOpsClient.fetchUserKycDocuments(target.id),
+          ...linkedVehicles.map((v) =>
+            zuggiOpsClient.fetchVehicleKycDocuments(v.id).then((res) => ({ vehicleId: v.id, res }))
+          )
+        ]);
+        if (cancelled) return;
+        if (uRes?.success && uRes.documents) {
+          setOnDemandUserDocs(uRes.documents);
+        }
+        const vMap: Record<string, { rcUrl?: string; insuranceUrl?: string; fitnessUrl?: string }> = {};
+        for (const item of vResults) {
+          if (item.res?.success && item.res.documents) {
+            vMap[item.vehicleId] = item.res.documents;
+          }
+        }
+        setOnDemandVehicleDocs(vMap);
+      } finally {
+        if (!cancelled) setLoadingDriverDocs(false);
+      }
+    };
+
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [target.kind, target.id]);
 
   // Resolve entity based on kind + id (also supports clicking a bookingId for load details)
   const resolved = useMemo(() => {
@@ -472,7 +529,7 @@ export const AdminDetailDrawer: React.FC<AdminDetailDrawerProps> = ({
               }
 
               const kycStatus = driver.kycStatus || (driver.isVerified ? 'APPROVED' : 'PENDING');
-              const selfieUrl = driver.selfieUrl || partnerApp?.profilePhotoUrl || null;
+              const selfieUrl = onDemandUserDocs.selfieUrl || driver.selfieUrl || partnerApp?.profilePhotoUrl || null;
               const telHref = formatTelLink(driver.phone);
               const waHref = formatWaLink(
                 driver.phone,
@@ -482,20 +539,34 @@ export const AdminDetailDrawer: React.FC<AdminDetailDrawerProps> = ({
               const docItems: Array<{ label: string; url?: string }> = [
                 {
                   label: 'Driving License (DL)',
-                  url: driver.dlUrl || partnerApp?.documents?.find((d) => d.category === 'dl')?.fileUrl
+                  url: onDemandUserDocs.dlUrl || driver.dlUrl || partnerApp?.documents?.find((d) => d.category === 'dl')?.fileUrl
                 },
                 {
                   label: 'PAN Card',
-                  url: driver.panUrl || partnerApp?.documents?.find((d) => d.category === 'pan')?.fileUrl
+                  url: onDemandUserDocs.panUrl || driver.panUrl || partnerApp?.documents?.find((d) => d.category === 'pan')?.fileUrl
                 },
                 {
                   label: 'Aadhaar Card',
-                  url: driver.aadhaarUrl || partnerApp?.documents?.find((d) => d.category === 'aadhaar')?.fileUrl
+                  url: onDemandUserDocs.aadhaarUrl || driver.aadhaarUrl || partnerApp?.documents?.find((d) => d.category === 'aadhaar')?.fileUrl
                 },
-                ...driverVehicles.map((v) => ({
-                  label: `Vehicle RC (${v.registrationNumber})`,
-                  url: v.rcUrl || v.documents?.find((d) => d.type === 'rc')?.documentUrl
-                }))
+                ...driverVehicles.flatMap((v) => {
+                  const vDocs = onDemandVehicleDocs[v.id] || {};
+                  const items: Array<{ label: string; url?: string }> = [
+                    {
+                      label: `Vehicle RC (${v.registrationNumber})`,
+                      url: vDocs.rcUrl || v.rcUrl || v.documents?.find((d) => d.type === 'rc')?.documentUrl
+                    }
+                  ];
+                  const insUrl = vDocs.insuranceUrl || v.insuranceUrl;
+                  if (insUrl) {
+                    items.push({ label: `Insurance (${v.registrationNumber})`, url: insUrl });
+                  }
+                  const fitUrl = vDocs.fitnessUrl || v.fitnessUrl;
+                  if (fitUrl) {
+                    items.push({ label: `Fitness (${v.registrationNumber})`, url: fitUrl });
+                  }
+                  return items;
+                })
               ];
 
               return (
@@ -679,10 +750,16 @@ export const AdminDetailDrawer: React.FC<AdminDetailDrawerProps> = ({
 
                   {/* Uploaded KYC Documents with Zoom Preview */}
                   <div className="rounded-2xl border border-[#E6DCE4] overflow-hidden">
-                    <div className="px-4 py-3 bg-[#F8F6F8] border-b border-[#E6DCE4]">
+                    <div className="px-4 py-3 bg-[#F8F6F8] border-b border-[#E6DCE4] flex items-center justify-between gap-2">
                       <span className="font-extrabold text-[#171318]">
                         Uploaded KYC Documents (Click to Zoom)
                       </span>
+                      {loadingDriverDocs && (
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#E83E83]">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          Loading Drive docs…
+                        </span>
+                      )}
                     </div>
                     <div className="p-4 grid grid-cols-2 sm:grid-cols-3 gap-3">
                       {docItems.map((doc) => (

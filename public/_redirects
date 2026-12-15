@@ -7,3 +7,4 @@
 /driver-app/* /partner 302
 /tools/bilty /tools/free-bilty-maker 301
 /tools/gst-invoice /tools/gst-freight-invoice 301
+/* /index.html 200

@@ -141,6 +141,8 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
   const [showRejectPrompt, setShowRejectPrompt] = useState(false);
   const [rejectDraftReason, setRejectDraftReason] = useState('');
   const rejectInputRef = useRef<HTMLInputElement | null>(null);
+  const [fitnessDocUrl, setFitnessDocUrl] = useState('');
+  const [loadingDocs, setLoadingDocs] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savingMode, setSavingMode] = useState<'save' | 'approve' | 'reject' | 'hold_toggle' | null>(
     null
@@ -270,7 +272,114 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
       (vehicle?.bodyType || norm.vehicleBodyType || 'open') as CommercialVehicle['bodyType']
     );
     setVehiclePermit(vehicle?.permitType || 'all_northeast');
+    setFitnessDocUrl(vehicle?.fitnessUrl || '');
   }, [partner, vehicle]);
+
+  // On-demand single-record KYC document fetch (zero document URLs pulled during bulk list loads)
+  useEffect(() => {
+    if (!partner?.id) return;
+    let cancelled = false;
+    setLoadingDocs(true);
+
+    const loadOnDemandDocs = async () => {
+      try {
+        const [userRes, vehRes] = await Promise.all([
+          zuggiOpsClient.fetchUserKycDocuments(partner.id),
+          vehicle?.id
+            ? zuggiOpsClient.fetchVehicleKycDocuments(vehicle.id)
+            : Promise.resolve(null)
+        ]);
+        if (cancelled) return;
+
+        const uDocs = userRes?.success ? userRes.documents || {} : {};
+        const uMeta = userRes?.success ? userRes.kycMeta || {} : {};
+        const vDocs = vehRes && vehRes.success ? vehRes.documents || {} : {};
+        const vMeta = vehRes && vehRes.success ? vehRes.vehicleMeta || {} : {};
+
+        setDocUrls((prev) => {
+          const next: Record<DocKey, string> = {
+            dl: normalizeDocumentUrl(uDocs.dlUrl || '') || prev.dl,
+            pan: normalizeDocumentUrl(uDocs.panUrl || '') || prev.pan,
+            aadhaar: normalizeDocumentUrl(uDocs.aadhaarUrl || '') || prev.aadhaar,
+            rc: normalizeDocumentUrl(vDocs.rcUrl || '') || prev.rc,
+            insurance: normalizeDocumentUrl(vDocs.insuranceUrl || '') || prev.insurance,
+            selfie: normalizeDocumentUrl(uDocs.selfieUrl || '') || prev.selfie
+          };
+          setActivePreviewKey((cur) => {
+            if (cur && next[cur as DocKey]) return cur;
+            const firstFound = (['pan', 'dl', 'rc', 'aadhaar', 'selfie', 'insurance'] as DocKey[]).find((k) =>
+              Boolean(next[k])
+            );
+            return firstFound || cur || 'pan';
+          });
+          return next;
+        });
+
+        if (uDocs.bankProofUrl) {
+          setBankProofDoc((prev) => normalizeDocumentUrl(uDocs.bankProofUrl || '') || prev);
+        }
+        if (vDocs.fitnessUrl) {
+          setFitnessDocUrl((prev) => normalizeDocumentUrl(vDocs.fitnessUrl || '') || prev);
+        }
+
+        if (uMeta.email) setEmail((prev) => prev || uMeta.email || '');
+        if (uMeta.city) setCity((prev) => prev || uMeta.city || '');
+        if (uMeta.dlExpiry) setDlExpiry((prev) => prev || uMeta.dlExpiry || '');
+        if (uMeta.dateOfBirth) setDateOfBirth((prev) => prev || uMeta.dateOfBirth || '');
+        if (uMeta.fatherName) setFatherName((prev) => prev || uMeta.fatherName || '');
+        if (uMeta.dlVehicleClasses) setDlVehicleClasses((prev) => prev || uMeta.dlVehicleClasses || '');
+        if (uMeta.aadhaarLast4) setAadhaarLast4((prev) => prev || uMeta.aadhaarLast4 || '');
+        if (uMeta.blockedReason) setStatusReason((prev) => prev || uMeta.blockedReason || '');
+        setDocNumbers((prev) => ({
+          rc: prev.rc || normalizeVehicleNumber(uMeta.rcNumber || ''),
+          dl: prev.dl || uMeta.dlNumber || '',
+          pan: prev.pan || uMeta.pan || '',
+          aadhaar: prev.aadhaar || uMeta.aadhaarNumber || ''
+        }));
+        if (uMeta.kycDocStatuses) {
+          setDocStatuses((prev) => ({
+            dl: (uMeta.kycDocStatuses?.dl as KycDocVerificationState) || prev.dl,
+            pan: (uMeta.kycDocStatuses?.pan as KycDocVerificationState) || prev.pan,
+            aadhaar: (uMeta.kycDocStatuses?.aadhaar as KycDocVerificationState) || prev.aadhaar,
+            rc: (uMeta.kycDocStatuses?.rc as KycDocVerificationState) || prev.rc,
+            insurance: (uMeta.kycDocStatuses?.insurance as KycDocVerificationState) || prev.insurance,
+            selfie: (uMeta.kycDocStatuses?.selfie as KycDocVerificationState) || prev.selfie
+          }));
+        }
+        if (uMeta.kycDocNotes) {
+          setDocNotes((prev) => ({
+            dl: uMeta.kycDocNotes?.dl || prev.dl,
+            pan: uMeta.kycDocNotes?.pan || prev.pan,
+            aadhaar: uMeta.kycDocNotes?.aadhaar || prev.aadhaar,
+            rc: uMeta.kycDocNotes?.rc || prev.rc,
+            insurance: uMeta.kycDocNotes?.insurance || prev.insurance,
+            selfie: uMeta.kycDocNotes?.selfie || prev.selfie
+          }));
+        }
+        if (uMeta.bankDetails) {
+          const bd = uMeta.bankDetails;
+          if (bd.accountHolderName) setAccountHolderName((prev) => prev || bd.accountHolderName || '');
+          if (bd.bankName) setBankName((prev) => prev || bd.bankName || '');
+          if (bd.accountNumber) setAccountNumber((prev) => prev || bd.accountNumber || '');
+          if (bd.ifscCode) setIfscCode((prev) => prev || bd.ifscCode || '');
+          if (bd.upiId) setUpiId((prev) => prev || bd.upiId || '');
+        }
+        if (vMeta.ownerNameOnRc) setRcOwnerName((prev) => prev || vMeta.ownerNameOnRc || '');
+        if (vMeta.modelName) setVehicleModel((prev) => prev || vMeta.modelName || '');
+        if (vMeta.fitnessValidUpto) setFitnessValidUpto((prev) => prev || vMeta.fitnessValidUpto || '');
+        if (vMeta.insuranceValidUpto) setInsuranceValidUpto((prev) => prev || vMeta.insuranceValidUpto || '');
+        if (vMeta.bodyType) setVehicleBodyType((prev) => prev || (vMeta.bodyType as CommercialVehicle['bodyType']));
+        if (vMeta.permitType) setVehiclePermit((prev) => prev || (vMeta.permitType as CommercialVehicle['permitType']));
+      } finally {
+        if (!cancelled) setLoadingDocs(false);
+      }
+    };
+
+    void loadOnDemandDocs();
+    return () => {
+      cancelled = true;
+    };
+  }, [partner?.id, vehicle?.id]);
 
   if (!partner) return null;
 
@@ -303,13 +412,11 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
       setDocUrls((prev) => ({ ...prev, [key]: normalizeDocumentUrl(result.url) }));
       setBrokenThumbs((prev) => ({ ...prev, [key]: false }));
       showToast(
-        result.uploadedToDrive
-          ? `${DOC_META.find((m) => m.key === key)?.label} uploaded to Google Drive. Click Save to sync.`
-          : `${DOC_META.find((m) => m.key === key)?.label} compressed and attached. Click Save to sync.`,
+        `${DOC_META.find((m) => m.key === key)?.label} uploaded to Google Drive. Click Save to sync.`,
         'success'
       );
     } catch (err: any) {
-      showToast(err?.message || 'Failed to upload document.', 'error');
+      showToast(err?.message || 'Google Drive upload failed. Please tap Retry.', 'error');
     } finally {
       setUploadingDocKey(null);
     }
@@ -599,8 +706,14 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
           ? null
           : docNumbers[m.key] || null
     })),
-    ...(vehicle?.fitnessUrl
-      ? [{ key: 'fitness', label: 'Vehicle Fitness Certificate', url: normalizeDocumentUrl(vehicle.fitnessUrl) }]
+    ...(fitnessDocUrl || vehicle?.fitnessUrl
+      ? [
+          {
+            key: 'fitness',
+            label: 'Vehicle Fitness Certificate',
+            url: normalizeDocumentUrl(fitnessDocUrl || vehicle?.fitnessUrl || '')
+          }
+        ]
       : []),
     ...(bankProofDoc
       ? [{ key: 'bank', label: 'Bank Proof / Cancelled Cheque', url: normalizeDocumentUrl(bankProofDoc) }]
@@ -804,8 +917,13 @@ export const AdminPartnerKycDrawer: React.FC<AdminPartnerKycDrawerProps> = ({
                   <FileText className="w-3.5 h-3.5 text-slate-500" />
                   <span>KYC Verification (DL, PAN, Aadhaar, RC, Insurance, Live Selfie)</span>
                 </h4>
-                <span className="text-[11px] font-mono text-slate-500">
-                  {DOC_META.filter((m) => Boolean(docUrls[m.key])).length}/6 uploaded
+                <span className="text-[11px] font-mono text-slate-500 inline-flex items-center gap-1.5">
+                  {loadingDocs && <Loader2 className="w-3 h-3 animate-spin text-[#E83E83]" />}
+                  <span>
+                    {loadingDocs
+                      ? 'Loading Google Drive docs…'
+                      : `${DOC_META.filter((m) => Boolean(docUrls[m.key])).length}/6 uploaded`}
+                  </span>
                 </span>
               </div>
 

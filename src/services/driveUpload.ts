@@ -1,6 +1,6 @@
 export const GDRIVE_UPLOAD_URL =
   import.meta.env.VITE_GDRIVE_UPLOAD_URL ||
-  'https://script.google.com/macros/s/AKfycbwId3Xto-Zriry8rdqtQoSul74mPtBOyWC53bg8gtYx158VMSIjlkgtvu6u26TjPLi9/exec';
+  'https://script.google.com/macros/s/AKfycbz_36KHWoQmY2b7FD8hFxbvrfMDjMyDmHuBGJirvf5H1LfnYZpbvPTDayxkoUwbIWYq/exec';
 
 export type DriveUploadFolder = 'Partner_KYC' | 'Trip_ePOD' | 'Commission_Receipts';
 
@@ -18,14 +18,11 @@ export interface DriveUploadResult {
   fileName: string;
   mimeType: string;
   sizeBytes: number;
-  fallbackReason?: string;
 }
 
-const DEFAULT_MAX_WIDTH = 1000;
-const DEFAULT_JPEG_QUALITY = 0.72;
-const DEFAULT_TIMEOUT_MS = 20000;
-const FALLBACK_MAX_BYTES = 120 * 1024; // <= 120 KB safe inline fallback
-const OVERSIZED_TRIGGER_BYTES = 200 * 1024; // > 200 KB auto-compress threshold
+const DEFAULT_MAX_WIDTH = 1200;
+const DEFAULT_JPEG_QUALITY = 0.75;
+const DEFAULT_TIMEOUT_MS = 25000;
 const MAX_INPUT_FILE_BYTES = 10 * 1024 * 1024; // 10 MB safety cap
 
 function sanitizeFileName(raw: string, ext = 'jpg'): string {
@@ -37,6 +34,16 @@ function sanitizeFileName(raw: string, ext = 'jpg'): string {
   const lower = base.toLowerCase();
   if (lower.endsWith(`.${ext.toLowerCase()}`)) return base;
   return `${base.replace(/\.(jpe?g|png|webp|pdf)$/i, '')}.${ext}`;
+}
+
+export function isBase64DataUrl(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim().toLowerCase();
+  return (
+    trimmed.startsWith('data:image/') ||
+    trimmed.startsWith('data:application/pdf') ||
+    trimmed.startsWith('data:application/octet-stream')
+  );
 }
 
 export function estimateDataUrlBytes(dataUrl: string): number {
@@ -100,8 +107,8 @@ function drawCompressedJpeg(img: HTMLImageElement, maxWidth: number, quality: nu
 }
 
 /**
- * Compresses any File, Blob, or image Data URL into a fast JPEG Data URL using HTML5 Canvas.
- * Default target: maxWidth = 1000px, quality = 0.72 (~80–130 KB).
+ * Compresses any File, Blob, or image Data URL into a JPEG Data URL using HTML5 Canvas.
+ * Default target: maxWidth = 1200px, quality = 0.75.
  */
 export async function compressImageToJpegDataUrl(
   input: File | Blob | string,
@@ -139,11 +146,9 @@ export async function compressImageToJpegDataUrl(
 
   if (maxTargetBytes && estimateDataUrlBytes(output) > maxTargetBytes) {
     const attempts: Array<{ width: number; quality: number }> = [
-      { width: Math.min(maxWidth, 900), quality: 0.62 },
-      { width: Math.min(maxWidth, 780), quality: 0.54 },
-      { width: Math.min(maxWidth, 660), quality: 0.46 },
-      { width: Math.min(maxWidth, 540), quality: 0.4 },
-      { width: Math.min(maxWidth, 440), quality: 0.34 }
+      { width: Math.min(maxWidth, 1000), quality: 0.65 },
+      { width: Math.min(maxWidth, 840), quality: 0.56 },
+      { width: Math.min(maxWidth, 700), quality: 0.48 }
     ];
     for (const step of attempts) {
       const candidate = drawCompressedJpeg(img, step.width, step.quality);
@@ -159,8 +164,8 @@ export async function compressImageToJpegDataUrl(
 
 function normalizeDriveDirectUrl(rawUrl: unknown, fileId?: unknown): string | null {
   const candidate = typeof rawUrl === 'string' ? rawUrl.trim() : '';
-  if (candidate && /^https?:\/\//i.test(candidate)) {
-    // Convert drive.google.com/file/d/<id>/view or open?id=<id> to direct lh3 image URL if returned
+  if (candidate && /^https:\/\//i.test(candidate)) {
+    // Convert drive.google.com/file/d/<id>/view or open?id=<id> to direct lh3 image URL
     const fileMatch = candidate.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)/i);
     if (fileMatch?.[1]) {
       return `https://lh3.googleusercontent.com/d/${fileMatch[1]}`;
@@ -179,11 +184,14 @@ function normalizeDriveDirectUrl(rawUrl: unknown, fileId?: unknown): string | nu
 }
 
 /**
- * Compresses an image client-side (maxWidth=1000px, JPEG quality=0.72 -> ~80-130 KB)
- * and uploads it directly to Google Drive via our deployed Google Apps Script Web App.
+ * Compresses an image client-side (maxWidth=1200px, JPEG quality=0.75) and uploads it
+ * directly to Google Drive via our deployed Google Apps Script Web App.
  *
- * Uses `Content-Type: text/plain;charset=utf-8` to avoid CORS preflight failures on Apps Script.
- * Gracefully falls back to a strictly compressed JPEG (<= 120 KB) if the network temporarily fails.
+ * Uses `Content-Type: text/plain;charset=utf-8` to prevent CORS preflight blocks on Apps Script,
+ * with JSON body `{ base64, mimeType, fileName }`.
+ *
+ * STRICTLY NO BASE64 FALLBACK: Throws a clear error if the Google Drive upload fails so Base64
+ * image strings are never stored in Supabase.
  */
 export async function uploadToGoogleDrive(
   input: File | Blob | string,
@@ -218,157 +226,92 @@ export async function uploadToGoogleDrive(
   const rawBase64 = commaIdx >= 0 ? preparedDataUrl.slice(commaIdx + 1) : preparedDataUrl;
   const preparedBytes = estimateDataUrlBytes(preparedDataUrl);
 
-  if (typeof fetch !== 'undefined' && GDRIVE_UPLOAD_URL) {
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timeoutId =
-      controller && typeof window !== 'undefined'
-        ? window.setTimeout(() => controller.abort(), options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
-        : null;
-
-    try {
-      const response = await fetch(GDRIVE_UPLOAD_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          folder: options.folder,
-          fileName: finalFileName,
-          mimeType,
-          base64: rawBase64
-        }),
-        ...(controller ? { signal: controller.signal } : {})
-      });
-
-      const rawText = await response.text();
-      let parsed: any = null;
-      try {
-        parsed = JSON.parse(rawText);
-      } catch {
-        parsed = null;
-      }
-
-      const driveUrl = normalizeDriveDirectUrl(
-        parsed?.url || parsed?.directUrl || parsed?.imageUrl,
-        parsed?.fileId || parsed?.id
-      );
-
-      if (response.ok && parsed?.success === true && driveUrl) {
-        return {
-          url: driveUrl,
-          uploadedToDrive: true,
-          fileName: finalFileName,
-          mimeType,
-          sizeBytes: preparedBytes
-        };
-      }
-
-      const reason = parsed?.error || parsed?.message || `HTTP ${response.status}`;
-      console.warn('[Zuggi Drive Upload] Non-success response, falling back to lightweight JPEG:', reason);
-      return await buildFallbackResult(preparedDataUrl, finalFileName, mimeType, isPdfFile || isPdfDataUrl, reason);
-    } catch (err: any) {
-      const reason = err?.name === 'AbortError' ? 'Upload timeout' : err?.message || 'Network error';
-      console.warn('[Zuggi Drive Upload] Network fallback activated:', reason);
-      return await buildFallbackResult(preparedDataUrl, finalFileName, mimeType, isPdfFile || isPdfDataUrl, reason);
-    } finally {
-      if (timeoutId !== null && typeof window !== 'undefined') {
-        window.clearTimeout(timeoutId);
-      }
-    }
+  if (typeof fetch === 'undefined' || !GDRIVE_UPLOAD_URL) {
+    throw new Error('Google Drive upload service is unavailable. Please retry.');
   }
 
-  return await buildFallbackResult(
-    preparedDataUrl,
-    finalFileName,
-    mimeType,
-    isPdfFile || isPdfDataUrl,
-    'Uploader unavailable'
-  );
-}
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId =
+    controller && typeof window !== 'undefined'
+      ? window.setTimeout(() => controller.abort(), options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+      : null;
 
-async function buildFallbackResult(
-  preparedDataUrl: string,
-  fileName: string,
-  mimeType: string,
-  isPdf: boolean,
-  fallbackReason: string
-): Promise<DriveUploadResult> {
-  if (isPdf) {
-    return {
-      url: preparedDataUrl,
-      uploadedToDrive: false,
-      fileName,
-      mimeType,
-      sizeBytes: estimateDataUrlBytes(preparedDataUrl),
-      fallbackReason
-    };
-  }
+  try {
+    const response = await fetch(GDRIVE_UPLOAD_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        base64: rawBase64,
+        mimeType,
+        fileName: finalFileName
+      }),
+      ...(controller ? { signal: controller.signal } : {})
+    });
 
-  let lightweightUrl = preparedDataUrl;
-  if (estimateDataUrlBytes(lightweightUrl) > FALLBACK_MAX_BYTES) {
+    const rawText = await response.text();
+    let parsed: any = null;
     try {
-      lightweightUrl = await compressImageToJpegDataUrl(lightweightUrl, {
-        maxWidth: 820,
-        quality: 0.62,
-        maxTargetBytes: FALLBACK_MAX_BYTES
-      });
+      parsed = JSON.parse(rawText);
     } catch {
-      // Keep preparedDataUrl if secondary compression fails
+      parsed = null;
+    }
+
+    const driveUrl = normalizeDriveDirectUrl(
+      parsed?.url || parsed?.directUrl || parsed?.imageUrl,
+      parsed?.fileId || parsed?.id
+    );
+
+    if (response.ok && driveUrl && parsed?.success !== false && !parsed?.error) {
+      return {
+        url: driveUrl,
+        uploadedToDrive: true,
+        fileName: finalFileName,
+        mimeType,
+        sizeBytes: preparedBytes
+      };
+    }
+
+    const detail = parsed?.error || parsed?.message || `HTTP ${response.status}`;
+    console.error('[Zuggi Drive Upload] Upload rejected:', detail);
+    throw new Error(
+      'Document upload to Google Drive failed. Please check your internet connection and tap Retry.'
+    );
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Google Drive upload timed out. Please check your connection and try again.');
+    }
+    if (err instanceof Error && /Google Drive/i.test(err.message)) {
+      throw err;
+    }
+    console.error('[Zuggi Drive Upload] Network failure:', err?.message || err);
+    throw new Error(
+      'Document upload to Google Drive failed. Please check your internet connection and tap Retry.'
+    );
+  } finally {
+    if (timeoutId !== null && typeof window !== 'undefined') {
+      window.clearTimeout(timeoutId);
     }
   }
-
-  return {
-    url: lightweightUrl,
-    uploadedToDrive: false,
-    fileName,
-    mimeType: 'image/jpeg',
-    sizeBytes: estimateDataUrlBytes(lightweightUrl),
-    fallbackReason
-  };
 }
 
 /**
- * Recursively inspects any record (e.g. `zuggi_users`, `zuggi_loads`, `zuggi_vehicles`, `zuggi_bookings`)
- * before Supabase upsert. Any inline `data:image/` field exceeding 200 KB is automatically
- * compressed down to <= 120 KB via HTML5 Canvas so legacy oversized blobs never trigger
- * PostgreSQL statement timeout (57014).
+ * Recursively strips ANY inline `data:image/` or `data:application/pdf` Base64 strings from a record
+ * before Supabase persistence so Base64 blobs can NEVER be written into any Supabase column or `data` JSONB.
  */
-export async function sanitizeOversizedImagesInRecord<T>(
-  record: T,
-  triggerBytes = OVERSIZED_TRIGGER_BYTES,
-  targetBytes = FALLBACK_MAX_BYTES
-): Promise<T> {
-  if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return record;
-  }
+export function stripBase64ImagesFromRecord<T>(record: T): T {
   if (!record || typeof record !== 'object') {
-    return record;
+    return (isBase64DataUrl(record) ? '' : record) as T;
   }
 
   const visited = new WeakSet<object>();
 
-  const walk = async (node: any): Promise<any> => {
+  const walk = (node: any): any => {
     if (typeof node === 'string') {
-      if (
-        node.startsWith('data:image/') &&
-        !/^data:image\/svg/i.test(node) &&
-        estimateDataUrlBytes(node) > triggerBytes
-      ) {
-        try {
-          return await compressImageToJpegDataUrl(node, {
-            maxWidth: 860,
-            quality: 0.64,
-            maxTargetBytes: targetBytes
-          });
-        } catch {
-          return node;
-        }
-      }
-      return node;
+      return isBase64DataUrl(node) ? '' : node;
     }
-
     if (!node || typeof node !== 'object') {
       return node;
     }
-
     if (visited.has(node)) {
       return node;
     }
@@ -378,7 +321,7 @@ export async function sanitizeOversizedImagesInRecord<T>(
       let changed = false;
       const nextArr = new Array(node.length);
       for (let i = 0; i < node.length; i++) {
-        const nextVal = await walk(node[i]);
+        const nextVal = walk(node[i]);
         nextArr[i] = nextVal;
         if (nextVal !== node[i]) changed = true;
       }
@@ -388,12 +331,24 @@ export async function sanitizeOversizedImagesInRecord<T>(
     let changed = false;
     const nextObj: Record<string, any> = {};
     for (const [k, v] of Object.entries(node)) {
-      const nextVal = await walk(v);
+      if (typeof v === 'string' && isBase64DataUrl(v)) {
+        changed = true;
+        continue;
+      }
+      const nextVal = walk(v);
       nextObj[k] = nextVal;
       if (nextVal !== v) changed = true;
     }
     return changed ? nextObj : node;
   };
 
-  return (await walk(record)) as T;
+  return walk(record) as T;
+}
+
+/**
+ * Async wrapper kept for compatibility with existing callers; strictly strips all Base64 data URLs
+ * before any Supabase upsert instead of keeping inline images.
+ */
+export async function sanitizeOversizedImagesInRecord<T>(record: T): Promise<T> {
+  return stripBase64ImagesFromRecord(record);
 }

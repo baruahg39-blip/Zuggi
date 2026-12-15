@@ -146,17 +146,16 @@ export const PayCommissionModal: React.FC<PayCommissionModalProps> = ({
       });
       if (result.url) {
         setReceiptUrl(result.url);
-        showToast(
-          result.uploadedToDrive
-            ? 'Payment screenshot uploaded to Zuggi Drive!'
-            : 'Compressed payment screenshot attached.',
-          'success'
-        );
+        showToast('Payment screenshot uploaded to Google Drive!', 'success');
       } else {
-        setUploadError('Could not process payment screenshot. Please try another image.');
+        const msg = 'Could not upload payment screenshot to Google Drive. Please retry.';
+        setUploadError(msg);
+        showToast(msg, 'error');
       }
     } catch (err: any) {
-      setUploadError(err?.message || 'Failed to upload screenshot. Please try again.');
+      const msg = err?.message || 'Failed to upload screenshot to Google Drive. Please retry.';
+      setUploadError(msg);
+      showToast(msg, 'error');
     } finally {
       setUploadingReceipt(false);
       if (fileInputRef.current) fileInputRef.current.value = '';

@@ -37,6 +37,7 @@ import {
 import { logisticsStore } from '../../services/store';
 import { uploadToGoogleDrive } from '../../services/driveUpload';
 import { kycClient, type KycOcrDocumentType } from '../../services/kycClient';
+import { showToast } from '../shared/Toast';
 import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 import { CURRENT_AGREEMENT_VERSION, PARTNER_AGREEMENTS } from '../../data/agreementsData';
 import { PartnerAgreementModal } from './PartnerAgreementModal';
@@ -1423,8 +1424,13 @@ export const PartnerOnboardingModal: React.FC<PartnerOnboardingModalProps> = ({
                                   }
                                 }
                                 setDocuments(updated);
-                              } catch {
-                                // ignore upload error
+                                showToast(`${docTag} uploaded securely to Google Drive.`, 'success');
+                              } catch (err: any) {
+                                showToast(
+                                  err?.message ||
+                                    'Document upload to Google Drive failed. Please check your connection and try again.',
+                                  'error'
+                                );
                               } finally {
                                 setScanningDocKey(null);
                               }

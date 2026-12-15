@@ -668,6 +668,111 @@ export const zuggiOpsClient = {
       body: JSON.stringify({ reason: reason || 'Cancelled by Shipper' })
     });
     return res.json();
+  },
+
+  async fetchUserKycDocuments(userId: string): Promise<{
+    success: boolean;
+    userId?: string;
+    documents?: {
+      selfieUrl?: string;
+      dlUrl?: string;
+      panUrl?: string;
+      aadhaarUrl?: string;
+      bankProofUrl?: string;
+    };
+    kycMeta?: {
+      email?: string;
+      city?: string;
+      state?: string;
+      partnerCode?: string;
+      pan?: string;
+      dlNumber?: string;
+      dlExpiry?: string;
+      aadhaarNumber?: string;
+      aadhaarLast4?: string;
+      rcNumber?: string;
+      dateOfBirth?: string;
+      fatherName?: string;
+      dlVehicleClasses?: string;
+      accountStatus?: string;
+      blockedReason?: string;
+      kycDocStatuses?: Record<string, any>;
+      kycDocNotes?: Record<string, string>;
+      kycExtractedData?: Record<string, any>;
+      preferredRoutes?: string[];
+      bankDetails?: {
+        accountHolderName?: string;
+        bankName?: string;
+        accountNumber?: string;
+        ifscCode?: string;
+        upiId?: string;
+        isVerified?: boolean;
+        updatedAt?: string;
+      };
+    };
+    message?: string;
+  }> {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer =
+      controller && typeof window !== 'undefined'
+        ? window.setTimeout(() => controller.abort(), 5000)
+        : null;
+    try {
+      const res = await fetch(`/api/db/kyc-documents/user/${encodeURIComponent(userId)}`, {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+        headers: logisticsStore.buildAuthHeaders(false),
+        ...(controller ? { signal: controller.signal } : {})
+      });
+      return await res.json();
+    } catch {
+      return { success: false, message: 'Could not load user KYC documents.' };
+    } finally {
+      if (timer !== null && typeof window !== 'undefined') window.clearTimeout(timer);
+    }
+  },
+
+  async fetchVehicleKycDocuments(vehicleId: string): Promise<{
+    success: boolean;
+    vehicleId?: string;
+    documents?: {
+      rcUrl?: string;
+      insuranceUrl?: string;
+      fitnessUrl?: string;
+    };
+    vehicleMeta?: {
+      modelName?: string;
+      bodyType?: string;
+      permitType?: string;
+      ownerNameOnRc?: string;
+      fitnessValidUpto?: string;
+      insuranceValidUpto?: string;
+      driverName?: string;
+      driverPhone?: string;
+    };
+    message?: string;
+  }> {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer =
+      controller && typeof window !== 'undefined'
+        ? window.setTimeout(() => controller.abort(), 5000)
+        : null;
+    try {
+      const res = await fetch(`/api/db/kyc-documents/vehicle/${encodeURIComponent(vehicleId)}`, {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+        headers: logisticsStore.buildAuthHeaders(false),
+        ...(controller ? { signal: controller.signal } : {})
+      });
+      return await res.json();
+    } catch {
+      return { success: false, message: 'Could not load vehicle KYC documents.' };
+    } finally {
+      if (timer !== null && typeof window !== 'undefined') window.clearTimeout(timer);
+    }
   }
 };
+
 

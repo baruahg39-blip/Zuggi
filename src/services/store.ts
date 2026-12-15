@@ -460,12 +460,18 @@ class LogisticsStore {
     const startEpoch = this.sessionEpoch;
     let runPromise: Promise<User | null> | null = null;
     runPromise = (async (): Promise<User | null> => {
+      const authController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const authTimeoutId =
+        authController && typeof window !== 'undefined'
+          ? window.setTimeout(() => authController.abort(), 5000)
+          : null;
       try {
         const res = await fetch('/api/auth/me', {
           method: 'GET',
           credentials: 'include',
           cache: 'no-store',
-          headers: this.buildAuthHeaders(false)
+          headers: this.buildAuthHeaders(false),
+          ...(authController ? { signal: authController.signal } : {})
         });
         if (res.status === 401 || res.status === 403) {
           // Only clear a stale sessionStorage stub if no newer login happened while this check was in flight
@@ -531,6 +537,9 @@ class LogisticsStore {
       } catch {
         return null;
       } finally {
+        if (authTimeoutId !== null && typeof window !== 'undefined') {
+          window.clearTimeout(authTimeoutId);
+        }
         if (this.sessionHydrationPromise === runPromise) {
           this.sessionHydrationPromise = null;
         }
@@ -1048,11 +1057,18 @@ class LogisticsStore {
     this.supabaseBootstrapped = true;
     this.supabaseSyncInFlight = true;
 
+    const bootstrapController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const bootstrapTimeoutId =
+      bootstrapController && typeof window !== 'undefined'
+        ? window.setTimeout(() => bootstrapController.abort(), 5000)
+        : null;
+
     try {
       const res = await fetch('/api/db/bootstrap', {
         cache: 'no-store',
         credentials: 'include',
-        headers: this.buildAuthHeaders(false)
+        headers: this.buildAuthHeaders(false),
+        ...(bootstrapController ? { signal: bootstrapController.signal } : {})
       });
       if (!res.ok) return;
       const json = await res.json();
@@ -1235,8 +1251,11 @@ class LogisticsStore {
         this.notifyListeners();
       }
     } catch {
-      // Silent fallback to Firestore + in-memory cache
+      // Silent fallback (including 5s timeout abort) to Firestore + in-memory cache
     } finally {
+      if (bootstrapTimeoutId !== null && typeof window !== 'undefined') {
+        window.clearTimeout(bootstrapTimeoutId);
+      }
       this.supabaseSyncInFlight = false;
     }
   }

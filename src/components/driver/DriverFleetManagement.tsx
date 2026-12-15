@@ -136,14 +136,9 @@ export const DriverFleetManagement: React.FC<DriverFleetManagementProps> = ({
       if (kind === 'rc') setRcUrl(result.url);
       if (kind === 'insurance') setInsuranceUrl(result.url);
       if (kind === 'fitness') setFitnessUrl(result.url);
-      showToast(
-        result.uploadedToDrive
-          ? `${docTag} uploaded securely to Google Drive.`
-          : `${docTag} compressed and attached.`,
-        'success'
-      );
+      showToast(`${docTag} uploaded securely to Google Drive.`, 'success');
     } catch (err: any) {
-      showToast(err?.message || 'Document upload failed.', 'error');
+      showToast(err?.message || 'Document upload to Google Drive failed. Please retry.', 'error');
     }
   };
 

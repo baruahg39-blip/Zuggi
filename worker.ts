@@ -199,14 +199,76 @@ async function dispatchRequestToExpress(
     headers['x-forwarded-proto'] = isHttps ? 'https' : 'http';
   }
 
+  const MAX_PARSED_BODY_BYTES = 8 * 1024 * 1024; // Matches express.json({ limit: '8mb' })
+  const contentType = (headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  const isJsonContent =
+    contentType === 'application/json' || contentType.endsWith('+json');
+  const isFormContent = contentType === 'application/x-www-form-urlencoded';
+
   let bodyBuffer: Buffer | null = null;
+  let preParsedBody: unknown = undefined;
+  let rawBodyText: string | undefined = undefined;
+  let bodyAlreadyParsed = false;
+
   if (method !== 'GET' && method !== 'HEAD') {
     const ab = await request.arrayBuffer();
     if (ab.byteLength > 0) {
+      if ((isJsonContent || isFormContent) && ab.byteLength > MAX_PARSED_BODY_BYTES) {
+        return new Response(
+          JSON.stringify({ ok: false, error: 'Request payload too large.' }),
+          {
+            status: 413,
+            headers: { 'Content-Type': 'application/json; charset=utf-8' },
+          },
+        );
+      }
+
       bodyBuffer = Buffer.from(ab);
       if (!headers['content-length']) {
         headers['content-length'] = String(bodyBuffer.byteLength);
       }
+
+      if (isJsonContent) {
+        rawBodyText = bodyBuffer.toString('utf8');
+        const trimmed = rawBodyText.trim();
+        if (trimmed.length === 0) {
+          preParsedBody = {};
+          bodyAlreadyParsed = true;
+        } else {
+          try {
+            preParsedBody = JSON.parse(rawBodyText);
+            bodyAlreadyParsed = true;
+          } catch {
+            return new Response(
+              JSON.stringify({ ok: false, error: 'Invalid JSON request body.' }),
+              {
+                status: 400,
+                headers: { 'Content-Type': 'application/json; charset=utf-8' },
+              },
+            );
+          }
+        }
+      } else if (isFormContent) {
+        rawBodyText = bodyBuffer.toString('utf8');
+        const params = new URLSearchParams(rawBodyText);
+        const parsedForm: Record<string, string | string[]> = {};
+        for (const [key, val] of params.entries()) {
+          const existing = parsedForm[key];
+          if (existing === undefined) {
+            parsedForm[key] = val;
+          } else if (Array.isArray(existing)) {
+            existing.push(val);
+          } else {
+            parsedForm[key] = [existing, val];
+          }
+        }
+        preParsedBody = parsedForm;
+        bodyAlreadyParsed = true;
+      }
+    } else if (isJsonContent || isFormContent) {
+      rawBodyText = '';
+      preParsedBody = {};
+      bodyAlreadyParsed = true;
     }
   }
 
@@ -221,7 +283,7 @@ async function dispatchRequestToExpress(
     },
   });
 
-  if (bodyBuffer) {
+  if (bodyBuffer && !bodyAlreadyParsed) {
     reqStream.push(bodyBuffer);
   }
   reqStream.push(null);
@@ -252,6 +314,8 @@ async function dispatchRequestToExpress(
     connection: socket,
     complete: true,
     aborted: false,
+    ...(bodyAlreadyParsed ? { body: preParsedBody, _body: true } : {}),
+    ...(rawBodyText !== undefined ? { rawBody: rawBodyText } : {}),
   });
 
   return new Promise<Response>((resolve, reject) => {

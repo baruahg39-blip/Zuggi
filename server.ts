@@ -105,12 +105,35 @@ applySecurityHeaders(app);
 // 3. Strict domain-restricted CORS policy (never wildcard * on APIs)
 app.use(strictCorsMiddleware);
 
-app.use(express.json({
+const jsonBodyParser = express.json({
   limit: '8mb',
   verify: (req: any, _res, buf) => {
     req.rawBody = buf.toString();
   }
-}));
+});
+
+const urlencodedBodyParser = express.urlencoded({
+  extended: true,
+  limit: '8mb',
+  verify: (req: any, _res, buf) => {
+    req.rawBody = buf.toString();
+  }
+});
+
+// Skip stream reading when worker.ts has already parsed req.body & captured req.rawBody
+app.use((req, res, next) => {
+  if ((req as any)._body || (req as any).body !== undefined) {
+    return next();
+  }
+  return jsonBodyParser(req, res, next);
+});
+
+app.use((req, res, next) => {
+  if ((req as any)._body || (req as any).body !== undefined) {
+    return next();
+  }
+  return urlencodedBodyParser(req, res, next);
+});
 
 // Explicit, reliable endpoints for Web App Manifest with correct MIME type (Node.js only; Workers serve via env.ASSETS)
 if (!IS_CLOUDFLARE_WORKER) {

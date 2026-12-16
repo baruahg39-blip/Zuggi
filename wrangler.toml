@@ -1,7 +1,11 @@
-name = "zuggi"
+name = "zuggi-freight"
 main = "worker.ts"
 compatibility_date = "2025-05-01"
 compatibility_flags = ["nodejs_compat"]
+
+[alias]
+"iconv-lite" = "./server/shims/iconv-lite.ts"
+"raw-body" = "./server/shims/raw-body.ts"
 
 [assets]
 directory = "./dist"

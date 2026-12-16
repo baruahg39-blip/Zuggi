@@ -1,13 +1,15 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
   CalendarClock,
+  Camera,
   CheckCircle2,
   Clock,
   Eye,
   FileCheck2,
   FileText,
+  FolderOpen,
   History,
   Loader2,
   Plus,
@@ -109,6 +111,8 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
   const [uploadExpiryDate, setUploadExpiryDate] = useState('');
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Add Vehicle Modal State
   const [showAddVehicle, setShowAddVehicle] = useState(false);
@@ -225,8 +229,8 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
         await kycClient.uploadPartnerDocument({
           doc_type: uploadTarget.docType,
           file_base64: dataUrl,
-          file_name: uploadFile.name,
-          mime_type: uploadFile.type,
+          file_name: uploadFile.name || `${uploadTarget.docType}_${Date.now()}.jpg`,
+          mime_type: uploadFile.type || 'image/jpeg',
           document_number: uploadDocNumber.trim() || undefined,
           expiry_date: uploadExpiryDate || undefined
         });
@@ -234,13 +238,13 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
         await kycClient.uploadVehicleDocument(uploadTarget.vehicleId, {
           doc_type: uploadTarget.docType,
           file_base64: dataUrl,
-          file_name: uploadFile.name,
-          mime_type: uploadFile.type,
+          file_name: uploadFile.name || `${uploadTarget.docType}_${Date.now()}.jpg`,
+          mime_type: uploadFile.type || 'image/jpeg',
           document_number: uploadDocNumber.trim() || undefined,
           expiry_date: uploadExpiryDate || undefined
         });
       }
-      showToast(`${uploadTarget.label} uploaded securely for verification.`, 'success');
+      showToast(`${uploadTarget.label} uploaded to Google Drive for verification.`, 'success');
       setUploadTarget(null);
       setUploadFile(null);
       setUploadDocNumber('');
@@ -349,6 +353,7 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
   const history = data?.history || [];
 
   const verifiedVehCount = vehicles.filter((v) => v.approval_status === 'Verified').length;
+  const isSelfieTarget = uploadTarget?.scope === 'partner' && uploadTarget.docType === 'profile_photo';
 
   return (
     <div className="space-y-5">
@@ -473,7 +478,7 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
           </div>
         )}
 
-        {/* KYC Load-Acceptance Eligibility Notice (Explicitly Separate from Commission Status) */}
+        {/* KYC Load-Acceptance Eligibility Notice */}
         {eligibility && !eligibility.partnerEligibleForNewLoads && (
           <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3.5 text-xs text-indigo-950 space-y-1">
             <p className="font-bold">KYC Load-Acceptance Eligibility (Separate from Commission Status)</p>
@@ -544,7 +549,6 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
             </div>
           </div>
 
-          {/* Common Personal / Contact Fields */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
             <div>
               <label className="block font-bold text-[#171318] mb-1">Full Legal Name *</label>
@@ -602,7 +606,6 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
             </div>
           </div>
 
-          {/* Individual Driver: Driving Licence Details */}
           {partnerType === 'individual_driver' && (
             <div className="pt-3 border-t border-gray-100 space-y-3">
               <h4 className="font-black text-[#171318]">Driving Licence Details (Required for Individual Driver)</h4>
@@ -643,7 +646,6 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
             </div>
           )}
 
-          {/* Vehicle Owner: Ownership / Authorisation */}
           {partnerType === 'vehicle_owner' && (
             <div className="pt-3 border-t border-gray-100 space-y-3">
               <h4 className="font-black text-[#171318]">Vehicle Ownership / Operator Authorisation</h4>
@@ -662,7 +664,6 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
             </div>
           )}
 
-          {/* Fleet Partner / Transporter Business Details (GST Optional!) */}
           {partnerType === 'fleet_partner' && (
             <div className="pt-3 border-t border-gray-100 space-y-3">
               <h4 className="font-black text-[#171318] flex items-center gap-1.5">
@@ -786,7 +787,7 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
             </div>
           )}
 
-          {/* Bank Account Details (Minimized storage — only last 4 digits persisted) */}
+          {/* Bank Account Details */}
           <div className="pt-3 border-t border-gray-100 space-y-3">
             <h4 className="font-black text-[#171318]">
               Bank Account Details (Where Required — Stored Securely Masked)
@@ -855,7 +856,7 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
           <div>
             <h3 className="text-sm font-black text-[#171318]">Required &amp; Uploaded Partner Documents</h3>
             <p className="text-xs text-[#77717A] mt-0.5">
-              Files are stored privately (JPEG, PNG, WebP, or PDF up to 5 MB) and opened only via temporary signed links.
+              Snap a live photo with your camera or upload a file (JPEG, PNG, WebP, or PDF up to 5 MB).
             </p>
           </div>
 
@@ -921,10 +922,10 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
                             setUploadExpiryDate(uploaded?.expiry_date || '');
                             setUploadFile(null);
                           }}
-                          className="px-3 py-1.5 rounded-xl bg-[#171318] hover:bg-black text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          className="px-3 py-1.5 rounded-xl bg-[#171318] hover:bg-black text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                         >
-                          <Upload className="w-3.5 h-3.5" />
-                          {uploaded ? 'Re-upload / Update' : 'Upload Document'}
+                          <Camera className="w-3.5 h-3.5" />
+                          {uploaded ? 'Re-upload / Snap' : 'Snap or Upload'}
                         </button>
                       </div>
                     </div>
@@ -958,7 +959,6 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
             </button>
           </div>
 
-          {/* Quick Import Existing Fleet Vehicles */}
           {data?.legacyVehiclesAvailableToImport &&
             data.legacyVehiclesAvailableToImport.some(
               (lv) => !vehicles.some((v) => v.registration_number === lv.registrationNumber.replace(/[^A-Z0-9]/gi, '').toUpperCase())
@@ -1086,8 +1086,8 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
                               }}
                               className="px-2.5 py-1 rounded-lg bg-[#171318] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                             >
-                              <Upload className="w-3 h-3" />
-                              {doc ? 'Re-upload' : 'Upload'}
+                              <Camera className="w-3 h-3" />
+                              {doc ? 'Re-upload' : 'Snap / Upload'}
                             </button>
                           </div>
                         </div>
@@ -1130,7 +1130,7 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
         </div>
       )}
 
-      {/* Upload Document Modal */}
+      {/* Upload Document Modal (with Live Camera + File Picker) */}
       {uploadTarget && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <form
@@ -1143,7 +1143,7 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
                 <X className="w-4 h-4 text-gray-400" />
               </button>
             </div>
-            <div className="p-5 space-y-3 text-xs">
+            <div className="p-5 space-y-3.5 text-xs">
               <div>
                 <label className="block font-bold mb-1">Document / Policy / Registration Number</label>
                 <input
@@ -1164,14 +1164,51 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
                 />
               </div>
               <div>
-                <label className="block font-bold mb-1">Select File (JPEG, PNG, WebP or PDF — Max 5 MB) *</label>
+                <label className="block font-bold mb-1.5">Capture Live Photo or Choose File (Max 5 MB) *</label>
+
+                {/* Hidden direct camera input */}
                 <input
+                  ref={cameraInputRef}
                   type="file"
-                  required
+                  accept="image/*"
+                  capture={isSelfieTarget ? 'user' : 'environment'}
+                  onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
+                  className="hidden"
+                />
+
+                {/* Hidden gallery/PDF file input */}
+                <input
+                  ref={fileInputRef}
+                  type="file"
                   accept="image/jpeg,image/png,image/webp,application/pdf"
                   onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-gray-50"
+                  className="hidden"
                 />
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => cameraInputRef.current?.click()}
+                    className="px-3 py-2.5 rounded-xl bg-[#FFF0F6] border border-[#E83E83]/40 text-[#E83E83] font-black flex items-center justify-center gap-1.5 hover:bg-[#ffe3ef] cursor-pointer"
+                  >
+                    <Camera className="w-4 h-4" />
+                    Take Live Photo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-3 py-2.5 rounded-xl bg-gray-100 border border-gray-300 text-[#171318] font-bold flex items-center justify-center gap-1.5 hover:bg-gray-200 cursor-pointer"
+                  >
+                    <FolderOpen className="w-4 h-4" />
+                    Gallery / PDF
+                  </button>
+                </div>
+
+                {uploadFile && (
+                  <p className="mt-2 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                    Selected: {uploadFile.name} ({(uploadFile.size / 1024).toFixed(0)} KB)
+                  </p>
+                )}
               </div>
             </div>
             <div className="px-5 py-3.5 border-t border-gray-100 flex justify-end gap-2">
@@ -1188,7 +1225,7 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
                 className="px-4 py-2 rounded-xl bg-[#E83E83] text-white text-xs font-black disabled:opacity-50 flex items-center gap-1.5"
               >
                 {uploading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Upload Securely
+                Upload to Google Drive
               </button>
             </div>
           </form>
@@ -1327,7 +1364,7 @@ export const PartnerVerificationDocumentsPanel: React.FC<PartnerVerificationDocu
             <div className="px-5 py-3.5 border-b border-gray-200 flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-bold text-[#171318]">
                 <FileCheck2 className="w-4 h-4 text-[#E83E83]" />
-                <span>{viewerModal.fileName} (Temporary Private Signed Link)</span>
+                <span>{viewerModal.fileName} (Google Drive Document)</span>
               </div>
               <button type="button" onClick={() => setViewerModal(null)}>
                 <X className="w-5 h-5 text-gray-500" />

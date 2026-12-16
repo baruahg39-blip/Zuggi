@@ -34,6 +34,7 @@ const NO_BODY_STATUS_CODES = new Set<number>([101, 204, 205, 304]);
  * `sanitizeProcessEnvVars()` so all server modules read clean values.
  */
 function syncEnvToProcessEnv(env: WorkerEnv): void {
+  (globalThis as any).__ZUGGI_D1_DB__ = env.DB || null;
   const procEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } })
     .process?.env;
   if (!procEnv) return;

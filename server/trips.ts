@@ -14,15 +14,20 @@ import {
   VEHICLE_NUMBER_FORMAT_ERROR
 } from './vehicleNumber.js';
 
-// Runtime HMAC secret for trip tracking tokens: uses env var when configured,
-// otherwise generates a fresh cryptographically random key per server instance.
-const TRACKING_TOKEN_HMAC_SECRET =
-  (process.env.TRACKING_TOKEN_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+// Lazily resolved runtime HMAC secret for trip tracking tokens: uses env var when configured,
+// otherwise generates a cryptographically random key on first request (never in global scope).
+let cachedTrackingTokenHmacSecret: string | null = null;
+function getTrackingTokenHmacSecret(): string {
+  if (cachedTrackingTokenHmacSecret) return cachedTrackingTokenHmacSecret;
+  const envSecret = (process.env.TRACKING_TOKEN_SECRET || '').trim();
+  cachedTrackingTokenHmacSecret = envSecret || crypto.randomBytes(32).toString('hex');
+  return cachedTrackingTokenHmacSecret;
+}
 
 function generateTripTrackingToken(tripId: string, context: string): string {
   const entropy = crypto.randomBytes(20).toString('hex');
   const digest = crypto
-    .createHmac('sha256', TRACKING_TOKEN_HMAC_SECRET)
+    .createHmac('sha256', getTrackingTokenHmacSecret())
     .update(`${tripId}_${context}_${Date.now()}_${entropy}`)
     .digest('hex')
     .slice(0, 32);
@@ -224,11 +229,16 @@ const seedDrivers: DriverRecord[] = [
 seedVehicles.forEach((v) => vehiclesDb.set(v.id, v));
 seedDrivers.forEach((d) => driversDb.set(d.id, d));
 
-// Seed Demo Trips (Guwahati to Dibrugarh, etc.)
-const defaultTrip1: TripRecord = {
-  id: 'trip_demo_01',
-  load_id: 'load_tea_dib_01',
-  assigned_vehicle_id: 'veh_01',
+// Lazily seed Demo Trips on first request (avoids calling crypto.randomBytes / Date.now in Cloudflare Workers global scope)
+let demoTripsSeeded = false;
+function ensureDemoTripsSeeded(): void {
+  if (demoTripsSeeded) return;
+  demoTripsSeeded = true;
+
+  const defaultTrip1: TripRecord = {
+    id: 'trip_demo_01',
+    load_id: 'load_tea_dib_01',
+    assigned_vehicle_id: 'veh_01',
   assigned_driver_id: 'drv_01',
   status: 'IN_TRANSIT',
   tracking_token: generateTripTrackingToken('trip_demo_01', 'seed_veh_01_drv_01'),
@@ -370,10 +380,11 @@ const defaultTrip1: TripRecord = {
   ]
 };
 
-tripsDb.set(defaultTrip1.id, defaultTrip1);
-// Also key by load_id and seeded booking_01 so lookups work interchangeably
-tripsDb.set(defaultTrip1.load_id, defaultTrip1);
-tripsDb.set('booking_01', defaultTrip1);
+  tripsDb.set(defaultTrip1.id, defaultTrip1);
+  // Also key by load_id and seeded booking_01 so lookups work interchangeably
+  tripsDb.set(defaultTrip1.load_id, defaultTrip1);
+  tripsDb.set('booking_01', defaultTrip1);
+}
 
 const DEFAULT_TRIP_GEOFENCE_CONFIG: GeofenceConfigRecord = {
   pickupRadiusMeters: 500,
@@ -632,6 +643,10 @@ async function dispatchDriverTripSms(driverPhone: string, _driverName: string, t
 }
 
 export const tripsRouter = express.Router();
+tripsRouter.use((_req, _res, next) => {
+  ensureDemoTripsSeeded();
+  next();
+});
 
 function constantTimeTokenMatch(provided: string | null | undefined, expected: string | null | undefined): boolean {
   const a = String(provided || '').trim();

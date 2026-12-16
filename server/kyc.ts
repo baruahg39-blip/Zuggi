@@ -1,7 +1,7 @@
 import express from 'express';
 import crypto from 'crypto';
-import rateLimit from 'express-rate-limit';
 import { GoogleGenAI, Type } from '@google/genai';
+import { createLazyRateLimiter } from './security.js';
 import {
   getSupabaseClient,
   findSupabaseUserById,
@@ -222,7 +222,7 @@ export interface KycNotificationItem {
 // Rate Limiters & File Validation Constants
 // =============================================================================
 
-const kycWriteRateLimiter = rateLimit({
+const kycWriteRateLimiter = createLazyRateLimiter({
   windowMs: 60 * 1000,
   limit: 40,
   standardHeaders: 'draft-7',
@@ -235,9 +235,15 @@ const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024; // 5 MB
 const STORAGE_BUCKET = (process.env.KYC_STORAGE_BUCKET || 'partner-kyc-documents').trim() || 'partner-kyc-documents';
 const SIGNED_URL_TTL_SECONDS = 300; // 5 minutes short-lived private viewing link
 
-// Ephemeral HMAC key for in-memory signed blob viewing fallback (never in .env.example)
-const BLOB_SIGNING_SECRET =
-  (process.env.SESSION_TOKEN_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+// Lazily resolved HMAC key for in-memory signed blob viewing fallback
+// (avoids calling crypto.randomBytes() in global scope on Cloudflare Workers)
+let cachedBlobSigningSecret: string | null = null;
+function getBlobSigningSecret(): string {
+  if (cachedBlobSigningSecret) return cachedBlobSigningSecret;
+  const envSecret = (process.env.SESSION_TOKEN_SECRET || '').trim();
+  cachedBlobSigningSecret = envSecret || crypto.randomBytes(32).toString('hex');
+  return cachedBlobSigningSecret;
+}
 
 // =============================================================================
 // Dual-Layer Persistence (Native Supabase Tables + Resilient In-Memory Fallback)
@@ -437,7 +443,7 @@ function decodeBase64Upload(
 function signBlobViewToken(storagePath: string, viewerId: string): string {
   const exp = Math.floor(Date.now() / 1000) + SIGNED_URL_TTL_SECONDS;
   const payload = Buffer.from(JSON.stringify({ p: storagePath, v: viewerId, exp })).toString('base64url');
-  const sig = crypto.createHmac('sha256', BLOB_SIGNING_SECRET).update(payload).digest('base64url');
+  const sig = crypto.createHmac('sha256', getBlobSigningSecret()).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
 
@@ -445,7 +451,7 @@ function verifyBlobViewToken(token: string): { storagePath: string; viewerId: st
   const parts = String(token || '').split('.');
   if (parts.length !== 2) return null;
   const [payload, sig] = parts;
-  const expected = crypto.createHmac('sha256', BLOB_SIGNING_SECRET).update(payload).digest('base64url');
+  const expected = crypto.createHmac('sha256', getBlobSigningSecret()).update(payload).digest('base64url');
   const a = Buffer.from(sig);
   const b = Buffer.from(expected);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
@@ -2368,7 +2374,7 @@ const ALLOWED_OCR_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'app
 const MAX_OCR_DECODED_BYTES = 5 * 1024 * 1024; // 5 MB
 const MAX_OCR_MULTIPART_BYTES = 7 * 1024 * 1024; // 7 MB raw stream ceiling
 
-const kycOcrRateLimiter = rateLimit({
+const kycOcrRateLimiter = createLazyRateLimiter({
   windowMs: 5 * 60 * 1000,
   max: 30,
   standardHeaders: true,

@@ -15,9 +15,9 @@ import {
   isValidVehicleNumber,
   VEHICLE_NUMBER_FORMAT_ERROR
 } from './vehicleNumber.js';
-import rateLimit from 'express-rate-limit';
+import { createLazyRateLimiter } from './security.js';
 
-const trustActionRateLimiter = rateLimit({
+const trustActionRateLimiter = createLazyRateLimiter({
   windowMs: 60 * 1000,
   limit: 25,
   standardHeaders: 'draft-7',

@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
-import rateLimit from 'express-rate-limit';
+import { createLazyRateLimiter } from './security.js';
 import {
   getSupabaseClient,
   findSupabaseBookingById,
@@ -219,7 +219,7 @@ export interface CommissionNotificationItem {
   createdAt: string;
 }
 
-const commissionActionRateLimiter = rateLimit({
+const commissionActionRateLimiter = createLazyRateLimiter({
   windowMs: 60 * 1000,
   limit: 30,
   standardHeaders: 'draft-7',

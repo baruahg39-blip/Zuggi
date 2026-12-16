@@ -12,7 +12,7 @@
 
 import express from 'express';
 import { importPKCS8, SignJWT } from 'jose';
-import rateLimit from 'express-rate-limit';
+import { createLazyRateLimiter } from './security.js';
 import {
   verifyUserTokenFromReq,
   verifyAdminTokenFromReq,
@@ -184,8 +184,8 @@ async function sendFcmV1Message(
   };
 }
 
-// Rate limiter to prevent push notification abuse
-const notifyRateLimiter = rateLimit({
+// Rate limiter to prevent push notification abuse (lazily initialized per request for Cloudflare Workers)
+const notifyRateLimiter = createLazyRateLimiter({
   windowMs: 60 * 1000,
   max: 60,
   standardHeaders: true,

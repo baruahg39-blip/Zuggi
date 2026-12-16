@@ -1,7 +1,8 @@
 import crypto from 'crypto';
 import express from 'express';
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { type Options, type Store, type ClientRateLimitInfo } from 'express-rate-limit';
+import { IS_CLOUDFLARE_WORKER } from './env.js';
 
 // Extend Express Request to carry a per-request correlation ID
 declare global {
@@ -474,8 +475,78 @@ function createRateLimitHandler(message: string) {
   };
 }
 
+/**
+ * Timer-free in-memory Store for `express-rate-limit` on Cloudflare Workers.
+ * Avoids `setInterval()` completely (disallowed in global scope and unsafe in Workers isolates)
+ * while lazily pruning expired keys inside request handlers.
+ */
+class WorkerSafeMemoryStore implements Store {
+  localKeys = true;
+  private windowMs = 60_000;
+  private hits = new Map<string, { totalHits: number; resetTimeMs: number }>();
+
+  init(options: Options): void {
+    this.windowMs = options.windowMs;
+  }
+
+  increment(key: string): ClientRateLimitInfo {
+    const now = Date.now();
+    if (this.hits.size > 500) {
+      for (const [k, entry] of this.hits.entries()) {
+        if (entry.resetTimeMs <= now) {
+          this.hits.delete(k);
+        }
+      }
+    }
+    const existing = this.hits.get(key);
+    if (!existing || existing.resetTimeMs <= now) {
+      const resetTimeMs = now + this.windowMs;
+      this.hits.set(key, { totalHits: 1, resetTimeMs });
+      return { totalHits: 1, resetTime: new Date(resetTimeMs) };
+    }
+    existing.totalHits += 1;
+    return { totalHits: existing.totalHits, resetTime: new Date(existing.resetTimeMs) };
+  }
+
+  decrement(key: string): void {
+    const existing = this.hits.get(key);
+    if (existing && existing.totalHits > 0) {
+      existing.totalHits -= 1;
+    }
+  }
+
+  resetKey(key: string): void {
+    this.hits.delete(key);
+  }
+}
+
+/**
+ * Lazily creates an `express-rate-limit` middleware on the first request so no timers
+ * or stores are ever constructed at module import time (required by Cloudflare Workers).
+ */
+export function createLazyRateLimiter(options: Partial<Options>): express.RequestHandler {
+  let instance: express.RequestHandler | null = null;
+  return (req, res, next) => {
+    if (!instance) {
+      const validateOpt =
+        options.validate === false
+          ? false
+          : {
+              ...(typeof options.validate === 'object' ? options.validate : {}),
+              creationStack: false
+            };
+      instance = rateLimit(
+        IS_CLOUDFLARE_WORKER && !options.store
+          ? { ...options, store: new WorkerSafeMemoryStore(), validate: validateOpt }
+          : { ...options, validate: validateOpt }
+      );
+    }
+    return instance(req, res, next);
+  };
+}
+
 // Login endpoints: max 5 attempts per minute per IP
-export const loginRateLimiter = rateLimit({
+export const loginRateLimiter = createLazyRateLimiter({
   windowMs: 60 * 1000,
   limit: 5,
   standardHeaders: 'draft-7',
@@ -484,7 +555,7 @@ export const loginRateLimiter = rateLimit({
 });
 
 // Password / passcode reset endpoints: max 3 attempts per hour per IP
-export const passwordResetRateLimiter = rateLimit({
+export const passwordResetRateLimiter = createLazyRateLimiter({
   windowMs: 60 * 60 * 1000,
   limit: 3,
   standardHeaders: 'draft-7',
@@ -493,7 +564,7 @@ export const passwordResetRateLimiter = rateLimit({
 });
 
 // OTP send/verify, signup passcode setup & account deletion: max 5 attempts per minute per IP
-export const authActionRateLimiter = rateLimit({
+export const authActionRateLimiter = createLazyRateLimiter({
   windowMs: 60 * 1000,
   limit: 5,
   standardHeaders: 'draft-7',
@@ -510,7 +581,7 @@ export const conditionalResetOtpRateLimiter: express.RequestHandler = (req, res,
 };
 
 // Lightweight authenticated presence heartbeat: max 40 pings per 10 minutes per IP
-export const heartbeatRateLimiter = rateLimit({
+export const heartbeatRateLimiter = createLazyRateLimiter({
   windowMs: 10 * 60 * 1000,
   limit: 40,
   standardHeaders: 'draft-7',

@@ -10,6 +10,9 @@ const isSameOriginServerHost =
   (import.meta.env.DEV ||
     window.location.hostname === 'localhost' ||
     window.location.hostname === '127.0.0.1' ||
+    window.location.hostname === 'zuggi.in' ||
+    window.location.hostname.endsWith('.zuggi.in') ||
+    window.location.hostname.endsWith('.workers.dev') ||
     window.location.hostname.endsWith('.run.app') ||
     window.location.hostname.endsWith('.onrender.com'));
 

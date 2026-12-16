@@ -1,4 +1,4 @@
-import './server/env.js';
+import { IS_CLOUDFLARE_WORKER } from './server/env.js';
 import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -81,13 +81,16 @@ import {
   heartbeatRateLimiter
 } from './server/security.js';
 
-// Refuse to start in production if critical environment variables or DB TLS checks fail
-validateEnvironmentConfig();
+// Refuse to start in Node.js if critical environment variables or DB TLS checks fail
+// (In Cloudflare Workers, env bindings are synced per-request in worker.ts before dispatch)
+if (!IS_CLOUDFLARE_WORKER) {
+  validateEnvironmentConfig();
+}
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __filename = !IS_CLOUDFLARE_WORKER && import.meta.url ? fileURLToPath(import.meta.url) : '';
+const __dirname = __filename ? path.dirname(__filename) : '';
 
-const app = express();
+export const app = express();
 const port = IS_PRODUCTION ? (Number(process.env.PORT) || 3000) : 3000;
 
 // Trust first reverse-proxy hop (Cloud Run / Nginx) for accurate per-IP rate limiting
@@ -109,35 +112,39 @@ app.use(express.json({
   }
 }));
 
-// Explicit, reliable endpoints for Web App Manifest with correct MIME type
-const serveManifest = (fileName: string) => (req: express.Request, res: express.Response) => {
-  const host = (req.headers.host || '').toLowerCase();
-  const isPartnerHost = host.startsWith('partner.') || host.startsWith('driver.');
-  const resolvedFile = fileName === 'manifest.json' && isPartnerHost ? 'driver-manifest.json' : fileName;
-  res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Cache-Control', 'public, max-age=3600');
-  res.sendFile(path.resolve(__dirname, 'public', resolvedFile));
-};
+// Explicit, reliable endpoints for Web App Manifest with correct MIME type (Node.js only; Workers serve via env.ASSETS)
+if (!IS_CLOUDFLARE_WORKER) {
+  const serveManifest = (fileName: string) => (req: express.Request, res: express.Response) => {
+    const host = (req.headers.host || '').toLowerCase();
+    const isPartnerHost = host.startsWith('partner.') || host.startsWith('driver.');
+    const resolvedFile = fileName === 'manifest.json' && isPartnerHost ? 'driver-manifest.json' : fileName;
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.sendFile(path.resolve(__dirname, 'public', resolvedFile));
+  };
 
-app.get('/manifest.json', serveManifest('manifest.json'));
-app.get('/manifest.webmanifest', serveManifest('manifest.json'));
-app.get('/driver-manifest.json', serveManifest('driver-manifest.json'));
-app.get('/manifest-partner.json', serveManifest('driver-manifest.json'));
-app.get('/partner-manifest.json', serveManifest('partner-manifest.json'));
+  app.get('/manifest.json', serveManifest('manifest.json'));
+  app.get('/manifest.webmanifest', serveManifest('manifest.json'));
+  app.get('/driver-manifest.json', serveManifest('driver-manifest.json'));
+  app.get('/manifest-partner.json', serveManifest('driver-manifest.json'));
+  app.get('/partner-manifest.json', serveManifest('partner-manifest.json'));
+}
 
 // Dedicated Driver & Fleet App alias route redirecting cleanly to /partner
 app.get(['/driver-app', '/driver-app/*'], (_req, res) => {
   return res.redirect(302, '/partner');
 });
 
-// Serve Firebase Cloud Messaging background Service Worker with exact JS MIME and no-cache headers
-app.get('/firebase-messaging-sw.js', (_req, res) => {
-  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-  res.setHeader('Service-Worker-Allowed', '/');
-  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-  return res.sendFile(path.resolve(__dirname, 'public', 'firebase-messaging-sw.js'));
-});
+// Serve Firebase Cloud Messaging background Service Worker with exact JS MIME and no-cache headers (Node.js only)
+if (!IS_CLOUDFLARE_WORKER) {
+  app.get('/firebase-messaging-sw.js', (_req, res) => {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Service-Worker-Allowed', '/');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    return res.sendFile(path.resolve(__dirname, 'public', 'firebase-messaging-sw.js'));
+  });
+}
 
 // Mount Firebase Cloud Messaging (FCM) Web Push Notification routes
 app.use('/api/notify', fcmRouter);
@@ -167,9 +174,11 @@ app.get('/.well-known/assetlinks.json', (_req, res) => {
     ]);
   }
 
-  const staticAssetLinksPath = path.resolve(__dirname, 'public', '.well-known', 'assetlinks.json');
-  if (fs.existsSync(staticAssetLinksPath)) {
-    return res.sendFile(staticAssetLinksPath);
+  if (!IS_CLOUDFLARE_WORKER) {
+    const staticAssetLinksPath = path.resolve(__dirname, 'public', '.well-known', 'assetlinks.json');
+    if (fs.existsSync(staticAssetLinksPath)) {
+      return res.sendFile(staticAssetLinksPath);
+    }
   }
 
   return res.json([
@@ -184,32 +193,33 @@ app.get('/.well-known/assetlinks.json', (_req, res) => {
   ]);
 });
 
-// Explicit endpoint for Service Worker with correct MIME type and scope header
-app.get('/sw.js', (_req, res) => {
-  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-  res.setHeader('Service-Worker-Allowed', '/');
-  res.setHeader('Cache-Control', 'no-cache');
-  res.sendFile(path.resolve(__dirname, 'public', 'sw.js'));
-});
+// Explicit endpoint for Service Worker & public static files (Node.js only; Cloudflare Workers serve via env.ASSETS)
+if (!IS_CLOUDFLARE_WORKER) {
+  app.get('/sw.js', (_req, res) => {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Service-Worker-Allowed', '/');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.resolve(__dirname, 'public', 'sw.js'));
+  });
 
-// Serve public static assets (PWA icons, apple touch icon, SVG) while allowing dynamic /robots.txt and /sitemap*.xml routes
-const publicStaticMiddleware = express.static(path.resolve(__dirname, 'public'), {
-  dotfiles: 'allow',
-  setHeaders: (res, filePath) => {
-    const base = path.basename(filePath).toLowerCase();
-    if (base === 'assetlinks.json') {
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    } else if (base.includes('manifest') || filePath.endsWith('.webmanifest')) {
-      res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+  const publicStaticMiddleware = express.static(path.resolve(__dirname, 'public'), {
+    dotfiles: 'allow',
+    setHeaders: (res, filePath) => {
+      const base = path.basename(filePath).toLowerCase();
+      if (base === 'assetlinks.json') {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      } else if (base.includes('manifest') || filePath.endsWith('.webmanifest')) {
+        res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+      }
     }
-  }
-});
-app.use((req, res, next) => {
-  if (req.path === '/robots.txt' || req.path === '/sitemap.xml' || req.path === '/sitemap-freight.xml') {
-    return next();
-  }
-  return publicStaticMiddleware(req, res, next);
-});
+  });
+  app.use((req, res, next) => {
+    if (req.path === '/robots.txt' || req.path === '/sitemap.xml' || req.path === '/sitemap-freight.xml') {
+      return next();
+    }
+    return publicStaticMiddleware(req, res, next);
+  });
+}
 
 function normalizeIndianE164(raw: unknown): string {
   const cleaned = String(raw || '').replace(/['"\s\-()]/g, '').trim();
@@ -2721,9 +2731,47 @@ function applyPartnerManifestIfNeeded(req: express.Request, html: string): strin
     );
 }
 
-// Mount Vite or serve static files with dynamic server-side SEO & JSON-LD injection
-if (process.env.NODE_ENV !== 'production') {
-  const { createServer: createViteServer } = await import('vite');
+// Mount Vite (Node dev), serve dist static files (Node prod), or serve SSR-injected HTML via globalThis.__ZUGGI_INDEX_HTML__ (Cloudflare Workers)
+if (IS_CLOUDFLARE_WORKER) {
+  app.get('*', async (req, res) => {
+    const pathname = getRequestPathname(req);
+    // Never fall back to HTML for missing /assets/* or static file extensions
+    if (pathname.startsWith('/assets/') || !isHtmlPageRequest(req)) {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(404).send('Not Found');
+    }
+
+    const template = String((globalThis as { __ZUGGI_INDEX_HTML__?: string }).__ZUGGI_INDEX_HTML__ || '');
+    if (!template) {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      return res.status(503).send('Application HTML template unavailable.');
+    }
+
+    try {
+      const listings = await fetchPublicFreightCatalog();
+      const seo = resolveRouteSeo(pathname, CANONICAL_BASE_URL, listings);
+      const html = applyPartnerManifestIfNeeded(req, injectSeoIntoHtml(template, seo));
+      const status = seo.httpStatus || 200;
+      res.status(status);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader(
+        'Cache-Control',
+        status === 404 ? 'no-store' : 'public, max-age=0, must-revalidate'
+      );
+      return res.send(html);
+    } catch (err: any) {
+      console.error(`[Worker SSR SEO Fallback] correlationId=${req.correlationId} code=${err?.code || 'ssr_error'}`);
+      res.status(200);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+      return res.send(applyPartnerManifestIfNeeded(req, template));
+    }
+  });
+} else if (process.env.NODE_ENV !== 'production') {
+  // Use a non-literal specifier so Wrangler/esbuild never bundles dev-only Vite into the Cloudflare Worker
+  const viteSpecifier = 'vite';
+  const { createServer: createViteServer } = await import(/* @vite-ignore */ viteSpecifier);
   const vite = await createViteServer({
     server: { middlewareMode: true },
     appType: 'custom'
@@ -2792,7 +2840,12 @@ if (process.env.NODE_ENV !== 'production') {
 // Global error-handling middleware: returns generic message + correlationId (never stack traces or internals)
 app.use(globalErrorHandler);
 
-app.listen(port, '0.0.0.0', () => {
-  startEscrowAutoReleaseWorker();
-  console.info(`Zuggi Freight Server listening on port ${port} (${IS_PRODUCTION ? 'production' : 'development'})`);
-});
+// Start HTTP listener + interval worker ONLY in Node.js (Cloudflare Workers uses worker.ts fetch + scheduled handlers)
+if (!IS_CLOUDFLARE_WORKER) {
+  app.listen(port, '0.0.0.0', () => {
+    startEscrowAutoReleaseWorker();
+    console.info(`Zuggi Freight Server listening on port ${port} (${IS_PRODUCTION ? 'production' : 'development'})`);
+  });
+}
+
+export default app;

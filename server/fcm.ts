@@ -1,6 +1,9 @@
 /**
  * Zuggi Freight — Firebase Cloud Messaging (FCM) Web Push Service
- * - Initializes firebase-admin using server-side environment variables:
+ * - Uses `jose` + Web Crypto (RS256 service-account JWT -> Google OAuth2 token) +
+ *   Firebase HTTP v1 REST API (`https://fcm.googleapis.com/v1/projects/{projectId}/messages:send`)
+ *   so push notifications run natively on Cloudflare Workers and Node.js without firebase-admin/grpc/http2.
+ * - Server-side environment variables:
  *   FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY
  * - POST /api/notify/register-token : Saves authenticated user's FCM token to Supabase (zuggi_users.fcm_token)
  * - POST /api/notify/new-load       : Multicast push notification to all drivers with a registered fcm_token
@@ -8,8 +11,7 @@
  */
 
 import express from 'express';
-import { getApps, initializeApp, cert } from 'firebase-admin/app';
-import { getMessaging, type Messaging, type SendResponse } from 'firebase-admin/messaging';
+import { importPKCS8, SignJWT } from 'jose';
 import rateLimit from 'express-rate-limit';
 import {
   verifyUserTokenFromReq,
@@ -23,22 +25,34 @@ import {
   clearStaleFcmTokensInSupabase
 } from './supabase.js';
 
-const FCM_MULTICAST_BATCH_SIZE = 500;
+const GOOGLE_OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const FCM_OAUTH_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
+const FCM_CONCURRENCY_BATCH_SIZE = 20;
 
-const STALE_TOKEN_ERROR_CODES = new Set([
+const STALE_FCM_ERROR_CODES = new Set([
+  'UNREGISTERED',
+  'INVALID_ARGUMENT',
+  'NOT_FOUND',
   'messaging/registration-token-not-registered',
   'messaging/invalid-registration-token'
 ]);
 
-let fcmAdminInitialized = false;
-let fcmInitAttempted = false;
-let fcmInitError: string | null = null;
-
-function getFirebaseAdminCredentials(): {
+interface FirebaseServiceAccountCredentials {
   projectId: string;
   clientEmail: string;
   privateKey: string;
-} | null {
+}
+
+interface CachedAccessToken {
+  cacheKey: string;
+  accessToken: string;
+  expiresAtMs: number;
+}
+
+let cachedOAuthToken: CachedAccessToken | null = null;
+let cachedPrivateKeyRef: { keyText: string; cryptoKey: CryptoKey } | null = null;
+
+function getFirebaseCredentials(): FirebaseServiceAccountCredentials | null {
   const projectId = String(process.env.FIREBASE_PROJECT_ID || '').trim();
   const clientEmail = String(process.env.FIREBASE_CLIENT_EMAIL || '').trim();
   const rawPrivateKey = String(process.env.FIREBASE_PRIVATE_KEY || '').trim();
@@ -51,44 +65,123 @@ function getFirebaseAdminCredentials(): {
   return { projectId, clientEmail, privateKey };
 }
 
-export function ensureFirebaseAdminInitialized(): Messaging | null {
-  if (fcmAdminInitialized && getApps().length > 0) {
-    return getMessaging();
-  }
-
-  const creds = getFirebaseAdminCredentials();
-  if (!creds) {
-    if (!fcmInitAttempted) {
-      fcmInitAttempted = true;
-      fcmInitError = 'FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, or FIREBASE_PRIVATE_KEY not configured.';
-    }
-    return null;
-  }
-
-  try {
-    if (getApps().length === 0) {
-      initializeApp({
-        credential: cert({
-          projectId: creds.projectId,
-          clientEmail: creds.clientEmail,
-          privateKey: creds.privateKey
-        })
-      });
-    }
-    fcmAdminInitialized = true;
-    fcmInitAttempted = true;
-    fcmInitError = null;
-    return getMessaging();
-  } catch (err: any) {
-    fcmInitAttempted = true;
-    fcmInitError = err?.message || 'Failed to initialize firebase-admin';
-    console.error('[FCM Init Error]', fcmInitError);
-    return null;
-  }
+export function isFcmConfigured(): boolean {
+  return Boolean(getFirebaseCredentials());
 }
 
-export function isFcmConfigured(): boolean {
-  return Boolean(getFirebaseAdminCredentials());
+async function getFirebaseOAuthAccessToken(creds: FirebaseServiceAccountCredentials): Promise<string> {
+  const cacheKey = `${creds.projectId}:${creds.clientEmail}`;
+  const nowMs = Date.now();
+
+  if (
+    cachedOAuthToken &&
+    cachedOAuthToken.cacheKey === cacheKey &&
+    cachedOAuthToken.expiresAtMs - 60_000 > nowMs
+  ) {
+    return cachedOAuthToken.accessToken;
+  }
+
+  let signingKey: CryptoKey;
+  if (cachedPrivateKeyRef && cachedPrivateKeyRef.keyText === creds.privateKey) {
+    signingKey = cachedPrivateKeyRef.cryptoKey;
+  } else {
+    signingKey = (await importPKCS8(creds.privateKey, 'RS256')) as CryptoKey;
+    cachedPrivateKeyRef = { keyText: creds.privateKey, cryptoKey: signingKey };
+  }
+
+  const nowSec = Math.floor(nowMs / 1000);
+  const assertion = await new SignJWT({ scope: FCM_OAUTH_SCOPE })
+    .setProtectedHeader({ alg: 'RS256', typ: 'JWT' })
+    .setIssuer(creds.clientEmail)
+    .setSubject(creds.clientEmail)
+    .setAudience(GOOGLE_OAUTH_TOKEN_URL)
+    .setIssuedAt(nowSec)
+    .setExpirationTime(nowSec + 3600)
+    .sign(signingKey);
+
+  const formBody = new URLSearchParams({
+    grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+    assertion
+  });
+
+  const tokenRes = await fetch(GOOGLE_OAUTH_TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: formBody.toString()
+  });
+
+  if (!tokenRes.ok) {
+    throw new Error(`FCM OAuth token exchange failed (HTTP ${tokenRes.status}).`);
+  }
+
+  const tokenJson = (await tokenRes.json().catch(() => null)) as {
+    access_token?: string;
+    expires_in?: number;
+  } | null;
+
+  const accessToken = String(tokenJson?.access_token || '').trim();
+  if (!accessToken) {
+    throw new Error('FCM OAuth token exchange returned an empty access_token.');
+  }
+
+  const expiresInSec = Math.max(120, Number(tokenJson?.expires_in) || 3600);
+  cachedOAuthToken = {
+    cacheKey,
+    accessToken,
+    expiresAtMs: nowMs + expiresInSec * 1000
+  };
+
+  return accessToken;
+}
+
+interface FcmHttpV1SendResult {
+  success: boolean;
+  messageId?: string;
+  errorCode?: string;
+  isStaleToken?: boolean;
+}
+
+async function sendFcmV1Message(
+  creds: FirebaseServiceAccountCredentials,
+  accessToken: string,
+  message: Record<string, unknown>
+): Promise<FcmHttpV1SendResult> {
+  const endpoint = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(creds.projectId)}/messages:send`;
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json; charset=utf-8'
+    },
+    body: JSON.stringify({ message })
+  });
+
+  const payload = (await response.json().catch(() => null)) as any;
+
+  if (response.ok) {
+    return {
+      success: true,
+      messageId: String(payload?.name || '')
+    };
+  }
+
+  const details: any[] = Array.isArray(payload?.error?.details) ? payload.error.details : [];
+  const fcmDetailCode = details
+    .map((d) => String(d?.errorCode || '').trim())
+    .find(Boolean);
+  const statusCode = String(payload?.error?.status || '').trim();
+  const errorCode = fcmDetailCode || statusCode || `HTTP_${response.status}`;
+  const isStaleToken =
+    STALE_FCM_ERROR_CODES.has(errorCode) ||
+    response.status === 404 ||
+    (fcmDetailCode === 'UNREGISTERED');
+
+  return {
+    success: false,
+    errorCode,
+    isStaleToken
+  };
 }
 
 // Rate limiter to prevent push notification abuse
@@ -160,7 +253,7 @@ fcmRouter.post('/register-token', async (req, res) => {
  * POST /api/notify/new-load
  * Accepts: { loadId, pickupCity, dropCity, vehicleType, freightAmount }
  * Fetches fcm_token of all drivers from Supabase where fcm_token IS NOT NULL,
- * and sends a multicast push notification:
+ * and sends push notifications via Firebase HTTP v1 REST API:
  *   Title: "Naya Load: [pickupCity] se [dropCity]"
  *   Body:  "[vehicleType] | ₹[freightAmount]"
  */
@@ -191,13 +284,13 @@ fcmRouter.post('/new-load', async (req, res) => {
     });
   }
 
-  const messaging = ensureFirebaseAdminInitialized();
-  if (!messaging) {
+  const creds = getFirebaseCredentials();
+  if (!creds) {
     return res.status(202).json({
       success: false,
       configured: false,
       sentCount: 0,
-      message: fcmInitError || 'Firebase Admin FCM credentials are not configured on the server yet.'
+      message: 'FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, or FIREBASE_PRIVATE_KEY not configured.'
     });
   }
 
@@ -213,6 +306,7 @@ fcmRouter.post('/new-load', async (req, res) => {
       });
     }
 
+    const accessToken = await getFirebaseOAuthAccessToken(creds);
     const title = `Naya Load: ${pickupCity} se ${dropCity}`;
     const formattedAmount = formatFreightInr(rawFreightAmount);
     const body = `${vehicleType} | ₹${formattedAmount}`;
@@ -221,44 +315,47 @@ fcmRouter.post('/new-load', async (req, res) => {
     let failureCount = 0;
     const staleTokens: string[] = [];
 
-    for (let i = 0; i < tokens.length; i += FCM_MULTICAST_BATCH_SIZE) {
-      const batchTokens = tokens.slice(i, i + FCM_MULTICAST_BATCH_SIZE);
-      const response = await messaging.sendEachForMulticast({
-        tokens: batchTokens,
-        notification: {
-          title,
-          body
-        },
-        data: {
-          type: 'new_load',
-          loadId,
-          pickupCity,
-          dropCity,
-          vehicleType,
-          freightAmount: String(rawFreightAmount ?? ''),
-          url: '/partner?view=find_loads'
-        },
-        webpush: {
-          notification: {
-            title,
-            body,
-            icon: '/pwa-192x192.png',
-            badge: '/favicon-48x48.png',
-            tag: `zuggi-load-${loadId}`,
-            requireInteraction: true
-          },
-          fcmOptions: {
-            link: '/partner?view=find_loads'
+    for (let i = 0; i < tokens.length; i += FCM_CONCURRENCY_BATCH_SIZE) {
+      const batchTokens = tokens.slice(i, i + FCM_CONCURRENCY_BATCH_SIZE);
+      const results = await Promise.all(
+        batchTokens.map((token) =>
+          sendFcmV1Message(creds, accessToken, {
+            token,
+            notification: { title, body },
+            data: {
+              type: 'new_load',
+              loadId,
+              pickupCity,
+              dropCity,
+              vehicleType,
+              freightAmount: String(rawFreightAmount ?? ''),
+              url: '/partner?view=find_loads'
+            },
+            webpush: {
+              notification: {
+                title,
+                body,
+                icon: '/pwa-192x192.png',
+                badge: '/favicon-48x48.png',
+                tag: `zuggi-load-${loadId}`,
+                requireInteraction: true
+              },
+              fcm_options: {
+                link: '/partner?view=find_loads'
+              }
+            }
+          }).catch(() => ({ success: false, errorCode: 'NETWORK_ERROR' } as FcmHttpV1SendResult))
+        )
+      );
+
+      results.forEach((resp, idx) => {
+        if (resp.success) {
+          successCount += 1;
+        } else {
+          failureCount += 1;
+          if (resp.isStaleToken) {
+            staleTokens.push(batchTokens[idx]);
           }
-        }
-      });
-
-      successCount += response.successCount;
-      failureCount += response.failureCount;
-
-      response.responses.forEach((resp: SendResponse, idx: number) => {
-        if (!resp.success && resp.error?.code && STALE_TOKEN_ERROR_CODES.has(resp.error.code)) {
-          staleTokens.push(batchTokens[idx]);
         }
       });
     }
@@ -286,7 +383,7 @@ fcmRouter.post('/new-load', async (req, res) => {
 /**
  * POST /api/notify/load-status
  * Accepts: { targetUserId, title, body, loadId }
- * Fetches fcm_token of targetUserId from Supabase and sends a push notification.
+ * Fetches fcm_token of targetUserId from Supabase and sends a push notification via FCM HTTP v1.
  */
 fcmRouter.post('/load-status', async (req, res) => {
   if (!isCsrfSafeMutation(req)) {
@@ -336,13 +433,13 @@ fcmRouter.post('/load-status', async (req, res) => {
     }
   }
 
-  const messaging = ensureFirebaseAdminInitialized();
-  if (!messaging) {
+  const creds = getFirebaseCredentials();
+  if (!creds) {
     return res.status(202).json({
       success: false,
       configured: false,
       sent: false,
-      message: fcmInitError || 'Firebase Admin FCM credentials are not configured on the server yet.'
+      message: 'FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, or FIREBASE_PRIVATE_KEY not configured.'
     });
   }
 
@@ -357,12 +454,10 @@ fcmRouter.post('/load-status', async (req, res) => {
       });
     }
 
-    const messageId = await messaging.send({
+    const accessToken = await getFirebaseOAuthAccessToken(creds);
+    const sendResult = await sendFcmV1Message(creds, accessToken, {
       token,
-      notification: {
-        title,
-        body
-      },
+      notification: { title, body },
       data: {
         type: 'load_status',
         loadId: loadId || '',
@@ -377,29 +472,36 @@ fcmRouter.post('/load-status', async (req, res) => {
           badge: '/favicon-48x48.png',
           tag: loadId ? `zuggi-status-${loadId}` : 'zuggi-load-status'
         },
-        fcmOptions: {
+        fcm_options: {
           link: '/'
         }
       }
     });
 
+    if (!sendResult.success) {
+      if (sendResult.isStaleToken) {
+        void clearStaleFcmTokensInSupabase([token]);
+        return res.json({
+          success: true,
+          configured: true,
+          sent: false,
+          message: 'Expired push token cleared.'
+        });
+      }
+      console.error('[FCM Load Status Error]', sendResult.errorCode || 'fcm_send_error');
+      return res.status(500).json({
+        success: false,
+        message: 'Failed to send load status push notification.'
+      });
+    }
+
     return res.json({
       success: true,
       configured: true,
       sent: true,
-      messageId
+      messageId: sendResult.messageId || ''
     });
   } catch (err: any) {
-    if (err?.code && STALE_TOKEN_ERROR_CODES.has(err.code)) {
-      const stale = await getUserFcmTokenFromSupabase(targetUserId);
-      if (stale) void clearStaleFcmTokensInSupabase([stale]);
-      return res.json({
-        success: true,
-        configured: true,
-        sent: false,
-        message: 'Expired push token cleared.'
-      });
-    }
     console.error('[FCM Load Status Error]', err?.code || err?.message || 'fcm_send_error');
     return res.status(500).json({
       success: false,

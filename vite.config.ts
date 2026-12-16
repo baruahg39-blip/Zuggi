@@ -32,6 +32,7 @@ function zuggiStaticSeoPrerenderPlugin(): Plugin {
 
 export default defineConfig(() => {
   return {
+    base: '/',
     plugins: [
       react(),
       tailwindcss(),
@@ -60,6 +61,8 @@ export default defineConfig(() => {
           ],
           navigateFallback: null,
           cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
           runtimeCaching: [
             {
               urlPattern: /\.(?:png|jpg|jpeg|webp|svg|ico)$/i,
@@ -111,6 +114,22 @@ export default defineConfig(() => {
       }),
       zuggiStaticSeoPrerenderPlugin()
     ],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            // Keep react, react-dom, react/jsx-runtime, and scheduler bundled together in one stable vendor chunk
+            if (
+              id.includes('/node_modules/react/') ||
+              id.includes('/node_modules/react-dom/') ||
+              id.includes('/node_modules/scheduler/')
+            ) {
+              return 'vendor-react';
+            }
+          }
+        }
+      }
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname ?? '.')

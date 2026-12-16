@@ -61,13 +61,27 @@ export const onRequest = async (context: CfPagesContext): Promise<Response> => {
     pathname.startsWith('/api/') ||
     pathname.startsWith('/trips/') ||
     pathname.startsWith('/.well-known/') ||
-    pathname.startsWith('/assets/') ||
     pathname === '/sitemap.xml' ||
     pathname === '/sitemap-freight.xml' ||
-    pathname === '/robots.txt' ||
-    STATIC_EXT_REGEX.test(pathname)
+    pathname === '/robots.txt'
   ) {
     return next();
+  }
+
+  // Never allow missing /assets/* or static JS/CSS/media files to fall back to index.html (text/html)
+  if (pathname.startsWith('/assets/') || STATIC_EXT_REGEX.test(pathname)) {
+    const assetRes = await next();
+    const assetType = (assetRes.headers.get('content-type') || '').toLowerCase();
+    if (assetType.includes('text/html')) {
+      return new Response('Not Found', {
+        status: 404,
+        headers: {
+          'content-type': 'text/plain; charset=utf-8',
+          'cache-control': 'no-store'
+        }
+      });
+    }
+    return assetRes;
   }
 
   // Let Cloudflare Pages serve build-time pre-rendered `dist/<route>/index.html` files directly

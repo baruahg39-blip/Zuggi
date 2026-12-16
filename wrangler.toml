@@ -14,3 +14,8 @@ run_worker_first = true
 
 [triggers]
 crons = ["*/2 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "zuggi-db"
+database_id = "0913c7cb-0bb1-4443-b1be-58c646862d04"

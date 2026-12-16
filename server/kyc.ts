@@ -2674,3 +2674,76 @@ kycRouter.post('/kyc/extract-document', kycOcrRateLimiter, async (req, res) => {
     });
   }
 });
+
+// Direct Google Drive Relay Endpoint for Partner Onboarding, POD & Receipts
+kycRouter.post('/kyc/upload-drive', kycWriteRateLimiter, async (req, res) => {
+  try {
+    if (!isCsrfSafeMutation(req)) {
+      return res.status(403).json({ success: false, message: 'Cross-site request blocked.' });
+    }
+
+    const userSession = verifyUserTokenFromReq(req);
+    const isAdmin = verifyAdminTokenFromReq(req);
+    if (!userSession && !isAdmin) {
+      return res.status(401).json({ success: false, message: 'Please sign in before uploading documents.' });
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, any>;
+    const rawBase64 = String(body.base64 || '').trim();
+    const mimeType = normalizeOcrMimeType(body.mimeType || 'image/jpeg');
+    const docType = sanitizeText(body.docType || 'Partner_KYC', 48);
+    const fileName = sanitizeText(body.fileName || `ZUGGI_${Date.now()}.jpg`, 120);
+
+    if (!rawBase64) {
+      return res.status(400).json({ success: false, message: 'Document image data is required.' });
+    }
+
+    const webhookUrl = String(
+      process.env.GDRIVE_WEBHOOK_URL ||
+      'https://script.google.com/macros/s/AKfycbz_36KHWoQmY2b7FD8hFxbvrfMDjMyDmHuBGJirvf5H1LfnYZpbvPTDayxkoUwbIWYq/exec'
+    ).trim();
+
+    const dataUrl = rawBase64.startsWith('data:') ? rawBase64 : `data:${mimeType};base64,${rawBase64}`;
+
+    const driveRes = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        base64: dataUrl,
+        mimeType,
+        docType,
+        fileName
+      })
+    });
+
+    const rawText = await driveRes.text();
+    let parsed: any = {};
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return res.status(502).json({
+        success: false,
+        message: 'Google Drive script returned an invalid response. Verify Apps Script access is set to Anyone.'
+      });
+    }
+
+    if (!driveRes.ok || !parsed?.success || !parsed?.url) {
+      return res.status(502).json({
+        success: false,
+        message: parsed?.error || 'Google Drive upload failed.'
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      url: String(parsed.url),
+      fileId: parsed.fileId || undefined
+    });
+  } catch (err: any) {
+    console.error('[kyc/upload-drive] error:', err?.message || err);
+    return res.status(502).json({
+      success: false,
+      message: 'Document upload to Google Drive failed. Please try again.'
+    });
+  }
+});

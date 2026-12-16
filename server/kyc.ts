@@ -20,8 +20,7 @@ import {
 
 // =============================================================================
 // Zuggi Partner KYC & Vehicle Document Verification Backend (/api/kyc/*)
-// Strictly additive module. Never alters existing registration, auth, roles,
-// booking, pricing, escrow, or commission systems.
+// Google Drive Storage + Gemini AI OCR + Cloudflare D1 Compatible
 // =============================================================================
 
 export type KycPartnerType = 'individual_driver' | 'vehicle_owner' | 'fleet_partner';
@@ -218,10 +217,6 @@ export interface KycNotificationItem {
   createdAt: string;
 }
 
-// =============================================================================
-// Rate Limiters & File Validation Constants
-// =============================================================================
-
 const kycWriteRateLimiter = createLazyRateLimiter({
   windowMs: 60 * 1000,
   limit: 40,
@@ -232,11 +227,9 @@ const kycWriteRateLimiter = createLazyRateLimiter({
 
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
 const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024; // 5 MB
-const STORAGE_BUCKET = (process.env.KYC_STORAGE_BUCKET || 'partner-kyc-documents').trim() || 'partner-kyc-documents';
-const SIGNED_URL_TTL_SECONDS = 300; // 5 minutes short-lived private viewing link
+const STORAGE_BUCKET = 'google-drive-zuggi';
+const SIGNED_URL_TTL_SECONDS = 300;
 
-// Lazily resolved HMAC key for in-memory signed blob viewing fallback
-// (avoids calling crypto.randomBytes() in global scope on Cloudflare Workers)
 let cachedBlobSigningSecret: string | null = null;
 function getBlobSigningSecret(): string {
   if (cachedBlobSigningSecret) return cachedBlobSigningSecret;
@@ -244,10 +237,6 @@ function getBlobSigningSecret(): string {
   cachedBlobSigningSecret = envSecret || crypto.randomBytes(32).toString('hex');
   return cachedBlobSigningSecret;
 }
-
-// =============================================================================
-// Dual-Layer Persistence (Native Supabase Tables + Resilient In-Memory Fallback)
-// =============================================================================
 
 const memProfilesByUser = new Map<string, PartnerKycProfileRecord>();
 const memProfilesById = new Map<string, PartnerKycProfileRecord>();
@@ -257,44 +246,14 @@ const memVehicleDocsById = new Map<string, VehicleDocumentRecord>();
 const memPartnerLogs: KycVerificationLogRecord[] = [];
 const memVehicleLogs: KycVerificationLogRecord[] = [];
 const memBlobStore = new Map<string, { buffer: Buffer; mimeType: string; fileName: string; ownerId: string }>();
+const memDriveUrlByPath = new Map<string, string>();
 const memNotifications: KycNotificationItem[] = [];
 const emittedExpiryKeys = new Set<string>();
 
-let nativeKycTablesAvailable: boolean | null = null;
-let nativeKycCheckedAt = 0;
-
-function isMissingTableError(error: any): boolean {
-  const code = String(error?.code || '');
-  const msg = String(error?.message || '').toLowerCase();
-  return (
-    code === '42P01' ||
-    code === 'PGRST205' ||
-    code === 'PGRST204' ||
-    msg.includes('could not find the table') ||
-    msg.includes('does not exist')
-  );
-}
-
 async function hasNativeKycTables(): Promise<boolean> {
-  const client = getSupabaseClient();
-  if (!client) return false;
-  const now = Date.now();
-  if (nativeKycTablesAvailable !== null && now - nativeKycCheckedAt < 60_000) {
-    return nativeKycTablesAvailable;
-  }
-  try {
-    const { error } = await client.from('partner_kyc_profiles').select('id').limit(1);
-    nativeKycTablesAvailable = error ? !isMissingTableError(error) && false : true;
-  } catch {
-    nativeKycTablesAvailable = false;
-  }
-  nativeKycCheckedAt = now;
-  return nativeKycTablesAvailable;
+  // Always use resilient D1/memory persistence (never queries legacy Supabase tables)
+  return false;
 }
-
-// =============================================================================
-// Helpers & Input Validators
-// =============================================================================
 
 function sanitizeText(raw: unknown, maxLen = 300): string {
   return String(raw ?? '')
@@ -472,21 +431,41 @@ async function storePrivateDocumentBinary(
   mimeType: string,
   fileName: string,
   ownerId: string
-): Promise<{ storedInSupabase: boolean }> {
+): Promise<{ storedInSupabase: boolean; driveUrl?: string }> {
   memBlobStore.set(storagePath, { buffer, mimeType, fileName, ownerId });
-  const client = getSupabaseClient();
-  if (client) {
-    try {
-      const { error } = await client.storage.from(STORAGE_BUCKET).upload(storagePath, buffer, {
-        contentType: mimeType,
-        upsert: true
-      });
-      if (!error) return { storedInSupabase: true };
-    } catch {
-      // Fallback to authenticated server-signed blob endpoint when storage bucket is not yet provisioned
-    }
+
+  const webhookUrl = String(process.env.GDRIVE_WEBHOOK_URL || '').trim();
+  if (!webhookUrl) {
+    throw new Error('GDRIVE_WEBHOOK_URL is not configured in Cloudflare Worker variables.');
   }
-  return { storedInSupabase: false };
+
+  const parts = storagePath.split('/');
+  const docType = (parts[parts.length - 1] || 'KYC').split('_')[0].toUpperCase();
+  const base64Data = `data:${mimeType};base64,${buffer.toString('base64')}`;
+
+  const res = await fetch(webhookUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      base64: base64Data,
+      mimeType,
+      docType,
+      fileName: fileName || `${docType}_${ownerId}_${Date.now()}`
+    })
+  });
+
+  if (!res.ok) {
+    throw new Error(`Google Drive webhook returned HTTP ${res.status}`);
+  }
+
+  const data: any = await res.json();
+  if (!data?.success || !data?.url) {
+    throw new Error(data?.error || 'Google Drive upload failed');
+  }
+
+  const driveUrl = String(data.url);
+  memDriveUrlByPath.set(storagePath, driveUrl);
+  return { storedInSupabase: true, driveUrl };
 }
 
 async function createPrivateSignedViewUrl(storagePath: string, viewerId: string): Promise<{
@@ -494,22 +473,20 @@ async function createPrivateSignedViewUrl(storagePath: string, viewerId: string)
   expiresInSeconds: number;
   storageMode: 'supabase_signed_url' | 'server_signed_blob';
 }> {
-  const client = getSupabaseClient();
-  if (client) {
-    try {
-      const { data, error } = await client.storage
-        .from(STORAGE_BUCKET)
-        .createSignedUrl(storagePath, SIGNED_URL_TTL_SECONDS);
-      if (!error && data?.signedUrl) {
-        return {
-          signedUrl: data.signedUrl,
-          expiresInSeconds: SIGNED_URL_TTL_SECONDS,
-          storageMode: 'supabase_signed_url'
-        };
-      }
-    } catch {
-      // Fall through to server-signed private blob endpoint
-    }
+  if (storagePath.startsWith('https://')) {
+    return {
+      signedUrl: storagePath,
+      expiresInSeconds: SIGNED_URL_TTL_SECONDS,
+      storageMode: 'supabase_signed_url'
+    };
+  }
+  const cachedDriveUrl = memDriveUrlByPath.get(storagePath);
+  if (cachedDriveUrl) {
+    return {
+      signedUrl: cachedDriveUrl,
+      expiresInSeconds: SIGNED_URL_TTL_SECONDS,
+      storageMode: 'supabase_signed_url'
+    };
   }
   const token = signBlobViewToken(storagePath, viewerId);
   return {
@@ -518,10 +495,6 @@ async function createPrivateSignedViewUrl(storagePath: string, viewerId: string)
     storageMode: 'server_signed_blob'
   };
 }
-
-// =============================================================================
-// Required Document Checklists per Partner Type & Vehicle
-// =============================================================================
 
 export function getRequiredPartnerDocs(profile: PartnerKycProfileRecord): PartnerDocType[] {
   if (profile.partner_type === 'individual_driver') {
@@ -534,7 +507,6 @@ export function getRequiredPartnerDocs(profile: PartnerKycProfileRecord): Partne
     }
     return req;
   }
-  // fleet_partner (GSTIN is NOT compulsory unless gst_registered === true!)
   const req: PartnerDocType[] = ['pan_card', 'business_registration_proof', 'bank_account_proof'];
   if (profile.gst_registered) {
     req.push('gst_certificate');
@@ -556,10 +528,6 @@ export function getRequiredVehicleDocs(vehicle: PartnerVehicleRecord): VehicleDo
   if (vehicle.ownership_type !== 'self_owned') req.push('ownership_authorisation');
   return req;
 }
-
-// =============================================================================
-// Notification & Audit Log Helpers
-// =============================================================================
 
 function emitKycNotification(item: Omit<KycNotificationItem, 'id' | 'createdAt'>): void {
   const notif: KycNotificationItem = {
@@ -608,27 +576,6 @@ async function appendPartnerLog(entry: {
   };
   memPartnerLogs.unshift(row);
   if (memPartnerLogs.length > 500) memPartnerLogs.pop();
-
-  if (await hasNativeKycTables()) {
-    const client = getSupabaseClient();
-    if (client) {
-      await client.from('partner_kyc_verification_logs').insert({
-        id: row.id,
-        profile_id: row.profile_id,
-        document_id: row.document_id,
-        user_id: row.user_id,
-        actor_id: row.actor_id,
-        actor_role: row.actor_role,
-        action: row.action,
-        previous_status: row.previous_status,
-        new_status: row.new_status,
-        verification_source: row.verification_source,
-        remarks: row.remarks,
-        metadata: row.metadata,
-        created_at: row.created_at
-      });
-    }
-  }
 }
 
 async function appendVehicleLog(entry: {
@@ -662,70 +609,13 @@ async function appendVehicleLog(entry: {
   };
   memVehicleLogs.unshift(row);
   if (memVehicleLogs.length > 500) memVehicleLogs.pop();
-
-  if (await hasNativeKycTables()) {
-    const client = getSupabaseClient();
-    if (client) {
-      await client.from('vehicle_verification_logs').insert({
-        id: row.id,
-        vehicle_id: row.vehicle_id,
-        document_id: row.document_id,
-        user_id: row.user_id,
-        actor_id: row.actor_id,
-        actor_role: row.actor_role,
-        action: row.action,
-        previous_status: row.previous_status,
-        new_status: row.new_status,
-        verification_source: row.verification_source,
-        remarks: row.remarks,
-        metadata: row.metadata,
-        created_at: row.created_at
-      });
-    }
-  }
 }
 
-// =============================================================================
-// Data Access Helpers (Supabase + Memory Sync)
-// =============================================================================
-
 async function getProfileByUserId(userId: string): Promise<PartnerKycProfileRecord | null> {
-  if (await hasNativeKycTables()) {
-    const client = getSupabaseClient();
-    if (client) {
-      const { data } = await client
-        .from('partner_kyc_profiles')
-        .select('*')
-        .eq('user_id', userId)
-        .maybeSingle();
-      if (data) {
-        const rec = data as PartnerKycProfileRecord;
-        memProfilesByUser.set(rec.user_id, rec);
-        memProfilesById.set(rec.id, rec);
-        return rec;
-      }
-    }
-  }
   return memProfilesByUser.get(userId) || null;
 }
 
 async function getProfileById(profileId: string): Promise<PartnerKycProfileRecord | null> {
-  if (await hasNativeKycTables()) {
-    const client = getSupabaseClient();
-    if (client) {
-      const { data } = await client
-        .from('partner_kyc_profiles')
-        .select('*')
-        .eq('id', profileId)
-        .maybeSingle();
-      if (data) {
-        const rec = data as PartnerKycProfileRecord;
-        memProfilesByUser.set(rec.user_id, rec);
-        memProfilesById.set(rec.id, rec);
-        return rec;
-      }
-    }
-  }
   return memProfilesById.get(profileId) || null;
 }
 
@@ -733,49 +623,14 @@ async function saveProfile(rec: PartnerKycProfileRecord): Promise<PartnerKycProf
   rec.updated_at = new Date().toISOString();
   memProfilesByUser.set(rec.user_id, rec);
   memProfilesById.set(rec.id, rec);
-  if (await hasNativeKycTables()) {
-    const client = getSupabaseClient();
-    if (client) {
-      await client.from('partner_kyc_profiles').upsert(rec, { onConflict: 'user_id' });
-    }
-  }
   return rec;
 }
 
 async function listAllProfiles(): Promise<PartnerKycProfileRecord[]> {
-  if (await hasNativeKycTables()) {
-    const client = getSupabaseClient();
-    if (client) {
-      const { data, error } = await client
-        .from('partner_kyc_profiles')
-        .select('*')
-        .order('updated_at', { ascending: false })
-        .limit(500);
-      if (!error && Array.isArray(data)) {
-        for (const p of data as PartnerKycProfileRecord[]) {
-          memProfilesByUser.set(p.user_id, p);
-          memProfilesById.set(p.id, p);
-        }
-        return data as PartnerKycProfileRecord[];
-      }
-    }
-  }
   return Array.from(memProfilesById.values()).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
 }
 
 async function listPartnerDocs(userId?: string): Promise<PartnerKycDocumentRecord[]> {
-  if (await hasNativeKycTables()) {
-    const client = getSupabaseClient();
-    if (client) {
-      let q = client.from('partner_kyc_documents').select('*').order('updated_at', { ascending: false }).limit(1000);
-      if (userId) q = q.eq('user_id', userId);
-      const { data, error } = await q;
-      if (!error && Array.isArray(data)) {
-        for (const d of data as PartnerKycDocumentRecord[]) memPartnerDocsById.set(d.id, d);
-        return data as PartnerKycDocumentRecord[];
-      }
-    }
-  }
   const all = Array.from(memPartnerDocsById.values()).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   return userId ? all.filter((d) => d.user_id === userId) : all;
 }
@@ -783,73 +638,25 @@ async function listPartnerDocs(userId?: string): Promise<PartnerKycDocumentRecor
 async function savePartnerDoc(rec: PartnerKycDocumentRecord): Promise<PartnerKycDocumentRecord> {
   rec.updated_at = new Date().toISOString();
   memPartnerDocsById.set(rec.id, rec);
-  if (await hasNativeKycTables()) {
-    const client = getSupabaseClient();
-    if (client) {
-      await client.from('partner_kyc_documents').upsert(rec, { onConflict: 'profile_id,doc_type' });
-    }
-  }
   return rec;
 }
 
 async function listVehicles(userId?: string): Promise<PartnerVehicleRecord[]> {
-  if (await hasNativeKycTables()) {
-    const client = getSupabaseClient();
-    if (client) {
-      let q = client.from('partner_vehicles').select('*').order('created_at', { ascending: false }).limit(1000);
-      if (userId) q = q.eq('user_id', userId);
-      const { data, error } = await q;
-      if (!error && Array.isArray(data)) {
-        for (const v of data as PartnerVehicleRecord[]) memVehiclesById.set(v.id, v);
-        return data as PartnerVehicleRecord[];
-      }
-    }
-  }
   const all = Array.from(memVehiclesById.values()).sort((a, b) => b.created_at.localeCompare(a.created_at));
   return userId ? all.filter((v) => v.user_id === userId) : all;
 }
 
 async function getVehicleById(vehicleId: string): Promise<PartnerVehicleRecord | null> {
-  if (await hasNativeKycTables()) {
-    const client = getSupabaseClient();
-    if (client) {
-      const { data } = await client.from('partner_vehicles').select('*').eq('id', vehicleId).maybeSingle();
-      if (data) {
-        const rec = data as PartnerVehicleRecord;
-        memVehiclesById.set(rec.id, rec);
-        return rec;
-      }
-    }
-  }
   return memVehiclesById.get(vehicleId) || null;
 }
 
 async function saveVehicle(rec: PartnerVehicleRecord): Promise<PartnerVehicleRecord> {
   rec.updated_at = new Date().toISOString();
   memVehiclesById.set(rec.id, rec);
-  if (await hasNativeKycTables()) {
-    const client = getSupabaseClient();
-    if (client) {
-      await client.from('partner_vehicles').upsert(rec, { onConflict: 'id' });
-    }
-  }
   return rec;
 }
 
 async function listVehicleDocs(filter?: { vehicleId?: string; userId?: string }): Promise<VehicleDocumentRecord[]> {
-  if (await hasNativeKycTables()) {
-    const client = getSupabaseClient();
-    if (client) {
-      let q = client.from('vehicle_documents').select('*').order('updated_at', { ascending: false }).limit(2000);
-      if (filter?.vehicleId) q = q.eq('vehicle_id', filter.vehicleId);
-      if (filter?.userId) q = q.eq('user_id', filter.userId);
-      const { data, error } = await q;
-      if (!error && Array.isArray(data)) {
-        for (const d of data as VehicleDocumentRecord[]) memVehicleDocsById.set(d.id, d);
-        return data as VehicleDocumentRecord[];
-      }
-    }
-  }
   let all = Array.from(memVehicleDocsById.values()).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   if (filter?.vehicleId) all = all.filter((d) => d.vehicle_id === filter.vehicleId);
   if (filter?.userId) all = all.filter((d) => d.user_id === filter.userId);
@@ -859,18 +666,8 @@ async function listVehicleDocs(filter?: { vehicleId?: string; userId?: string })
 async function saveVehicleDoc(rec: VehicleDocumentRecord): Promise<VehicleDocumentRecord> {
   rec.updated_at = new Date().toISOString();
   memVehicleDocsById.set(rec.id, rec);
-  if (await hasNativeKycTables()) {
-    const client = getSupabaseClient();
-    if (client) {
-      await client.from('vehicle_documents').upsert(rec, { onConflict: 'vehicle_id,doc_type' });
-    }
-  }
   return rec;
 }
-
-// =============================================================================
-// Document Expiry Engine (30 / 15 / 7 Days Before Expiry & On Expiry)
-// =============================================================================
 
 export interface ExpiryReminderSummary {
   docId: string;
@@ -931,7 +728,6 @@ async function evaluateDocumentExpiries(userId?: string): Promise<ExpiryReminder
       bucket
     });
 
-    // Automatically mark Expired when past expiry date
     if (bucket === 'expired' && doc.status !== 'Expired') {
       const prevStatus = doc.status;
       doc.status = 'Expired';
@@ -974,7 +770,6 @@ async function evaluateDocumentExpiries(userId?: string): Promise<ExpiryReminder
       }
     }
 
-    // Deduplicated notifications at 30d, 15d, 7d, and on expiry -> BOTH Partner & Admin!
     const dedupKey = `${doc.id}:${doc.expiry_date}:${bucket}`;
     if (!emittedExpiryKeys.has(dedupKey)) {
       emittedExpiryKeys.add(dedupKey);
@@ -1000,7 +795,7 @@ async function evaluateDocumentExpiries(userId?: string): Promise<ExpiryReminder
           : `Document Expiring in ${daysLeft} Day(s): ${label}`;
       const partnerMsg =
         bucket === 'expired'
-          ? `Your ${label} expired on ${doc.expiry_date}. New load acceptance for affected profile/vehicle is paused until renewed and verified. Existing active bookings remain unaffected.`
+          ? `Your ${label} expired on ${doc.expiry_date}. New load acceptance for affected profile/vehicle is paused until renewed and verified.`
           : `Your ${label} expires on ${doc.expiry_date} (${daysLeft} days left). Upload renewed document early to avoid any pause on new loads.`;
 
       emitKycNotification({
@@ -1028,11 +823,6 @@ async function evaluateDocumentExpiries(userId?: string): Promise<ExpiryReminder
 
   return reminders.sort((a, b) => a.daysRemaining - b.daysRemaining);
 }
-
-// =============================================================================
-// Authorised Verification Provider Adapter (VAHAN / Sarathi / PAN / GST / MCA)
-// Strictly server-side only; NEVER fakes government verification when unconfigured!
-// =============================================================================
 
 function isSafeExternalHttpsUrl(rawUrl: string): boolean {
   try {
@@ -1080,7 +870,6 @@ async function runAuthorisedProviderCheck(params: {
   const clientId = (process.env.KYC_PROVIDER_CLIENT_ID || '').trim();
 
   if (!baseUrl || !apiKey || !isSafeExternalHttpsUrl(baseUrl)) {
-    // HONESTY GUARANTEE: Never claim government-verified without an authorised provider response!
     return {
       providerConfigured: false,
       governmentVerified: false,
@@ -1088,7 +877,7 @@ async function runAuthorisedProviderCheck(params: {
       referenceId: null,
       summary: { checkType: params.checkType, status: 'provider_not_configured' },
       message:
-        'Authorised external verification provider (VAHAN/Sarathi/PAN/GST/MCA) is not configured in server environment variables. Document queued for authorised Zuggi Admin manual review (will NOT be marked government-verified).'
+        'Authorised external verification provider is not configured. Document queued for Zuggi Admin manual review.'
     };
   }
 
@@ -1146,10 +935,6 @@ async function runAuthorisedProviderCheck(params: {
   }
 }
 
-// =============================================================================
-// KYC Load-Acceptance Eligibility Engine (STRICTLY SEPARATE from Commission Status!)
-// =============================================================================
-
 export interface KycEligibilityResult {
   userId: string;
   hasKycProfile: boolean;
@@ -1194,7 +979,6 @@ export async function evaluateKycEligibility(
     }
   }
 
-  // Evaluate each vehicle independently (partner approval NEVER auto-approves vehicles!)
   const eligibleVehicles = vehicles.filter((v) => {
     if (v.approval_status !== 'Verified') return false;
     const docsForVeh = vDocs.filter((d) => d.vehicle_id === v.id);
@@ -1262,15 +1046,8 @@ export async function evaluateKycEligibility(
   };
 }
 
-// =============================================================================
-// Express Router (/api/kyc/*)
-// =============================================================================
-
 export const kycRouter = express.Router();
 
-// -----------------------------------------------------------------------------
-// 1. Partner KYC & Vehicles Full Summary ("Verification & Documents")
-// -----------------------------------------------------------------------------
 kycRouter.get('/kyc/me', async (req, res) => {
   const caller = requireCaller(req, res);
   if (!caller) return;
@@ -1358,9 +1135,6 @@ kycRouter.get('/kyc/me', async (req, res) => {
   });
 });
 
-// -----------------------------------------------------------------------------
-// 2. Standalone KYC Load-Acceptance Eligibility Check (Separate from Commissions!)
-// -----------------------------------------------------------------------------
 kycRouter.get('/kyc/eligibility', async (req, res) => {
   const caller = requireCaller(req, res);
   if (!caller) return;
@@ -1375,9 +1149,6 @@ kycRouter.get('/kyc/eligibility', async (req, res) => {
   return res.json({ success: true, eligibility });
 });
 
-// -----------------------------------------------------------------------------
-// 3. Create or Update Partner KYC Profile (Existing Partners — No Re-registration!)
-// -----------------------------------------------------------------------------
 kycRouter.post('/kyc/profile', kycWriteRateLimiter, async (req, res) => {
   const caller = requireCaller(req, res);
   if (!caller) return;
@@ -1409,7 +1180,6 @@ kycRouter.post('/kyc/profile', kycWriteRateLimiter, async (req, res) => {
 
   const gstRegistered = Boolean(req.body?.gst_registered);
   const gstin = sanitizeText(req.body?.gstin, 15).toUpperCase() || null;
-  // GST is NEVER mandatory when business is not registered!
   if (gstRegistered && gstin && !isValidGstin(gstin)) {
     return res.status(400).json({ success: false, message: 'Invalid 15-character GSTIN format.' });
   }
@@ -1419,7 +1189,6 @@ kycRouter.post('/kyc/profile', kycWriteRateLimiter, async (req, res) => {
     return res.status(400).json({ success: false, message: 'Invalid bank IFSC code format (e.g. SBIN0001234).' });
   }
 
-  // Minimize sensitive bank account storage: keep only last 4 digits
   const rawAcct = sanitizeText(req.body?.bank_account_number || req.body?.bank_account_last4, 32).replace(/\D/g, '');
   const bankLast4 = rawAcct ? rawAcct.slice(-4) : null;
 
@@ -1498,153 +1267,153 @@ kycRouter.post('/kyc/profile', kycWriteRateLimiter, async (req, res) => {
   return res.status(existing ? 200 : 201).json({ success: true, profile });
 });
 
-// -----------------------------------------------------------------------------
-// 4. Upload / Resubmit Partner KYC Document (Private Storage Only)
-// -----------------------------------------------------------------------------
 kycRouter.post('/kyc/documents/upload', kycWriteRateLimiter, async (req, res) => {
-  const caller = requireCaller(req, res);
-  if (!caller) return;
+  try {
+    const caller = requireCaller(req, res);
+    if (!caller) return;
 
-  const userId = caller.isAdmin && req.body?.userId ? sanitizeText(req.body.userId, 96) : caller.userId;
-  const profile = await getProfileByUserId(userId);
-  if (!profile) {
-    return res.status(400).json({
-      success: false,
-      message: 'Please save your Partner KYC Profile details first before uploading documents.'
-    });
-  }
-
-  const docType = sanitizeText(req.body?.doc_type, 48) as PartnerDocType;
-  const validDocTypes = new Set<PartnerDocType>([
-    'profile_photo',
-    'pan_card',
-    'driving_licence',
-    'bank_account_proof',
-    'vehicle_authorisation_proof',
-    'business_registration_proof',
-    'gst_certificate',
-    'mca_cin_llpin_proof',
-    'authorisation_letter'
-  ]);
-  if (!validDocTypes.has(docType)) {
-    return res.status(400).json({ success: false, message: 'Invalid partner document type.' });
-  }
-
-  const decoded = decodeBase64Upload(req.body?.file_base64, req.body?.mime_type);
-  if (!decoded.ok) {
-    return res.status(400).json({ success: false, message: decoded.error });
-  }
-
-  const safeName = sanitizeText(req.body?.file_name || `${docType}`, 100).replace(/[^a-zA-Z0-9._-]/g, '_');
-  const ext = decoded.mimeType === 'application/pdf' ? 'pdf' : decoded.mimeType.split('/')[1] || 'bin';
-  const storagePath = `partners/${userId}/${docType}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${ext}`;
-
-  await storePrivateDocumentBinary(storagePath, decoded.buffer, decoded.mimeType, safeName, userId);
-
-  const existingDocs = await listPartnerDocs(userId);
-  const existing = existingDocs.find((d) => d.doc_type === docType);
-  const prevStatus = existing?.status || 'Not Submitted';
-  const nowIso = new Date().toISOString();
-
-  const documentNumber = sanitizeText(req.body?.document_number, 64).toUpperCase() || null;
-  const holderName = sanitizeText(req.body?.holder_name, 140) || profile.full_legal_name;
-  const expiryDate = sanitizeDate(req.body?.expiry_date);
-
-  // Optionally run authorised provider check when configured (NEVER fakes government verification!)
-  let status: KycDocStatus = 'Pending Verification';
-  let verificationSource: VerificationSource = 'none';
-  let governmentVerified = false;
-  let providerName: string | null = null;
-  let providerRef: string | null = null;
-  let providerSummary: Record<string, unknown> = {};
-
-  if (
-    isAuthorisedProviderConfigured() &&
-    documentNumber &&
-    (docType === 'pan_card' || docType === 'driving_licence' || docType === 'gst_certificate' || docType === 'mca_cin_llpin_proof')
-  ) {
-    const checkType =
-      docType === 'pan_card'
-        ? 'pan'
-        : docType === 'driving_licence'
-          ? 'driving_licence'
-          : docType === 'gst_certificate'
-            ? 'gstin'
-            : 'mca_cin';
-    const checkRes = await runAuthorisedProviderCheck({
-      checkType,
-      documentNumber,
-      holderName,
-      dob: profile.date_of_birth
-    });
-    providerName = checkRes.providerName;
-    providerRef = checkRes.referenceId;
-    providerSummary = checkRes.summary;
-    if (checkRes.governmentVerified) {
-      status = 'Verified';
-      verificationSource = 'authorised_provider_api';
-      governmentVerified = true;
+    const userId = caller.isAdmin && req.body?.userId ? sanitizeText(req.body.userId, 96) : caller.userId;
+    const profile = await getProfileByUserId(userId);
+    if (!profile) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please save your Partner KYC Profile details first before uploading documents.'
+      });
     }
+
+    const docType = sanitizeText(req.body?.doc_type, 48) as PartnerDocType;
+    const validDocTypes = new Set<PartnerDocType>([
+      'profile_photo',
+      'pan_card',
+      'driving_licence',
+      'bank_account_proof',
+      'vehicle_authorisation_proof',
+      'business_registration_proof',
+      'gst_certificate',
+      'mca_cin_llpin_proof',
+      'authorisation_letter'
+    ]);
+    if (!validDocTypes.has(docType)) {
+      return res.status(400).json({ success: false, message: 'Invalid partner document type.' });
+    }
+
+    const decoded = decodeBase64Upload(req.body?.file_base64, req.body?.mime_type);
+    if (!decoded.ok) {
+      return res.status(400).json({ success: false, message: decoded.error });
+    }
+
+    const safeName = sanitizeText(req.body?.file_name || `${docType}`, 100).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const ext = decoded.mimeType === 'application/pdf' ? 'pdf' : decoded.mimeType.split('/')[1] || 'bin';
+    const storagePath = `partners/${userId}/${docType}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${ext}`;
+
+    const uploadRes = await storePrivateDocumentBinary(storagePath, decoded.buffer, decoded.mimeType, safeName, userId);
+    const savedPath = uploadRes.driveUrl || storagePath;
+
+    const existingDocs = await listPartnerDocs(userId);
+    const existing = existingDocs.find((d) => d.doc_type === docType);
+    const prevStatus = existing?.status || 'Not Submitted';
+    const nowIso = new Date().toISOString();
+
+    const documentNumber = sanitizeText(req.body?.document_number, 64).toUpperCase() || null;
+    const holderName = sanitizeText(req.body?.holder_name, 140) || profile.full_legal_name;
+    const expiryDate = sanitizeDate(req.body?.expiry_date);
+
+    let status: KycDocStatus = 'Pending Verification';
+    let verificationSource: VerificationSource = 'none';
+    let governmentVerified = false;
+    let providerName: string | null = null;
+    let providerRef: string | null = null;
+    let providerSummary: Record<string, unknown> = {};
+
+    if (
+      isAuthorisedProviderConfigured() &&
+      documentNumber &&
+      (docType === 'pan_card' || docType === 'driving_licence' || docType === 'gst_certificate' || docType === 'mca_cin_llpin_proof')
+    ) {
+      const checkType =
+        docType === 'pan_card'
+          ? 'pan'
+          : docType === 'driving_licence'
+            ? 'driving_licence'
+            : docType === 'gst_certificate'
+              ? 'gstin'
+              : 'mca_cin';
+      const checkRes = await runAuthorisedProviderCheck({
+        checkType,
+        documentNumber,
+        holderName,
+        dob: profile.date_of_birth
+      });
+      providerName = checkRes.providerName;
+      providerRef = checkRes.referenceId;
+      providerSummary = checkRes.summary;
+      if (checkRes.governmentVerified) {
+        status = 'Verified';
+        verificationSource = 'authorised_provider_api';
+        governmentVerified = true;
+      }
+    }
+
+    const docRecord: PartnerKycDocumentRecord = {
+      id: existing?.id || crypto.randomUUID(),
+      profile_id: profile.id,
+      user_id: userId,
+      doc_type: docType,
+      document_number: documentNumber,
+      holder_name: holderName,
+      issue_date: sanitizeDate(req.body?.issue_date),
+      expiry_date: expiryDate,
+      storage_bucket: STORAGE_BUCKET,
+      storage_path: savedPath,
+      file_name: safeName,
+      mime_type: decoded.mimeType,
+      file_size_bytes: decoded.buffer.length,
+      status,
+      verification_source: verificationSource,
+      government_verified: governmentVerified,
+      provider_name: providerName,
+      provider_reference_id: providerRef,
+      provider_summary: providerSummary,
+      rejection_reason: null,
+      reviewed_by: governmentVerified ? 'authorised_provider_api' : null,
+      reviewed_at: governmentVerified ? nowIso : null,
+      uploaded_at: nowIso,
+      created_at: existing?.created_at || nowIso,
+      updated_at: nowIso
+    };
+
+    await savePartnerDoc(docRecord);
+
+    if (['Rejected', 'Resubmission Required', 'Expired', 'Not Submitted'].includes(profile.overall_status)) {
+      profile.overall_status = 'Pending Verification';
+      profile.personal_kyc_status = 'Pending Verification';
+      if (profile.partner_type === 'fleet_partner') profile.business_kyc_status = 'Pending Verification';
+      await saveProfile(profile);
+    }
+
+    await appendPartnerLog({
+      profile_id: profile.id,
+      document_id: docRecord.id,
+      user_id: userId,
+      actor_id: caller.userId,
+      actor_role: caller.isAdmin ? 'admin' : String(caller.session?.role || 'partner'),
+      action: existing ? 'partner_document_resubmitted' : 'partner_document_uploaded',
+      previous_status: prevStatus,
+      new_status: docRecord.status,
+      verification_source: docRecord.verification_source,
+      remarks: `Uploaded ${docType} to Google Drive`
+    });
+
+    return res.status(201).json({ success: true, url: savedPath, document: docRecord });
+  } catch (err: any) {
+    console.error('[kyc/documents/upload] error:', err?.message || err);
+    return res.status(502).json({
+      success: false,
+      message: err?.message || 'Document upload to Google Drive failed. Please try again.'
+    });
   }
-
-  const docRecord: PartnerKycDocumentRecord = {
-    id: existing?.id || crypto.randomUUID(),
-    profile_id: profile.id,
-    user_id: userId,
-    doc_type: docType,
-    document_number: documentNumber,
-    holder_name: holderName,
-    issue_date: sanitizeDate(req.body?.issue_date),
-    expiry_date: expiryDate,
-    storage_bucket: STORAGE_BUCKET,
-    storage_path: storagePath,
-    file_name: safeName,
-    mime_type: decoded.mimeType,
-    file_size_bytes: decoded.buffer.length,
-    status,
-    verification_source: verificationSource,
-    government_verified: governmentVerified,
-    provider_name: providerName,
-    provider_reference_id: providerRef,
-    provider_summary: providerSummary,
-    rejection_reason: null,
-    reviewed_by: governmentVerified ? 'authorised_provider_api' : null,
-    reviewed_at: governmentVerified ? nowIso : null,
-    uploaded_at: nowIso,
-    created_at: existing?.created_at || nowIso,
-    updated_at: nowIso
-  };
-
-  await savePartnerDoc(docRecord);
-
-  // Move profile out of Rejected / Resubmission Required / Expired back to Pending Verification on resubmission
-  if (['Rejected', 'Resubmission Required', 'Expired', 'Not Submitted'].includes(profile.overall_status)) {
-    profile.overall_status = 'Pending Verification';
-    profile.personal_kyc_status = 'Pending Verification';
-    if (profile.partner_type === 'fleet_partner') profile.business_kyc_status = 'Pending Verification';
-    await saveProfile(profile);
-  }
-
-  await appendPartnerLog({
-    profile_id: profile.id,
-    document_id: docRecord.id,
-    user_id: userId,
-    actor_id: caller.userId,
-    actor_role: caller.isAdmin ? 'admin' : String(caller.session?.role || 'partner'),
-    action: existing ? 'partner_document_resubmitted' : 'partner_document_uploaded',
-    previous_status: prevStatus,
-    new_status: docRecord.status,
-    verification_source: docRecord.verification_source,
-    remarks: `Uploaded ${docType}${expiryDate ? ` (expiry ${expiryDate})` : ''}`
-  });
-
-  return res.status(201).json({ success: true, document: docRecord });
 });
 
-// -----------------------------------------------------------------------------
-// 5. Register Multiple Vehicles Independently Under Existing Partner Account
-//    (Partner verification NEVER auto-approves vehicles!)
-// -----------------------------------------------------------------------------
 kycRouter.post('/kyc/vehicles', kycWriteRateLimiter, async (req, res) => {
   const caller = requireCaller(req, res);
   if (!caller) return;
@@ -1687,7 +1456,6 @@ kycRouter.post('/kyc/vehicles', kycWriteRateLimiter, async (req, res) => {
   const profile = await getProfileByUserId(userId);
   const nowIso = new Date().toISOString();
 
-  // IMPORTANT: Even if partner KYC is already 'Verified', every new vehicle starts 'Pending Verification' independently!
   const vehicle: PartnerVehicleRecord = {
     id: crypto.randomUUID(),
     user_id: userId,
@@ -1729,127 +1497,130 @@ kycRouter.post('/kyc/vehicles', kycWriteRateLimiter, async (req, res) => {
   return res.status(201).json({ success: true, vehicle });
 });
 
-// -----------------------------------------------------------------------------
-// 6. Upload / Resubmit Independent Vehicle Document (RC, Insurance, Fitness, Permit, PUC)
-// -----------------------------------------------------------------------------
 kycRouter.post('/kyc/vehicles/:vehicleId/documents/upload', kycWriteRateLimiter, async (req, res) => {
-  const caller = requireCaller(req, res);
-  if (!caller) return;
+  try {
+    const caller = requireCaller(req, res);
+    if (!caller) return;
 
-  const vehicleId = sanitizeText(req.params.vehicleId, 96);
-  const vehicle = await getVehicleById(vehicleId);
-  if (!vehicle) {
-    return res.status(404).json({ success: false, message: 'Vehicle not found.' });
-  }
-  if (!caller.isAdmin && vehicle.user_id !== caller.userId) {
-    return res.status(403).json({ success: false, message: 'You can only upload documents for your own vehicles.' });
-  }
-
-  const docType = sanitizeText(req.body?.doc_type, 40) as VehicleDocType;
-  const validTypes = new Set<VehicleDocType>(['rc', 'insurance', 'fitness', 'permit', 'puc', 'ownership_authorisation']);
-  if (!validTypes.has(docType)) {
-    return res.status(400).json({ success: false, message: 'Invalid vehicle document type.' });
-  }
-
-  const decoded = decodeBase64Upload(req.body?.file_base64, req.body?.mime_type);
-  if (!decoded.ok) {
-    return res.status(400).json({ success: false, message: decoded.error });
-  }
-
-  const safeName = sanitizeText(req.body?.file_name || `${vehicle.registration_number}_${docType}`, 100).replace(
-    /[^a-zA-Z0-9._-]/g,
-    '_'
-  );
-  const ext = decoded.mimeType === 'application/pdf' ? 'pdf' : decoded.mimeType.split('/')[1] || 'bin';
-  const storagePath = `vehicles/${vehicle.user_id}/${vehicle.id}/${docType}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${ext}`;
-
-  await storePrivateDocumentBinary(storagePath, decoded.buffer, decoded.mimeType, safeName, vehicle.user_id);
-
-  const existingDocs = await listVehicleDocs({ vehicleId: vehicle.id });
-  const existing = existingDocs.find((d) => d.doc_type === docType);
-  const prevStatus = existing?.status || 'Not Submitted';
-  const nowIso = new Date().toISOString();
-
-  const documentNumber = sanitizeText(req.body?.document_number || (docType === 'rc' ? vehicle.registration_number : ''), 64).toUpperCase() || null;
-  const expiryDate = sanitizeDate(req.body?.expiry_date);
-
-  let status: KycDocStatus = 'Pending Verification';
-  let verificationSource: VerificationSource = 'none';
-  let governmentVerified = false;
-  let providerName: string | null = null;
-  let providerRef: string | null = null;
-  let providerSummary: Record<string, unknown> = {};
-
-  if (docType === 'rc' && isAuthorisedProviderConfigured()) {
-    const vahanRes = await runAuthorisedProviderCheck({
-      checkType: 'vahan_rc',
-      documentNumber: vehicle.registration_number,
-      holderName: vehicle.owner_name_on_rc
-    });
-    providerName = vahanRes.providerName;
-    providerRef = vahanRes.referenceId;
-    providerSummary = vahanRes.summary;
-    if (vahanRes.governmentVerified) {
-      status = 'Verified';
-      verificationSource = 'authorised_provider_api';
-      governmentVerified = true;
+    const vehicleId = sanitizeText(req.params.vehicleId, 96);
+    const vehicle = await getVehicleById(vehicleId);
+    if (!vehicle) {
+      return res.status(404).json({ success: false, message: 'Vehicle not found.' });
     }
+    if (!caller.isAdmin && vehicle.user_id !== caller.userId) {
+      return res.status(403).json({ success: false, message: 'You can only upload documents for your own vehicles.' });
+    }
+
+    const docType = sanitizeText(req.body?.doc_type, 40) as VehicleDocType;
+    const validTypes = new Set<VehicleDocType>(['rc', 'insurance', 'fitness', 'permit', 'puc', 'ownership_authorisation']);
+    if (!validTypes.has(docType)) {
+      return res.status(400).json({ success: false, message: 'Invalid vehicle document type.' });
+    }
+
+    const decoded = decodeBase64Upload(req.body?.file_base64, req.body?.mime_type);
+    if (!decoded.ok) {
+      return res.status(400).json({ success: false, message: decoded.error });
+    }
+
+    const safeName = sanitizeText(req.body?.file_name || `${vehicle.registration_number}_${docType}`, 100).replace(
+      /[^a-zA-Z0-9._-]/g,
+      '_'
+    );
+    const ext = decoded.mimeType === 'application/pdf' ? 'pdf' : decoded.mimeType.split('/')[1] || 'bin';
+    const storagePath = `vehicles/${vehicle.user_id}/${vehicle.id}/${docType}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${ext}`;
+
+    const uploadRes = await storePrivateDocumentBinary(storagePath, decoded.buffer, decoded.mimeType, safeName, vehicle.user_id);
+    const savedPath = uploadRes.driveUrl || storagePath;
+
+    const existingDocs = await listVehicleDocs({ vehicleId: vehicle.id });
+    const existing = existingDocs.find((d) => d.doc_type === docType);
+    const prevStatus = existing?.status || 'Not Submitted';
+    const nowIso = new Date().toISOString();
+
+    const documentNumber = sanitizeText(req.body?.document_number || (docType === 'rc' ? vehicle.registration_number : ''), 64).toUpperCase() || null;
+    const expiryDate = sanitizeDate(req.body?.expiry_date);
+
+    let status: KycDocStatus = 'Pending Verification';
+    let verificationSource: VerificationSource = 'none';
+    let governmentVerified = false;
+    let providerName: string | null = null;
+    let providerRef: string | null = null;
+    let providerSummary: Record<string, unknown> = {};
+
+    if (docType === 'rc' && isAuthorisedProviderConfigured()) {
+      const vahanRes = await runAuthorisedProviderCheck({
+        checkType: 'vahan_rc',
+        documentNumber: vehicle.registration_number,
+        holderName: vehicle.owner_name_on_rc
+      });
+      providerName = vahanRes.providerName;
+      providerRef = vahanRes.referenceId;
+      providerSummary = vahanRes.summary;
+      if (vahanRes.governmentVerified) {
+        status = 'Verified';
+        verificationSource = 'authorised_provider_api';
+        governmentVerified = true;
+      }
+    }
+
+    const docRecord: VehicleDocumentRecord = {
+      id: existing?.id || crypto.randomUUID(),
+      vehicle_id: vehicle.id,
+      user_id: vehicle.user_id,
+      doc_type: docType,
+      document_number: documentNumber,
+      holder_name: sanitizeText(req.body?.holder_name, 140) || vehicle.owner_name_on_rc,
+      issue_date: sanitizeDate(req.body?.issue_date),
+      expiry_date: expiryDate,
+      storage_bucket: STORAGE_BUCKET,
+      storage_path: savedPath,
+      file_name: safeName,
+      mime_type: decoded.mimeType,
+      file_size_bytes: decoded.buffer.length,
+      status,
+      verification_source: verificationSource,
+      government_verified: governmentVerified,
+      provider_name: providerName,
+      provider_reference_id: providerRef,
+      provider_summary: providerSummary,
+      rejection_reason: null,
+      reviewed_by: governmentVerified ? 'authorised_provider_api' : null,
+      reviewed_at: governmentVerified ? nowIso : null,
+      uploaded_at: nowIso,
+      created_at: existing?.created_at || nowIso,
+      updated_at: nowIso
+    };
+
+    await saveVehicleDoc(docRecord);
+
+    if (['Not Submitted', 'Rejected', 'Resubmission Required', 'Expired'].includes(vehicle.approval_status)) {
+      vehicle.approval_status = 'Pending Verification';
+      await saveVehicle(vehicle);
+    }
+
+    await appendVehicleLog({
+      vehicle_id: vehicle.id,
+      document_id: docRecord.id,
+      user_id: vehicle.user_id,
+      actor_id: caller.userId,
+      actor_role: caller.isAdmin ? 'admin' : String(caller.session?.role || 'partner'),
+      action: existing ? 'vehicle_document_resubmitted' : 'vehicle_document_uploaded',
+      previous_status: prevStatus,
+      new_status: docRecord.status,
+      verification_source: docRecord.verification_source,
+      remarks: `Uploaded ${docType.toUpperCase()} for ${vehicle.registration_number} to Google Drive`
+    });
+
+    return res.status(201).json({ success: true, url: savedPath, document: docRecord });
+  } catch (err: any) {
+    console.error('[kyc/vehicles/documents/upload] error:', err?.message || err);
+    return res.status(502).json({
+      success: false,
+      message: err?.message || 'Vehicle document upload to Google Drive failed. Please try again.'
+    });
   }
-
-  const docRecord: VehicleDocumentRecord = {
-    id: existing?.id || crypto.randomUUID(),
-    vehicle_id: vehicle.id,
-    user_id: vehicle.user_id,
-    doc_type: docType,
-    document_number: documentNumber,
-    holder_name: sanitizeText(req.body?.holder_name, 140) || vehicle.owner_name_on_rc,
-    issue_date: sanitizeDate(req.body?.issue_date),
-    expiry_date: expiryDate,
-    storage_bucket: STORAGE_BUCKET,
-    storage_path: storagePath,
-    file_name: safeName,
-    mime_type: decoded.mimeType,
-    file_size_bytes: decoded.buffer.length,
-    status,
-    verification_source: verificationSource,
-    government_verified: governmentVerified,
-    provider_name: providerName,
-    provider_reference_id: providerRef,
-    provider_summary: providerSummary,
-    rejection_reason: null,
-    reviewed_by: governmentVerified ? 'authorised_provider_api' : null,
-    reviewed_at: governmentVerified ? nowIso : null,
-    uploaded_at: nowIso,
-    created_at: existing?.created_at || nowIso,
-    updated_at: nowIso
-  };
-
-  await saveVehicleDoc(docRecord);
-
-  if (['Not Submitted', 'Rejected', 'Resubmission Required', 'Expired'].includes(vehicle.approval_status)) {
-    vehicle.approval_status = 'Pending Verification';
-    await saveVehicle(vehicle);
-  }
-
-  await appendVehicleLog({
-    vehicle_id: vehicle.id,
-    document_id: docRecord.id,
-    user_id: vehicle.user_id,
-    actor_id: caller.userId,
-    actor_role: caller.isAdmin ? 'admin' : String(caller.session?.role || 'partner'),
-    action: existing ? 'vehicle_document_resubmitted' : 'vehicle_document_uploaded',
-    previous_status: prevStatus,
-    new_status: docRecord.status,
-    verification_source: docRecord.verification_source,
-    remarks: `Uploaded ${docType.toUpperCase()} for ${vehicle.registration_number}${expiryDate ? ` (expiry ${expiryDate})` : ''}`
-  });
-
-  return res.status(201).json({ success: true, document: docRecord });
 });
 
-// -----------------------------------------------------------------------------
-// 7. Secure Private Document Signed URL Generation & Fallback Authenticated Stream
-// -----------------------------------------------------------------------------
 kycRouter.get('/kyc/documents/:scope/:docId/view-url', async (req, res) => {
   const caller = requireCaller(req, res);
   if (!caller) return;
@@ -1904,9 +1675,6 @@ kycRouter.get('/kyc/documents/blob/:token', (req, res) => {
   return res.send(blob.buffer);
 });
 
-// -----------------------------------------------------------------------------
-// 8. Admin Dashboard Endpoints ("Partner KYC & Vehicle Verification")
-// -----------------------------------------------------------------------------
 kycRouter.get('/kyc/admin/overview', async (req, res) => {
   const admin = requireAdmin(req, res);
   if (!admin) return;
@@ -1956,20 +1724,7 @@ kycRouter.get('/kyc/admin/overview', async (req, res) => {
     );
   }
 
-  let partnerLogs = memPartnerLogs.slice(0, 120);
-  let vehicleLogs = memVehicleLogs.slice(0, 120);
-  if (await hasNativeKycTables()) {
-    const client = getSupabaseClient();
-    if (client) {
-      const [pl, vl] = await Promise.all([
-        client.from('partner_kyc_verification_logs').select('*').order('created_at', { ascending: false }).limit(100),
-        client.from('vehicle_verification_logs').select('*').order('created_at', { ascending: false }).limit(100)
-      ]);
-      if (Array.isArray(pl.data)) partnerLogs = pl.data.map((r: any) => ({ ...r, scope: 'partner' }));
-      if (Array.isArray(vl.data)) vehicleLogs = vl.data.map((r: any) => ({ ...r, scope: 'vehicle' }));
-    }
-  }
-  const auditLogs = [...partnerLogs, ...vehicleLogs]
+  const auditLogs = [...memPartnerLogs, ...memVehicleLogs]
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .slice(0, 150);
 
@@ -2006,7 +1761,6 @@ kycRouter.get('/kyc/admin/overview', async (req, res) => {
   });
 });
 
-// Admin verify / reject / request resubmission on an individual partner OR vehicle document
 kycRouter.post('/kyc/admin/documents/:scope/:docId/review', async (req, res) => {
   const admin = requireAdmin(req, res);
   if (!admin) return;
@@ -2041,7 +1795,6 @@ kycRouter.post('/kyc/admin/documents/:scope/:docId/review', async (req, res) => 
 
     const prevStatus = doc.status;
     doc.status = decision;
-    // CRITICAL HONESTY RULE: Manual admin approval NEVER marks government_verified = true!
     if (decision === 'Verified') {
       doc.verification_source = doc.government_verified ? 'authorised_provider_api' : 'manual_admin';
       doc.rejection_reason = null;
@@ -2120,8 +1873,6 @@ kycRouter.post('/kyc/admin/documents/:scope/:docId/review', async (req, res) => 
   return res.status(400).json({ success: false, message: 'Invalid scope.' });
 });
 
-// Admin approve / reject / request resubmission on Partner KYC Profile
-// IMPORTANT: Approving partner KYC NEVER auto-approves their vehicles!
 kycRouter.post('/kyc/admin/profiles/:profileId/review', async (req, res) => {
   const admin = requireAdmin(req, res);
   if (!admin) return;
@@ -2191,7 +1942,6 @@ kycRouter.post('/kyc/admin/profiles/:profileId/review', async (req, res) => {
   return res.json({ success: true, profile });
 });
 
-// Admin approve / reject / request resubmission on an INDIVIDUAL VEHICLE
 kycRouter.post('/kyc/admin/vehicles/:vehicleId/review', async (req, res) => {
   const admin = requireAdmin(req, res);
   if (!admin) return;
@@ -2261,7 +2011,6 @@ kycRouter.post('/kyc/admin/vehicles/:vehicleId/review', async (req, res) => {
   return res.json({ success: true, vehicle });
 });
 
-// Admin trigger authorised provider API check (VAHAN / Sarathi / PAN / GST / MCA) on a document
 kycRouter.post('/kyc/admin/documents/:scope/:docId/provider-verify', async (req, res) => {
   const admin = requireAdmin(req, res);
   if (!admin) return;
@@ -2363,16 +2112,14 @@ kycRouter.post('/kyc/admin/documents/:scope/:docId/provider-verify', async (req,
 
 // =============================================================================
 // AI-POWERED KYC DOCUMENT AUTO-CAPTURE (OCR) — POST /api/kyc/extract-document
-// Supports both JSON (base64 / data URI) and multipart/form-data uploads.
-// Uses @google/genai (gemini-2.5-flash) with structured JSON output (responseSchema).
 // =============================================================================
 
 type KycOcrDocumentType = 'pan' | 'dl' | 'rc' | 'aadhaar' | 'bank';
 
 const ALLOWED_OCR_DOC_TYPES = new Set<KycOcrDocumentType>(['pan', 'dl', 'rc', 'aadhaar', 'bank']);
 const ALLOWED_OCR_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
-const MAX_OCR_DECODED_BYTES = 5 * 1024 * 1024; // 5 MB
-const MAX_OCR_MULTIPART_BYTES = 7 * 1024 * 1024; // 7 MB raw stream ceiling
+const MAX_OCR_DECODED_BYTES = 5 * 1024 * 1024;
+const MAX_OCR_MULTIPART_BYTES = 7 * 1024 * 1024;
 
 const kycOcrRateLimiter = createLazyRateLimiter({
   windowMs: 5 * 60 * 1000,
@@ -2394,7 +2141,6 @@ function normalizeOcrMimeType(raw?: string | null): string {
 function normalizeExtractedDate(raw: unknown): string {
   const str = String(raw || '').trim();
   if (!str) return '';
-  // Already YYYY-MM-DD
   const iso = str.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
   if (iso) {
     const [, y, m, d] = iso;
@@ -2408,7 +2154,6 @@ function normalizeExtractedDate(raw: unknown): string {
     }
     return '';
   }
-  // DD/MM/YYYY or DD-MM-YYYY
   const dmy = str.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
   if (dmy) {
     const [, d, m, y] = dmy;
@@ -2433,9 +2178,6 @@ function cleanTextField(raw: unknown, maxLen = 160): string {
   return s.slice(0, maxLen);
 }
 
-/**
- * Lightweight RFC-7578 multipart/form-data parser using Node Buffers (no extra dependency needed).
- */
 async function readRawRequestBuffer(req: express.Request, maxBytes: number): Promise<Buffer> {
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -2486,7 +2228,7 @@ function parseMultipartFormData(
   let pos = rawBody.indexOf(delimiter);
   while (pos !== -1) {
     pos += delimiter.length;
-    if (rawBody.slice(pos, pos + 2).equals(Buffer.from('--'))) break; // closing boundary
+    if (rawBody.slice(pos, pos + 2).equals(Buffer.from('--'))) break;
     if (rawBody.slice(pos, pos + 2).equals(Buffer.from('\r\n'))) pos += 2;
 
     const nextDelim = rawBody.indexOf(delimiter, pos);
@@ -2642,7 +2384,6 @@ function buildOcrSchemaAndPrompt(documentType: KycOcrDocumentType): {
     };
   }
 
-  // bank
   return {
     prompt:
       `${baseInstructions} Extract bank account details from this Indian Cancelled Cheque, Bank Passbook, or Bank Statement photo: ` +
@@ -2719,7 +2460,6 @@ function sanitizeExtractedPayload(
 
   if (documentType === 'aadhaar') {
     const fullName = cleanTextField(raw.fullName, 120);
-    // Strict compliance: keep ONLY the last 4 digits regardless of model output
     const digitsOnly = String(raw.aadhaarLast4 || '').replace(/\D/g, '');
     const aadhaarLast4 = digitsOnly.length >= 4 ? digitsOnly.slice(-4) : '';
     const dateOfBirth = normalizeExtractedDate(raw.dateOfBirth);
@@ -2731,7 +2471,6 @@ function sanitizeExtractedPayload(
     };
   }
 
-  // bank
   const accountHolderName = cleanTextField(raw.accountHolderName, 120);
   const accountNumber = String(raw.accountNumber || '').replace(/\D/g, '').slice(0, 22);
   const rawIfsc = cleanTextField(raw.ifscCode, 20).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 11);

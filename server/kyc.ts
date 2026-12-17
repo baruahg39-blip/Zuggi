@@ -2747,3 +2747,13 @@ kycRouter.post('/kyc/upload-drive', kycWriteRateLimiter, async (req, res) => {
     });
   }
 });
+
+// Quick health check to verify if GEMINI_API_KEY is active on Cloudflare Worker
+kycRouter.get('/kyc/ocr-status', (_req, res) => {
+  const key = String(process.env.GEMINI_API_KEY || '').trim();
+  return res.json({
+    success: true,
+    geminiConfigured: Boolean(key),
+    keyPrefix: key ? `${key.slice(0, 6)}...` : null
+  });
+});

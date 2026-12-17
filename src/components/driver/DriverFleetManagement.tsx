@@ -24,6 +24,7 @@ import {
   normalizeVehicleNumber,
   validateVehicleNumber
 } from '../../utils/vehicleNumber';
+import { BottomSheet } from '../shared/BottomSheet';
 
 interface DriverFleetManagementProps {
   currentUser: User;
@@ -344,18 +345,18 @@ export const DriverFleetManagement: React.FC<DriverFleetManagementProps> = ({
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           onClick={onBack}
-          className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#171318] border border-gray-800 text-xs text-gray-200 hover:text-white transition cursor-pointer"
+          className="min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-[#0F172A] hover:bg-slate-50 transition cursor-pointer active:scale-[0.98]"
         >
-          <ArrowLeft className="w-4 h-4" />
+          <ArrowLeft className="w-4 h-4 text-[#64748B]" />
           <span>Back to Desk</span>
         </button>
 
         <button
           onClick={() => setShowAddVehicleModal(true)}
-          className="px-4 py-2.5 rounded-xl bg-[#E83E83] hover:bg-[#d62e73] text-white font-bold text-xs shadow-sm transition cursor-pointer flex items-center gap-1.5"
+          className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white font-bold text-xs shadow-sm transition-all cursor-pointer flex items-center gap-1.5"
         >
           <Plus className="w-4 h-4" />
           <span>Add Commercial Truck</span>
@@ -363,29 +364,32 @@ export const DriverFleetManagement: React.FC<DriverFleetManagementProps> = ({
       </div>
 
       <div>
-        <h2 className="text-lg sm:text-xl font-extrabold text-[#171318] flex items-center gap-2">
-          <Layers className="w-5 h-5 text-[#E83E83]" />
+        <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#0F172A] flex items-center gap-2">
+          <Layers className="w-5 h-5 text-[#F97316]" />
           <span>Fleet Vehicles, Documents &amp; Driver Assignment</span>
         </h2>
-        <p className="text-xs text-[#6B6470] mt-1">
+        <p className="text-xs text-[#64748B] mt-1">
           Add multiple trucks with RC, Insurance, and Fitness documents. Every truck must have a verified Driver assigned via Phone Lookup before it can view or bid on loads.
         </p>
       </div>
 
       {vehicles.length === 0 ? (
-        <div className="p-10 rounded-2xl bg-white border border-[#E6DCE4] text-center space-y-4">
-          <Truck className="w-12 h-12 text-[#E83E83] mx-auto" />
+        <div className="p-10 rounded-2xl bg-white border border-slate-100 shadow-[0_2px_12px_rgba(15,23,42,0.05)] text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-orange-50 text-[#F97316] flex items-center justify-center mx-auto">
+            <Truck className="w-7 h-7" />
+          </div>
           <div className="space-y-1">
-            <h3 className="text-sm font-bold text-[#171318]">No Commercial Vehicles Registered</h3>
-            <p className="text-xs text-[#6B6470] max-w-md mx-auto">
+            <h3 className="text-sm font-extrabold tracking-tight text-[#0F172A]">No Commercial Vehicles Registered</h3>
+            <p className="text-xs text-[#64748B] max-w-md mx-auto">
               Add your commercial trucks with RC, Insurance, and Fitness photos and assign a verified Driver by phone number.
             </p>
           </div>
           <button
             onClick={() => setShowAddVehicleModal(true)}
-            className="px-5 py-2.5 rounded-xl bg-[#E83E83] hover:bg-[#d62e73] text-white font-bold text-xs transition cursor-pointer"
+            className="h-12 px-6 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white font-bold text-xs transition-all cursor-pointer inline-flex items-center gap-1.5"
           >
-            + Register Your First Truck
+            <Plus className="w-4 h-4" />
+            <span>Register Your First Truck</span>
           </button>
         </div>
       ) : (
@@ -396,81 +400,81 @@ export const DriverFleetManagement: React.FC<DriverFleetManagementProps> = ({
             return (
               <div
                 key={v.id}
-                className="p-5 rounded-2xl bg-white border border-[#E6DCE4] space-y-4"
+                className="p-5 rounded-2xl bg-white border border-slate-100 shadow-[0_2px_12px_rgba(15,23,42,0.05)] space-y-4"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-xl bg-[#171318] text-white flex items-center justify-center shrink-0">
-                      <Truck className="w-6 h-6 text-[#FF85B7]" />
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-12 h-12 rounded-2xl bg-orange-50 text-[#F97316] flex items-center justify-center shrink-0">
+                      <Truck className="w-6 h-6" />
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-extrabold text-sm sm:text-base text-[#171318] font-mono">
+                        <span className="font-extrabold text-sm sm:text-base text-[#0F172A] font-mono tabular-nums">
                           {v.registrationNumber}
                         </span>
                         <span
-                          className={`text-[10px] font-bold uppercase tracking-wider ${
+                          className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
                             v.verificationStatus === 'verified'
-                              ? 'text-emerald-700'
+                              ? 'bg-emerald-50 text-emerald-700'
                               : v.verificationStatus === 'rejected'
-                              ? 'text-rose-600'
-                              : 'text-amber-700'
+                              ? 'bg-rose-50 text-rose-700'
+                              : 'bg-amber-50 text-amber-800'
                           }`}
                         >
-                          • {v.verificationStatus === 'verified' ? 'RC Verified' : v.verificationStatus === 'rejected' ? 'Rejected' : 'Pending KYC'}
+                          {v.verificationStatus === 'verified' ? 'RC Verified' : v.verificationStatus === 'rejected' ? 'Rejected' : 'Pending KYC'}
                         </span>
                       </div>
-                      <div className="text-xs font-semibold text-[#171318]">{v.modelName}</div>
-                      <div className="text-[11px] text-[#6B6470] font-mono tabular-nums">
+                      <div className="text-xs font-semibold text-[#0F172A] truncate mt-0.5">{v.modelName}</div>
+                      <div className="text-[11px] text-[#64748B] font-mono tabular-nums">
                         {tons} Tons ({v.capacityKg} kg) • {v.bodyType.replace('_', ' ')}
                       </div>
                     </div>
                   </div>
 
-                  <div className="text-right shrink-0">
+                  <div className="text-right shrink-0 space-y-1">
                     <span
-                      className={`text-[11px] font-bold uppercase ${
-                        v.isAvailable && hasDriver ? 'text-emerald-700' : 'text-rose-600'
+                      className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                        v.isAvailable && hasDriver ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
                       }`}
                     >
-                      {v.isAvailable && hasDriver ? 'Available' : 'Locked / Unassigned'}
+                      {v.isAvailable && hasDriver ? 'Available' : 'Unassigned'}
                     </span>
-                    <span className="block text-[10px] text-[#6B6470] font-mono tabular-nums mt-0.5">
+                    <span className="block text-[11px] text-[#64748B] font-mono tabular-nums">
                       {v.completedTrips} Trips
                     </span>
                   </div>
                 </div>
 
                 {v.rejectionReason && v.verificationStatus === 'rejected' && (
-                  <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                  <div className="p-3 rounded-xl bg-rose-50 text-xs text-rose-700">
                     <strong>Rejection Reason:</strong> {v.rejectionReason}
                   </div>
                 )}
 
                 {/* Assigned Driver Enforcement Box */}
                 <div
-                  className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
+                  className={`p-3.5 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs ${
                     hasDriver
-                      ? 'bg-emerald-50/70 border-emerald-200'
-                      : 'bg-amber-50 border-amber-300'
+                      ? 'bg-emerald-50/80'
+                      : 'bg-amber-50'
                   }`}
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     {hasDriver ? (
                       <UserCheck className="w-4 h-4 text-emerald-700 shrink-0" />
                     ) : (
                       <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
                     )}
-                    <div>
-                      <span className="font-bold text-[#171318] block">
+                    <div className="min-w-0">
+                      <span className="font-bold text-[#0F172A] block truncate">
                         {hasDriver
                           ? `Assigned Driver: ${v.driverName || 'Verified Driver'}`
                           : 'No Driver Assigned (Cannot Bid on Loads)'}
                       </span>
-                      <span className="text-[11px] text-[#6B6470] font-mono">
+                      <span className="text-[11px] text-[#64748B] font-mono tabular-nums block truncate">
                         {hasDriver
                           ? v.driverPhone || v.assignedDriverId
-                          : 'Truck stays unavailable until you assign a verified driver by phone.'}
+                          : 'Assign a verified driver by phone to unlock bidding.'}
                       </span>
                     </div>
                   </div>
@@ -483,7 +487,7 @@ export const DriverFleetManagement: React.FC<DriverFleetManagementProps> = ({
                       setAssignDriverResult(null);
                       setAssignError(null);
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-[#171318] hover:bg-black text-white text-[11px] font-bold transition cursor-pointer"
+                    className="min-h-[44px] px-4 rounded-xl bg-[#0F172A] hover:bg-slate-800 active:scale-[0.98] text-white text-xs font-bold transition cursor-pointer shrink-0"
                   >
                     {hasDriver ? 'Change Driver' : 'Assign Driver'}
                   </button>
@@ -498,13 +502,13 @@ export const DriverFleetManagement: React.FC<DriverFleetManagementProps> = ({
                   ].map((item) => (
                     <div
                       key={item.label}
-                      className="p-2 rounded-lg bg-[#F8F6F8] border border-[#E6DCE4] flex items-center justify-between"
+                      className="p-2.5 rounded-xl bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-1"
                     >
-                      <span className="font-semibold text-[#171318] flex items-center gap-1">
-                        <FileText className="w-3 h-3 text-[#E83E83]" />
-                        {item.label}
+                      <span className="font-semibold text-[#0F172A] flex items-center gap-1">
+                        <FileText className="w-3 h-3 text-[#F97316] shrink-0" />
+                        <span className="truncate">{item.label}</span>
                       </span>
-                      <span className={item.hasDoc ? 'text-emerald-700 font-bold' : 'text-amber-600 font-semibold'}>
+                      <span className={item.hasDoc ? 'text-emerald-700 font-bold' : 'text-amber-700 font-semibold'}>
                         {item.hasDoc ? 'Uploaded' : 'Missing'}
                       </span>
                     </div>
@@ -517,359 +521,338 @@ export const DriverFleetManagement: React.FC<DriverFleetManagementProps> = ({
       )}
 
       {/* Assign Verified Driver Modal (Driver Phone Lookup) */}
-      {assignModalVehicle && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-          <div className="bg-white border border-[#E6DCE4] rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-              <div>
-                <h3 className="text-sm font-extrabold text-[#171318]">Assign Verified Driver</h3>
-                <p className="text-xs text-[#6B6470] font-mono">
-                  Truck: {assignModalVehicle.registrationNumber}
-                </p>
-              </div>
+      <BottomSheet
+        isOpen={!!assignModalVehicle}
+        onClose={() => setAssignModalVehicle(null)}
+        title="Assign Verified Driver"
+        subtitle={assignModalVehicle ? `Truck: ${assignModalVehicle.registrationNumber}` : undefined}
+        icon={<UserCheck className="w-5 h-5" />}
+        maxWidthClass="sm:max-w-md"
+        footer={
+          <div className="flex gap-2.5 w-full">
+            <button
+              type="button"
+              onClick={() => setAssignModalVehicle(null)}
+              className="w-1/3 h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 text-[#0F172A] text-xs font-bold cursor-pointer transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!assignDriverResult}
+              onClick={handleConfirmAssignDriver}
+              className="w-2/3 h-13 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-all"
+            >
+              Confirm Driver Assignment
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <label className="text-xs font-bold text-[#0F172A] block">
+              Driver Registered Mobile Number (10 Digits)
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                value={assignPhone}
+                onChange={(e) => setAssignPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                placeholder="Enter 10-digit phone"
+                className="flex-1 h-12 px-4 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none text-sm font-mono tabular-nums font-bold text-[#0F172A] transition"
+              />
               <button
                 type="button"
-                onClick={() => setAssignModalVehicle(null)}
-                className="text-gray-400 hover:text-black cursor-pointer"
+                onClick={handleLookupDriverForExistingTruck}
+                disabled={assignSearching}
+                className="h-12 px-4 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition"
               >
-                ✕
+                {assignSearching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                <span>Lookup</span>
               </button>
             </div>
+          </div>
 
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-[#171318] block">
-                Driver Registered Mobile Number (10 Digits)
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={10}
-                  value={assignPhone}
-                  onChange={(e) => setAssignPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                  placeholder="Enter 10-digit phone"
-                  className="flex-1 min-h-[42px] px-3 rounded-xl bg-[#F8F6F8] border border-[#E6DCE4] text-sm font-mono font-bold text-[#171318] focus:outline-none focus:border-[#E83E83]"
+          {assignError && (
+            <div className="p-3 rounded-xl bg-rose-50 text-xs text-rose-700 font-medium">
+              {assignError}
+            </div>
+          )}
+
+          {assignDriverResult && (
+            <div className="p-3.5 rounded-2xl bg-emerald-50 flex items-center gap-3">
+              {assignDriverResult.selfieUrl ? (
+                <img
+                  src={assignDriverResult.selfieUrl}
+                  alt={assignDriverResult.name}
+                  referrerPolicy="no-referrer"
+                  className="w-12 h-12 rounded-xl object-cover shrink-0"
                 />
-                <button
-                  type="button"
-                  onClick={handleLookupDriverForExistingTruck}
-                  disabled={assignSearching}
-                  className="min-h-[42px] px-4 rounded-xl bg-[#171318] hover:bg-black text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              ) : (
+                <div className="w-12 h-12 rounded-xl bg-emerald-700 text-white font-black flex items-center justify-center shrink-0">
+                  {assignDriverResult.name.slice(0, 2).toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0 flex-1 text-xs">
+                <p className="font-extrabold text-[#0F172A] truncate">{assignDriverResult.name}</p>
+                <p className="font-mono tabular-nums text-[#64748B]">{assignDriverResult.phone}</p>
+                <span
+                  className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                    assignDriverResult.kycStatus === 'APPROVED' || assignDriverResult.isVerified
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
                 >
-                  {assignSearching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-                  <span>Lookup</span>
-                </button>
+                  KYC: {assignDriverResult.kycStatus}
+                </span>
               </div>
             </div>
+          )}
+        </div>
+      </BottomSheet>
 
-            {assignError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
-                {assignError}
-              </div>
-            )}
+      {/* Add Commercial Truck Modal */}
+      <BottomSheet
+        isOpen={showAddVehicleModal}
+        onClose={() => setShowAddVehicleModal(false)}
+        title="Add Commercial Truck"
+        subtitle="Upload RC, Insurance, Fitness and link a verified Driver via phone lookup."
+        icon={<Truck className="w-5 h-5" />}
+        maxWidthClass="sm:max-w-xl"
+        asForm={true}
+        onSubmit={handleAddVehicle}
+        footer={
+          <div className="flex items-center gap-2.5 w-full">
+            <button
+              type="button"
+              onClick={() => setShowAddVehicleModal(false)}
+              disabled={isSaving}
+              className="w-1/3 h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 text-[#0F172A] text-xs font-bold cursor-pointer transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSaving}
+              className="w-2/3 h-13 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all"
+            >
+              {isSaving ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Saving Truck...</span>
+                </>
+              ) : (
+                <>
+                  <Truck className="w-4 h-4" />
+                  <span>Save &amp; Submit for Verification</span>
+                </>
+              )}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="text-xs font-bold text-[#0F172A] block mb-1.5">
+                Registration Number *
+              </label>
+              <input
+                type="text"
+                required
+                value={regNumber}
+                maxLength={12}
+                onChange={(e) => setRegNumber(normalizeVehicleNumber(e.target.value))}
+                placeholder="AS01DH3748"
+                className={`w-full h-12 px-4 rounded-xl bg-slate-50 border text-xs font-mono tabular-nums font-bold text-[#0F172A] uppercase outline-none focus:bg-white transition ${
+                  regNumber && !validateVehicleNumber(regNumber).valid
+                    ? 'border-rose-500 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10'
+                    : 'border-slate-200 focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10'
+                }`}
+              />
+              {regNumber && !validateVehicleNumber(regNumber).valid && (
+                <p className="mt-1 text-[11px] font-medium text-rose-600">
+                  {validateVehicleNumber(regNumber).error}
+                </p>
+              )}
+            </div>
 
-            {assignDriverResult && (
-              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-3">
-                {assignDriverResult.selfieUrl ? (
+            <div>
+              <label className="text-xs font-bold text-[#0F172A] block mb-1.5">
+                Capacity (Tons) *
+              </label>
+              <input
+                type="number"
+                step="0.1"
+                min="0.5"
+                required
+                value={capacityTons}
+                onChange={(e) => setCapacityTons(e.target.value)}
+                className="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none text-xs font-mono tabular-nums font-bold text-[#0F172A] transition"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div>
+              <label className="text-xs font-bold text-[#0F172A] block mb-1.5">Vehicle Type</label>
+              <select
+                value={category}
+                onChange={(e) => handleCategoryChange(e.target.value as VehicleCategoryType)}
+                className="w-full h-12 px-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none text-xs text-[#0F172A] font-medium transition"
+              >
+                {vehicleCategories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.capacityTonnes}T)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-[#0F172A] block mb-1.5">Body Type</label>
+              <select
+                value={bodyType}
+                onChange={(e) => setBodyType(e.target.value as CommercialVehicle['bodyType'])}
+                className="w-full h-12 px-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none text-xs text-[#0F172A] font-medium transition"
+              >
+                <option value="open">Open Body</option>
+                <option value="tarpaulin">Tarpaulin Covered</option>
+                <option value="closed_container">Closed Container</option>
+                <option value="refrigerated">Refrigerated</option>
+                <option value="flatbed">Flatbed</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-[#0F172A] block mb-1.5">Permit</label>
+              <select
+                value={permitType}
+                onChange={(e) => setPermitType(e.target.value as CommercialVehicle['permitType'])}
+                className="w-full h-12 px-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none text-xs text-[#0F172A] font-medium transition"
+              >
+                <option value="all_northeast">All-Northeast</option>
+                <option value="state">State Permit</option>
+                <option value="national">National Permit</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-[#0F172A] block mb-1.5">Model Name *</label>
+            <input
+              type="text"
+              required
+              value={modelName}
+              onChange={(e) => setModelName(e.target.value)}
+              placeholder="e.g. Eicher Pro 2049"
+              className="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none text-xs text-[#0F172A] transition"
+            />
+          </div>
+
+          {/* Real File Uploads: RC, Insurance, Fitness */}
+          <div className="space-y-2 pt-1">
+            <span className="text-xs font-extrabold text-[#0F172A] block">
+              Truck Compliance Documents (JPG, PNG, or PDF)
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {[
+                { key: 'rc' as const, label: 'RC Book *', uploaded: Boolean(rcUrl) },
+                { key: 'insurance' as const, label: 'Insurance', uploaded: Boolean(insuranceUrl) },
+                { key: 'fitness' as const, label: 'Fitness Cert', uploaded: Boolean(fitnessUrl) }
+              ].map((item) => (
+                <label
+                  key={item.key}
+                  className={`min-h-[84px] p-3 rounded-2xl border text-xs font-bold flex flex-col items-center justify-center gap-1.5 cursor-pointer transition text-center ${
+                    item.uploaded
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : 'bg-slate-50 border-slate-200 text-[#0F172A] hover:border-[#F97316]'
+                  }`}
+                >
+                  {item.uploaded ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  ) : (
+                    <Upload className="w-4 h-4 text-[#F97316]" />
+                  )}
+                  <span>{item.label}</span>
+                  <span className="text-[11px] font-normal text-[#64748B]">
+                    {item.uploaded ? 'Attached' : 'Tap to Upload'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    className="hidden"
+                    onChange={(e) => handleUploadVehicleDoc(e, item.key)}
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+
+          {/* Assign Verified Driver by Phone Lookup */}
+          <div className="p-4 rounded-2xl bg-slate-50 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-extrabold text-[#0F172A] flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-[#F97316]" />
+                <span>Assign Verified Driver (Phone Lookup)</span>
+              </label>
+              {currentUser.role === 'driver' && (
+                <span className="text-[11px] text-[#64748B]">Leave blank to self-assign</span>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                value={driverLookupPhone}
+                onChange={(e) => setDriverLookupPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                placeholder="Driver's 10-digit mobile number"
+                className="flex-1 h-12 px-4 rounded-xl bg-white border border-slate-200 focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none text-xs font-mono tabular-nums font-bold text-[#0F172A] transition"
+              />
+              <button
+                type="button"
+                onClick={handleLookupDriverForNewTruck}
+                disabled={lookingUpDriver}
+                className="h-12 px-4 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition"
+              >
+                {lookingUpDriver ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                <span>Find Driver</span>
+              </button>
+            </div>
+            {driverLookupError && <p className="text-[11px] text-rose-600 font-medium">{driverLookupError}</p>}
+            {foundDriver && (
+              <div className="p-3 rounded-xl bg-emerald-50 flex items-center gap-2.5 text-xs">
+                {foundDriver.selfieUrl ? (
                   <img
-                    src={assignDriverResult.selfieUrl}
-                    alt={assignDriverResult.name}
+                    src={foundDriver.selfieUrl}
+                    alt={foundDriver.name}
                     referrerPolicy="no-referrer"
-                    className="w-12 h-12 rounded-xl object-cover border border-emerald-300 shrink-0"
+                    className="w-10 h-10 rounded-xl object-cover shrink-0"
                   />
                 ) : (
-                  <div className="w-12 h-12 rounded-xl bg-emerald-700 text-white font-black flex items-center justify-center shrink-0">
-                    {assignDriverResult.name.slice(0, 2).toUpperCase()}
+                  <div className="w-10 h-10 rounded-xl bg-emerald-700 text-white font-bold flex items-center justify-center text-[11px] shrink-0">
+                    {foundDriver.name.slice(0, 2).toUpperCase()}
                   </div>
                 )}
-                <div className="min-w-0 flex-1 text-xs">
-                  <p className="font-extrabold text-[#171318] truncate">{assignDriverResult.name}</p>
-                  <p className="font-mono text-[#6B6470]">{assignDriverResult.phone}</p>
-                  <span
-                    className={`text-[10px] font-bold uppercase ${
-                      assignDriverResult.kycStatus === 'APPROVED' || assignDriverResult.isVerified
-                        ? 'text-emerald-700'
-                        : 'text-amber-700'
-                    }`}
-                  >
-                    KYC: {assignDriverResult.kycStatus}
+                <div className="min-w-0">
+                  <span className="font-bold text-[#0F172A] block truncate">{foundDriver.name}</span>
+                  <span className="text-[11px] text-[#64748B] font-mono tabular-nums">
+                    {foundDriver.phone} • KYC: {foundDriver.kycStatus}
                   </span>
                 </div>
               </div>
             )}
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
-              <button
-                type="button"
-                onClick={() => setAssignModalVehicle(null)}
-                className="px-4 py-2 rounded-xl bg-gray-100 text-[#171318] text-xs font-bold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={!assignDriverResult}
-                onClick={handleConfirmAssignDriver}
-                className="px-4 py-2 rounded-xl bg-[#E83E83] hover:bg-[#d62e73] disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer"
-              >
-                Confirm Driver Assignment
-              </button>
-            </div>
+            {!foundDriver && currentUser.role !== 'driver' && (
+              <p className="text-[11px] text-amber-700">
+                Note: Trucks added without a verified assigned driver stay unavailable and cannot bid on loads until assigned.
+              </p>
+            )}
           </div>
         </div>
-      )}
-
-      {/* Add Commercial Truck Modal */}
-      {showAddVehicleModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm overflow-y-auto">
-          <form
-            onSubmit={handleAddVehicle}
-            className="bg-white border border-[#E6DCE4] rounded-2xl p-6 max-w-xl w-full space-y-4 shadow-2xl my-auto"
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-              <div>
-                <h3 className="text-base font-extrabold text-[#171318]">Add Commercial Truck</h3>
-                <p className="text-xs text-[#6B6470]">
-                  Upload RC, Insurance, Fitness and link a verified Driver via phone lookup.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAddVehicleModal(false)}
-                className="text-gray-400 hover:text-black cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-bold text-[#171318] block mb-1">
-                  Registration Number *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={regNumber}
-                  maxLength={12}
-                  onChange={(e) => setRegNumber(normalizeVehicleNumber(e.target.value))}
-                  placeholder="AS01DH3748"
-                  className={`w-full bg-[#F8F6F8] border rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#171318] uppercase focus:outline-none ${
-                    regNumber && !validateVehicleNumber(regNumber).valid
-                      ? 'border-rose-500 focus:border-rose-500'
-                      : 'border-[#E6DCE4] focus:border-[#E83E83]'
-                  }`}
-                />
-                {regNumber && !validateVehicleNumber(regNumber).valid && (
-                  <p className="mt-1 text-[10px] font-medium text-rose-600">
-                    {validateVehicleNumber(regNumber).error}
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-[#171318] block mb-1">
-                  Capacity (Tons) *
-                </label>
-                <input
-                  type="number"
-                  step="0.1"
-                  min="0.5"
-                  required
-                  value={capacityTons}
-                  onChange={(e) => setCapacityTons(e.target.value)}
-                  className="w-full bg-[#F8F6F8] border border-[#E6DCE4] rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#171318] focus:outline-none focus:border-[#E83E83]"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="text-xs font-bold text-[#171318] block mb-1">Vehicle Type</label>
-                <select
-                  value={category}
-                  onChange={(e) => handleCategoryChange(e.target.value as VehicleCategoryType)}
-                  className="w-full bg-[#F8F6F8] border border-[#E6DCE4] rounded-xl px-3 py-2 text-xs text-[#171318]"
-                >
-                  {vehicleCategories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.capacityTonnes}T)
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-[#171318] block mb-1">Body Type</label>
-                <select
-                  value={bodyType}
-                  onChange={(e) => setBodyType(e.target.value as CommercialVehicle['bodyType'])}
-                  className="w-full bg-[#F8F6F8] border border-[#E6DCE4] rounded-xl px-3 py-2 text-xs text-[#171318]"
-                >
-                  <option value="open">Open Body</option>
-                  <option value="tarpaulin">Tarpaulin Covered</option>
-                  <option value="closed_container">Closed Container</option>
-                  <option value="refrigerated">Refrigerated</option>
-                  <option value="flatbed">Flatbed</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-[#171318] block mb-1">Permit</label>
-                <select
-                  value={permitType}
-                  onChange={(e) => setPermitType(e.target.value as CommercialVehicle['permitType'])}
-                  className="w-full bg-[#F8F6F8] border border-[#E6DCE4] rounded-xl px-3 py-2 text-xs text-[#171318]"
-                >
-                  <option value="all_northeast">All-Northeast</option>
-                  <option value="state">State Permit</option>
-                  <option value="national">National Permit</option>
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-[#171318] block mb-1">Model Name *</label>
-              <input
-                type="text"
-                required
-                value={modelName}
-                onChange={(e) => setModelName(e.target.value)}
-                placeholder="e.g. Eicher Pro 2049"
-                className="w-full bg-[#F8F6F8] border border-[#E6DCE4] rounded-xl px-3 py-2 text-xs text-[#171318]"
-              />
-            </div>
-
-            {/* Real File Uploads: RC, Insurance, Fitness */}
-            <div className="space-y-2 pt-1">
-              <span className="text-xs font-extrabold text-[#171318] block">
-                Truck Compliance Documents (JPG, PNG, or PDF)
-              </span>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {[
-                  { key: 'rc' as const, label: 'RC Book *', uploaded: Boolean(rcUrl) },
-                  { key: 'insurance' as const, label: 'Insurance', uploaded: Boolean(insuranceUrl) },
-                  { key: 'fitness' as const, label: 'Fitness Cert', uploaded: Boolean(fitnessUrl) }
-                ].map((item) => (
-                  <label
-                    key={item.key}
-                    className={`p-3 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-1.5 cursor-pointer transition text-center ${
-                      item.uploaded
-                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                        : 'bg-[#F8F6F8] border-[#E6DCE4] text-[#171318] hover:border-[#E83E83]'
-                    }`}
-                  >
-                    {item.uploaded ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    ) : (
-                      <Upload className="w-4 h-4 text-[#E83E83]" />
-                    )}
-                    <span>{item.label}</span>
-                    <span className="text-[10px] font-normal text-[#6B6470]">
-                      {item.uploaded ? 'Attached' : 'Tap to Upload'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,application/pdf"
-                      className="hidden"
-                      onChange={(e) => handleUploadVehicleDoc(e, item.key)}
-                    />
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            {/* Assign Verified Driver by Phone Lookup */}
-            <div className="p-3.5 rounded-xl bg-[#F8F6F8] border border-[#E6DCE4] space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-extrabold text-[#171318] flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-[#E83E83]" />
-                  <span>Assign Verified Driver (Phone Lookup)</span>
-                </label>
-                {currentUser.role === 'driver' && (
-                  <span className="text-[10px] text-[#6B6470]">Leave blank to self-assign</span>
-                )}
-              </div>
-              <div className="flex gap-2">
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={10}
-                  value={driverLookupPhone}
-                  onChange={(e) => setDriverLookupPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                  placeholder="Driver's 10-digit mobile number"
-                  className="flex-1 min-h-[40px] px-3 rounded-xl bg-white border border-[#E6DCE4] text-xs font-mono font-bold text-[#171318]"
-                />
-                <button
-                  type="button"
-                  onClick={handleLookupDriverForNewTruck}
-                  disabled={lookingUpDriver}
-                  className="min-h-[40px] px-3.5 rounded-xl bg-[#171318] hover:bg-black text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  {lookingUpDriver ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-                  <span>Find Driver</span>
-                </button>
-              </div>
-              {driverLookupError && <p className="text-[11px] text-rose-600">{driverLookupError}</p>}
-              {foundDriver && (
-                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-2.5 text-xs">
-                  {foundDriver.selfieUrl ? (
-                    <img
-                      src={foundDriver.selfieUrl}
-                      alt={foundDriver.name}
-                      referrerPolicy="no-referrer"
-                      className="w-9 h-9 rounded-lg object-cover border border-emerald-300"
-                    />
-                  ) : (
-                    <div className="w-9 h-9 rounded-lg bg-emerald-700 text-white font-bold flex items-center justify-center text-[11px]">
-                      {foundDriver.name.slice(0, 2).toUpperCase()}
-                    </div>
-                  )}
-                  <div className="min-w-0">
-                    <span className="font-bold text-[#171318] block">{foundDriver.name}</span>
-                    <span className="text-[11px] text-[#6B6470] font-mono">
-                      {foundDriver.phone} • KYC: {foundDriver.kycStatus}
-                    </span>
-                  </div>
-                </div>
-              )}
-              {!foundDriver && currentUser.role !== 'driver' && (
-                <p className="text-[11px] text-amber-700">
-                  Note: Trucks added without a verified assigned driver stay unavailable and cannot bid on loads until assigned.
-                </p>
-              )}
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
-              <button
-                type="button"
-                onClick={() => setShowAddVehicleModal(false)}
-                disabled={isSaving}
-                className="px-4 py-2 rounded-xl bg-gray-100 text-[#171318] text-xs font-bold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="px-5 py-2.5 rounded-xl bg-[#E83E83] hover:bg-[#d62e73] disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-2 cursor-pointer"
-              >
-                {isSaving ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Saving Truck...</span>
-                  </>
-                ) : (
-                  <>
-                    <Truck className="w-4 h-4" />
-                    <span>Save &amp; Submit for Verification</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      </BottomSheet>
     </div>
   );
 };

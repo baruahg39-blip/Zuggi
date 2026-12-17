@@ -309,9 +309,9 @@ export const SEO_GUIDES: SeoGuideArticle[] = [
     datePublished: '2026-12-01',
     dateModified: '2026-12-01',
     authorName: 'Zuggi Freight Operations Desk',
-    seoTitle: 'Truck Size, Dimensions & Load Capacity Chart in India (Tata Ace to 32ft) | Zuggi',
+    seoTitle: 'Truck Load Capacity & Dimensions Chart India (Feet & Tons)',
     metaDescription:
-      'Complete Indian commercial truck dimensions (L × W × H in feet) & payload capacity chart from Tata Ace (850 kg) & Bolero Pickup to Eicher 14ft/17ft, 20ft trucks & 32ft SXL/MXL containers.',
+      'Complete Indian truck size & payload chart: Tata Ace (Chota Hathi), 14ft, 17ft, 20ft & 32ft container dimensions in feet, weight in kg/tons + free rate calculator.',
     h1: 'Truck Size, Dimensions & Load Capacity Chart in India (Tata Ace to 32ft)',
     summary:
       'Booking an undersized truck triggers overloading fines and damaged cartons, while over-booking a 20ft truck for a 3.5 MT load wastes 30% of your freight budget. Use this accurate Indian truck size, deck dimension, and payload capacity chart to pick the exact vehicle for every load.',

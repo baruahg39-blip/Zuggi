@@ -27,6 +27,7 @@ import { logisticsStore } from '../../services/store';
 import { PartnerOnboardingModal } from '../partner/PartnerOnboardingModal';
 import { CommissionLockBanner } from './CommissionLockBanner';
 import { showToast } from '../shared/Toast';
+import { BottomSheet } from '../shared/BottomSheet';
 import {
   applyClientSeo,
   buildClientFreightDirectoryJsonLd,
@@ -385,26 +386,26 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
 
   return (
     <div className="space-y-4 max-w-5xl mx-auto pb-24">
-      {/* Immediate Post-Accept "Go to Pickup & Navigate" Action Sheet */}
+      {/* Immediate Post-Accept "Go to Pickup & Navigate" Action Card */}
       {acceptedTripPrompt && (
-        <div className="p-5 rounded-2xl bg-[#0B1120] text-white border-2 border-[#10B981] shadow-xl space-y-4">
+        <div className="p-5 rounded-2xl bg-white text-[#0F172A] border border-emerald-200 shadow-[0_2px_12px_rgba(15,23,42,0.05)] space-y-4">
           <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#10B981]">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>Load Accepted &amp; Assigned!</span>
+            <div className="space-y-1 min-w-0">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Load Accepted &amp; Assigned</span>
               </div>
-              <h2 className="text-lg sm:text-xl font-extrabold text-white">
-                {acceptedTripPrompt.load.pickup.city} → {acceptedTripPrompt.load.delivery.city}
+              <h2 className="text-lg sm:text-xl font-extrabold text-[#0F172A] tracking-tight pt-1">
+                {acceptedTripPrompt.load.pickup.city} <span className="text-[#F97316]">→</span> {acceptedTripPrompt.load.delivery.city}
               </h2>
-              <p className="text-xs text-slate-300">
+              <p className="text-xs text-[#64748B]">
                 Pickup: {acceptedTripPrompt.load.pickup.address}, {acceptedTripPrompt.load.pickup.city}
               </p>
             </div>
             <button
               type="button"
               onClick={() => setAcceptedTripPrompt(null)}
-              className="text-slate-400 hover:text-white text-sm font-bold px-2 py-1 cursor-pointer"
+              className="min-h-[44px] min-w-[44px] rounded-xl text-slate-400 hover:text-[#0F172A] hover:bg-slate-100 flex items-center justify-center font-bold cursor-pointer transition"
               aria-label="Close"
             >
               ✕
@@ -417,7 +418,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => onViewTrip(acceptedTripPrompt.bookingId)}
-              className="w-full h-14 px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-base flex items-center justify-center gap-2 shadow-lg shadow-orange-500/25 transition"
+              className="w-full h-14 px-4 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white font-bold text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm transition-all"
             >
               <Navigation className="w-5 h-5 shrink-0" />
               <span>Go to Pickup &amp; Navigate</span>
@@ -430,7 +431,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
                 setAcceptedTripPrompt(null);
                 onViewTrip(targetId);
               }}
-              className="w-full h-14 px-4 rounded-xl bg-[#10B981] hover:bg-emerald-600 text-white font-bold text-base flex items-center justify-center gap-2 transition cursor-pointer"
+              className="w-full h-14 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition-all cursor-pointer"
             >
               <Truck className="w-5 h-5 shrink-0" />
               <span>Open Active Trip Console</span>
@@ -441,15 +442,15 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
 
       {/* Top Header: Live Load Board Title + Refresh + Tab Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <h1 className="text-lg sm:text-xl font-extrabold text-[#0B1120] tracking-tight">
+        <div className="flex items-center gap-2.5">
+          <h1 className="text-lg sm:text-xl font-extrabold text-[#0F172A] tracking-tight">
             Live Load Board
           </h1>
           <button
             type="button"
             onClick={handleManualRefreshLoads}
             disabled={refreshingLoads}
-            className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-[#F97316] text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer transition"
+            className="min-h-[44px] px-3.5 py-2 rounded-2xl bg-white border border-slate-200 hover:border-[#F97316] text-xs font-bold text-[#0F172A] inline-flex items-center gap-1.5 cursor-pointer active:scale-[0.98] transition-all shadow-[0_2px_8px_rgba(15,23,42,0.04)]"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[#F97316] ${refreshingLoads ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -457,14 +458,14 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
         </div>
 
         {/* Tab Switcher */}
-        <div className="flex items-center bg-white p-1 rounded-xl border border-slate-200 text-xs font-bold shadow-2xs">
+        <div className="flex items-center bg-white p-1.5 rounded-2xl border border-slate-100 text-xs font-bold shadow-[0_2px_12px_rgba(15,23,42,0.05)]">
           <button
             type="button"
             onClick={() => setActiveTab('available')}
-            className={`min-h-[38px] px-3.5 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
+            className={`min-h-[44px] px-4 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 tabular-nums ${
               activeTab === 'available'
-                ? 'bg-[#0B1120] text-white shadow-xs'
-                : 'text-slate-600 hover:text-[#0B1120]'
+                ? 'bg-[#F97316] text-white shadow-sm'
+                : 'text-[#64748B] hover:text-[#0F172A]'
             }`}
           >
             <Package className="w-3.5 h-3.5" />
@@ -474,10 +475,10 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('my_bids')}
-            className={`min-h-[38px] px-3.5 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
+            className={`min-h-[44px] px-4 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 tabular-nums ${
               activeTab === 'my_bids'
-                ? 'bg-[#0B1120] text-white shadow-xs'
-                : 'text-slate-600 hover:text-[#0B1120]'
+                ? 'bg-[#F97316] text-white shadow-sm'
+                : 'text-[#64748B] hover:text-[#0F172A]'
             }`}
           >
             <Send className="w-3.5 h-3.5" />
@@ -487,27 +488,27 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
       </div>
 
       {feedbackMessage && (
-        <div className="p-3.5 rounded-xl bg-emerald-950/90 text-emerald-200 border border-emerald-800 text-xs font-semibold flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+        <div className="p-3.5 rounded-2xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-semibold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>{feedbackMessage}</span>
         </div>
       )}
 
       {/* Strict Compliance & Verification Status Banner */}
       {!partnerEligibility.isEligible && (
-        <div className="p-4 sm:p-5 rounded-2xl bg-amber-50 border-2 border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-sm">
+        <div className="p-4 sm:p-5 rounded-2xl bg-white border border-amber-200 shadow-[0_2px_12px_rgba(15,23,42,0.05)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <div className="flex items-start sm:items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
               <Lock className="w-5 h-5" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-black text-[#171318] text-sm">Load Bidding Locked — Pending Admin Approval</span>
-                <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-950 font-black uppercase text-[10px]">
+                <span className="font-extrabold text-[#0F172A] text-sm tracking-tight">Load Bidding Locked — Pending Admin Approval</span>
+                <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 font-bold uppercase text-[10px]">
                   {partnerEligibility.status.replace('_', ' ')}
                 </span>
               </div>
-              <p className="text-amber-950/90 text-[11px] mt-1 leading-relaxed">
+              <p className="text-[#64748B] text-xs mt-1 leading-relaxed">
                 {partnerEligibility.reason}
               </p>
             </div>
@@ -517,7 +518,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
               type="button"
               onClick={handleRefreshApproval}
               disabled={isCheckingStatus}
-              className="px-3 py-2 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0F172A] font-bold text-xs flex items-center gap-1.5 cursor-pointer active:scale-[0.98] transition-all"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isCheckingStatus ? 'animate-spin' : ''}`} />
               <span>Check Status</span>
@@ -525,7 +526,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
             <button
               type="button"
               onClick={() => setIsOnboardingModalOpen(true)}
-              className="px-3.5 py-2 rounded-xl bg-[#E83E83] hover:bg-[#D62D72] text-white font-extrabold text-xs cursor-pointer"
+              className="min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-xs cursor-pointer active:scale-[0.98] transition-all"
             >
               Upload KYC Docs
             </button>
@@ -540,16 +541,16 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
           onUnlocked={() => setLiveUser(logisticsStore.getUserById(currentUser.id) || liveUser)}
         />
       ) : hasUnassignedFleetBlock ? (
-        <div className="p-6 rounded-3xl bg-amber-50 border-2 border-amber-300 space-y-3">
+        <div className="p-5 sm:p-6 rounded-2xl bg-white border border-amber-200 shadow-[0_2px_12px_rgba(15,23,42,0.05)] space-y-4">
           <div className="flex items-start gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
               <Truck className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-black text-[#171318]">
+              <h3 className="text-base font-extrabold text-[#0F172A] tracking-tight">
                 Assign a Verified Driver to Your Truck to View &amp; Bid on Loads
               </h3>
-              <p className="text-xs text-amber-950/90 mt-1 leading-relaxed">
+              <p className="text-xs text-[#64748B] mt-1 leading-relaxed">
                 Unassigned fleet trucks remain marked Unavailable and cannot view or bid on freight loads. Open Fleet Management and link a verified driver using Driver Phone Lookup.
               </p>
             </div>
@@ -557,7 +558,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="px-4 py-2.5 rounded-xl bg-[#171318] hover:bg-black text-white text-xs font-bold cursor-pointer"
+            className="min-h-[44px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold cursor-pointer active:scale-[0.98] transition-all"
           >
             Back to Desk &amp; Manage Fleet
           </button>
@@ -568,8 +569,8 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
       {activeTab === 'available' && (
         <div className="space-y-4">
           {/* Filter Bar */}
-          <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-3">
-            <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#0B1120]">
+          <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-100 shadow-[0_2px_12px_rgba(15,23,42,0.05)] space-y-3">
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#0F172A]">
               <span className="inline-flex items-center gap-1.5">
                 <SlidersHorizontal className="w-4 h-4 text-[#F97316]" />
                 <span>Filter by Hub &amp; Vehicle</span>
@@ -586,20 +587,20 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
                     setSelectedVehicleType('all');
                     setReturnLoadCity('all');
                   }}
-                  className="text-xs font-bold text-[#F97316] hover:underline cursor-pointer"
+                  className="min-h-[36px] px-2 text-xs font-bold text-[#F97316] hover:text-[#EA580C] cursor-pointer"
                 >
                   Reset
                 </button>
               )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
               <div>
-                <label className="text-slate-500 font-semibold block mb-1 text-[11px]">Origin City</label>
+                <label className="text-[#64748B] font-semibold block mb-1 text-[11px]">Origin City</label>
                 <select
                   value={selectedOrigin}
                   onChange={(e) => setSelectedOrigin(e.target.value)}
-                  className="w-full h-11 bg-[#F8FAFC] border border-slate-300 rounded-xl px-2.5 text-[#0B1120] font-medium focus:outline-none focus:border-[#F97316]"
+                  className="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-200 text-[#0F172A] font-medium focus:bg-white focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none"
                 >
                   <option value="all">All Origins</option>
                   <option value="Guwahati">Guwahati</option>
@@ -615,11 +616,11 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
               </div>
 
               <div>
-                <label className="text-slate-500 font-semibold block mb-1 text-[11px]">Destination City</label>
+                <label className="text-[#64748B] font-semibold block mb-1 text-[11px]">Destination City</label>
                 <select
                   value={selectedDestination}
                   onChange={(e) => setSelectedDestination(e.target.value)}
-                  className="w-full h-11 bg-[#F8FAFC] border border-slate-300 rounded-xl px-2.5 text-[#0B1120] font-medium focus:outline-none focus:border-[#F97316]"
+                  className="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-200 text-[#0F172A] font-medium focus:bg-white focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none"
                 >
                   <option value="all">All Destinations</option>
                   <option value="Guwahati">Guwahati</option>
@@ -635,11 +636,11 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
               </div>
 
               <div>
-                <label className="text-slate-500 font-semibold block mb-1 text-[11px]">Vehicle Type</label>
+                <label className="text-[#64748B] font-semibold block mb-1 text-[11px]">Vehicle Type</label>
                 <select
                   value={selectedVehicleType}
                   onChange={(e) => setSelectedVehicleType(e.target.value)}
-                  className="w-full h-11 bg-[#F8FAFC] border border-slate-300 rounded-xl px-2.5 text-[#0B1120] font-medium focus:outline-none focus:border-[#F97316]"
+                  className="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-200 text-[#0F172A] font-medium focus:bg-white focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none"
                 >
                   <option value="all">All Vehicles</option>
                   <option value="tata_ace">Tata Ace (0.85T)</option>
@@ -652,11 +653,11 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
               </div>
 
               <div>
-                <label className="text-slate-500 font-semibold block mb-1 text-[11px]">Return Load</label>
+                <label className="text-[#64748B] font-semibold block mb-1 text-[11px]">Return Load</label>
                 <select
                   value={returnLoadCity}
                   onChange={(e) => setReturnLoadCity(e.target.value)}
-                  className="w-full h-11 bg-[#F8FAFC] border border-slate-300 rounded-xl px-2.5 text-[#0B1120] font-medium focus:outline-none focus:border-[#F97316]"
+                  className="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-200 text-[#0F172A] font-medium focus:bg-white focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none"
                 >
                   <option value="all">Any Return</option>
                   <option value="Guwahati">Return to Guwahati</option>
@@ -669,12 +670,12 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
           </div>
 
           {/* Loads Cards */}
-          <div className="space-y-3">
+          <div className="space-y-3.5">
             {openLoads.length === 0 ? (
-              <div className="p-8 rounded-2xl bg-white border border-slate-200 text-center space-y-2.5">
+              <div className="p-8 rounded-2xl bg-white border border-slate-100 shadow-[0_2px_12px_rgba(15,23,42,0.05)] text-center space-y-2.5">
                 <Package className="w-9 h-9 text-slate-400 mx-auto" />
-                <p className="text-sm font-bold text-[#0B1120]">No matching open loads right now.</p>
-                <p className="text-xs text-slate-500">New Northeast loads auto-refresh every 20 seconds.</p>
+                <p className="text-sm font-bold text-[#0F172A]">No matching open loads right now.</p>
+                <p className="text-xs text-[#64748B]">New Northeast loads auto-refresh every 20 seconds.</p>
                 <button
                   type="button"
                   onClick={() => {
@@ -683,7 +684,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
                     setSelectedVehicleType('all');
                     setReturnLoadCity('all');
                   }}
-                  className="text-xs font-bold text-[#F97316] hover:underline cursor-pointer"
+                  className="min-h-[44px] px-4 rounded-xl bg-orange-50 text-xs font-bold text-[#F97316] hover:bg-orange-100 cursor-pointer transition"
                 >
                   Reset filters
                 </button>
@@ -697,44 +698,43 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
                 return (
                 <article
                   key={load.id}
-                  className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 hover:border-[#F97316]/60 transition shadow-xs space-y-4 text-[#0B1120]"
+                  className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-100 shadow-[0_2px_12px_rgba(15,23,42,0.05)] hover:border-orange-200 transition space-y-4 text-[#0F172A]"
                 >
                   {/* Route Header & Freight Payout */}
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3.5 border-b border-slate-100">
                     <div className="min-w-0 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="font-extrabold text-lg sm:text-xl text-[#0B1120] tracking-tight leading-snug">
+                        <h3 className="font-extrabold text-lg sm:text-xl text-[#0F172A] tracking-tight leading-snug">
                           {load.pickup.city} <span className="text-[#F97316]">→</span> {load.delivery.city}
                         </h3>
-                        <span className="text-xs font-mono tabular-nums font-semibold text-slate-500">
-                          · {load.estimatedDistanceKm} km
+                        <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-[#64748B] text-xs tabular-nums font-semibold">
+                          {load.estimatedDistanceKm} km
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600 font-medium">
-                        <span className="font-semibold text-[#0B1120]">
-                          {formattedTruck} · {weightTons} Tons
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#64748B] font-medium">
+                        <span className="font-semibold text-[#0F172A]">
+                          {formattedTruck} · <span className="tabular-nums">{weightTons}</span> Tons
                         </span>
                         <span aria-hidden="true">·</span>
                         <span>{load.goodsDescription || load.goodsCategory}</span>
                         {load.specialRequirements.coveredTruck && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-sky-700 font-semibold">Tarpaulin Required</span>
-                          </>
+                          <span className="px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 font-semibold text-[11px]">
+                            Tarpaulin Required
+                          </span>
                         )}
                       </div>
 
-                      <div className="text-[11px] font-mono text-slate-400">
+                      <div className="text-[11px] tabular-nums text-slate-400">
                         Posted {formatIstDateTime(load.createdAt)}
                       </div>
                     </div>
 
                     <div className="sm:text-right shrink-0 pt-1 sm:pt-0">
-                      <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 block">
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B] block">
                         Freight Payout
                       </span>
-                      <span className="text-xl sm:text-2xl font-extrabold text-emerald-700 font-mono tabular-nums">
+                      <span className="text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums">
                         {load.targetBudgetInr ? `₹${load.targetBudgetInr.toLocaleString('en-IN')}` : 'Open Bidding'}
                       </span>
                     </div>
@@ -742,19 +742,19 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
 
                   {/* Submitted Quote & Pending Status Strip */}
                   {existingBid && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl bg-slate-50 text-xs">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-slate-700 font-semibold">Your Submitted Quote:</span>
-                        <span className="font-mono tabular-nums font-extrabold text-emerald-700 text-sm">
+                        <span className="text-[#64748B] font-semibold">Your Submitted Quote:</span>
+                        <span className="tabular-nums font-extrabold text-emerald-700 text-sm">
                           ₹{existingBid.quoteAmountInr.toLocaleString('en-IN')}
                         </span>
                         {existingBid.counterOfferAmountInr && (
-                          <span className="text-xs text-amber-700 font-mono font-semibold">
+                          <span className="text-xs text-amber-800 tabular-nums font-semibold">
                             (Counter: ₹{existingBid.counterOfferAmountInr.toLocaleString('en-IN')})
                           </span>
                         )}
                       </div>
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 text-amber-800 text-xs font-bold">
                         <Clock className="w-3.5 h-3.5" />
                         <span>Pending Shipper Review</span>
                       </span>
@@ -767,16 +767,16 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
                       <button
                         type="button"
                         disabled
-                        className="flex-1 sm:flex-none min-h-[48px] px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-sm flex items-center justify-center gap-2 cursor-not-allowed"
+                        className="flex-1 sm:flex-none min-h-[48px] px-4 py-2.5 rounded-2xl bg-emerald-50 text-emerald-700 font-bold text-sm flex items-center justify-center gap-2 cursor-not-allowed"
                       >
-                        <CheckCircle2 className="w-4 h-4 text-[#10B981]" />
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                         <span>Quotation Submitted</span>
                       </button>
                       {existingBid.status === 'submitted' && (
                         <button
                           type="button"
                           onClick={() => handleOpenRevise(existingBid)}
-                          className="min-h-[48px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0B1120] font-bold text-sm flex items-center justify-center gap-1.5 transition cursor-pointer"
+                          className="min-h-[48px] px-4 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-[#0F172A] font-bold text-sm flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer"
                           title="Update quotation amount"
                         >
                           <Edit3 className="w-4 h-4 text-[#F97316]" />
@@ -790,7 +790,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
                         type="button"
                         onClick={() => handleInstantAcceptLoad(load)}
                         disabled={acceptingLoadId === load.id}
-                        className="w-full min-h-[50px] px-4 py-3 rounded-xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.99] text-white font-bold text-base transition flex items-center justify-center gap-2 shadow-md shadow-orange-500/20 cursor-pointer disabled:opacity-60"
+                        className="w-full h-13 px-4 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white font-bold text-sm sm:text-base transition-all flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-60 tabular-nums"
                       >
                         <Zap className="w-4 h-4" />
                         <span>
@@ -804,7 +804,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
                       <button
                         type="button"
                         onClick={() => handleOpenBidModal(load)}
-                        className="w-full min-h-[50px] px-4 py-3 rounded-xl bg-[#0B1120] hover:bg-slate-800 active:scale-[0.99] text-white font-bold text-base transition flex items-center justify-center gap-2 cursor-pointer"
+                        className="w-full h-13 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-[0.98] text-[#0F172A] font-bold text-sm sm:text-base transition-all flex items-center justify-center gap-2 cursor-pointer"
                       >
                         <Send className="w-4 h-4 text-[#F97316]" />
                         <span>Place Bid</span>
@@ -821,14 +821,15 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
 
       {/* TAB 2: MY SUBMITTED BIDS */}
       {activeTab === 'my_bids' && (
-        <div className="space-y-3">
+        <div className="space-y-3.5">
           {myBids.length === 0 ? (
-            <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center space-y-2">
-              <Send className="w-8 h-8 text-slate-600 mx-auto" />
-              <p className="text-xs font-semibold text-slate-300">You haven't submitted any quotations yet.</p>
+            <div className="p-8 rounded-2xl bg-white border border-slate-100 shadow-[0_2px_12px_rgba(15,23,42,0.05)] text-center space-y-2.5">
+              <Send className="w-9 h-9 text-slate-400 mx-auto" />
+              <p className="text-sm font-bold text-[#0F172A]">You haven't submitted any quotations yet.</p>
               <button
+                type="button"
                 onClick={() => setActiveTab('available')}
-                className="text-xs text-amber-400 hover:underline"
+                className="min-h-[44px] px-4 rounded-xl bg-orange-50 text-xs font-bold text-[#F97316] hover:bg-orange-100 cursor-pointer transition"
               >
                 Browse available loads
               </button>
@@ -841,81 +842,91 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
               return (
                 <div
                   key={bid.id}
-                  className={`p-4 rounded-2xl border transition shadow-md space-y-3 ${
+                  className={`p-4 sm:p-5 rounded-2xl bg-white border shadow-[0_2px_12px_rgba(15,23,42,0.05)] space-y-3.5 transition ${
                     isAwarded
-                      ? 'bg-emerald-950/20 border-emerald-500/50 ring-1 ring-emerald-500/30'
-                      : 'bg-slate-900 border-slate-800'
+                      ? 'border-emerald-200 ring-1 ring-emerald-500/20'
+                      : 'border-slate-100'
                   }`}
                 >
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-sm text-white">
-                          {matchedLoad ? `${matchedLoad.pickup.city} → ${matchedLoad.delivery.city}` : `Load #${bid.loadId.slice(-6)}`}
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-extrabold text-base text-[#0F172A] tracking-tight">
+                          {matchedLoad ? (
+                            <>
+                              {matchedLoad.pickup.city} <span className="text-[#F97316]">→</span> {matchedLoad.delivery.city}
+                            </>
+                          ) : (
+                            `Load #${bid.loadId.slice(-6)}`
+                          )}
                         </span>
-                        <span className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${
+                        <span className={`text-[11px] px-3 py-0.5 rounded-full font-bold uppercase ${
                           isAwarded
-                            ? 'bg-emerald-500 text-slate-950'
+                            ? 'bg-emerald-50 text-emerald-700'
                             : bid.status === 'rejected'
-                            ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                            ? 'bg-rose-50 text-rose-700'
                             : bid.status === 'withdrawn'
-                            ? 'bg-slate-800 text-slate-400'
-                            : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                            ? 'bg-slate-100 text-slate-600'
+                            : 'bg-amber-50 text-amber-800'
                         }`}>
-                          {isAwarded ? '🏆 Awarded & Booked' : bid.status}
+                          {isAwarded ? 'Awarded & Booked' : bid.status}
                         </span>
-
                       </div>
-                      <p className="text-xs text-slate-400 mt-0.5">
-                        Vehicle: {bid.vehicleRegNumber} ({bid.vehicleCategory}) • Quoted: <span className="font-mono text-slate-300">{formatIstDateTime(bid.createdAt)}</span>
+                      <p className="text-xs text-[#64748B] mt-1">
+                        Vehicle: <span className="font-semibold text-[#0F172A] tabular-nums">{bid.vehicleRegNumber}</span> ({bid.vehicleCategory}) · Quoted:{' '}
+                        <span className="tabular-nums">{formatIstDateTime(bid.createdAt)}</span>
                       </p>
                     </div>
 
-                    <div className="text-left sm:text-right">
-                      <span className="text-[10px] text-slate-400 block">Your Quote Amount</span>
-                      <span className="text-base font-black text-amber-400 font-mono">
+                    <div className="text-left sm:text-right shrink-0">
+                      <span className="text-[11px] font-semibold text-[#64748B] block">Your Quote Amount</span>
+                      <span className="text-lg font-extrabold text-[#F97316] tabular-nums">
                         ₹{bid.quoteAmountInr.toLocaleString('en-IN')}
                       </span>
                     </div>
                   </div>
 
                   {/* Actions Bar */}
-                  <div className="flex items-center justify-between text-xs pt-1">
-                    <span className="text-[11px] text-slate-400 truncate max-w-xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs pt-0.5">
+                    <span className="text-xs text-[#64748B] truncate">
                       {bid.notes || 'Standard highway transit commitment.'}
                     </span>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
                       {bid.status === 'submitted' && (
                         <>
                           <button
+                            type="button"
                             onClick={() => handleOpenRevise(bid)}
-                            className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-750 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                            className="min-h-[44px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0F172A] text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-[0.98] transition-all"
                           >
-                            <Edit3 className="w-3.5 h-3.5 text-amber-400" />
+                            <Edit3 className="w-3.5 h-3.5 text-[#F97316]" />
                             <span>Revise Quote</span>
                           </button>
 
                           {confirmWithdrawQuoteId === bid.id ? (
-                            <div className="flex items-center gap-1 bg-rose-950/90 border border-rose-700 px-2 py-1 rounded-lg">
-                              <span className="text-[10px] text-rose-200 font-semibold">Withdraw?</span>
+                            <div className="flex items-center gap-1.5 bg-rose-50 px-2.5 py-1.5 rounded-xl">
+                              <span className="text-[11px] text-rose-700 font-bold">Withdraw?</span>
                               <button
+                                type="button"
                                 onClick={() => handleWithdrawBid(bid.id)}
-                                className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold cursor-pointer"
+                                className="min-h-[36px] px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
                               >
                                 Yes
                               </button>
                               <button
+                                type="button"
                                 onClick={() => setConfirmWithdrawQuoteId(null)}
-                                className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] cursor-pointer"
+                                className="min-h-[36px] px-3 rounded-lg bg-white text-[#0F172A] text-xs font-semibold cursor-pointer"
                               >
                                 No
                               </button>
                             </div>
                           ) : (
                             <button
+                              type="button"
                               onClick={() => setConfirmWithdrawQuoteId(bid.id)}
-                              className="px-2.5 py-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-800/60 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                              className="min-h-[44px] px-3.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-[0.98] transition-all"
                             >
                               <XCircle className="w-3.5 h-3.5" />
                               <span>Withdraw</span>
@@ -936,7 +947,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
                                   onViewTrip(matchedLoad.assignedBookingId);
                                 }
                               }}
-                              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-xs flex items-center gap-1.5 shadow-sm"
+                              className="min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-xs flex items-center gap-1.5 shadow-sm active:scale-[0.98] transition-all"
                             >
                               <Navigation className="w-3.5 h-3.5" />
                               <span>Go to Pickup &amp; Navigate</span>
@@ -951,7 +962,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
                                 onViewTrip('booking_01');
                               }
                             }}
-                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#10B981] hover:bg-emerald-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer active:scale-95"
+                            className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer active:scale-[0.98] transition-all"
                           >
                             <Truck className="w-3.5 h-3.5" />
                             <span>Open Active Trip</span>
@@ -969,46 +980,71 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
       </>
       )}
 
-      {/* MODAL: SUBMIT FREIGHT BID */}
-      {activeBidLoad && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-950/85 backdrop-blur-sm overflow-y-auto">
-          <form
-            onSubmit={handleSubmitBid}
-            className="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-md w-full shadow-2xl space-y-4 my-auto"
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <div>
-                <h3 className="text-sm font-bold text-white">Submit Freight Quotation</h3>
-                <p className="text-[11px] text-slate-400">
-                  {activeBidLoad.pickup.city} → {activeBidLoad.delivery.city} ({activeBidLoad.estimatedDistanceKm} km)
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveBidLoad(null)}
-                className="text-slate-400 hover:text-white cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
+      {/* BOTTOM SHEET: SUBMIT FREIGHT BID */}
+      <BottomSheet
+        isOpen={Boolean(activeBidLoad)}
+        onClose={() => setActiveBidLoad(null)}
+        asForm
+        onSubmit={handleSubmitBid}
+        preventBackdropClose={isSubmittingBid}
+        icon={<Send className="w-5 h-5" />}
+        title="Submit Freight Quotation"
+        subtitle={
+          activeBidLoad
+            ? `${activeBidLoad.pickup.city} → ${activeBidLoad.delivery.city} (${activeBidLoad.estimatedDistanceKm} km)`
+            : undefined
+        }
+        footer={
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setActiveBidLoad(null)}
+              disabled={isSubmittingBid}
+              className="min-h-[48px] px-5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-[#0F172A] text-sm font-bold cursor-pointer disabled:opacity-50 transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmittingBid}
+              className="flex-1 min-h-[48px] px-5 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer transition-all"
+            >
+              {isSubmittingBid ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Submitting...</span>
+                </>
+              ) : (
+                <>
+                  <Send className="w-4 h-4" />
+                  <span>Submit Quotation</span>
+                </>
+              )}
+            </button>
+          </div>
+        }
+      >
+        {activeBidLoad && (
+          <div className="space-y-4">
             <div>
-              <label className="text-xs text-slate-400 block mb-1">Select Dispatched Vehicle</label>
+              <label className="text-xs font-bold text-[#0F172A] block mb-1.5">
+                Select Dispatched Vehicle
+              </label>
               <select
                 value={bidVehicleId}
                 onChange={(e) => setBidVehicleId(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-amber-500"
+                className="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-200 text-sm text-[#0F172A] font-medium focus:bg-white focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none"
               >
                 {vehicles.map((v) => (
                   <option key={v.id} value={v.id}>
-                    {v.registrationNumber} - {v.modelName} ({v.capacityKg} kg capacity)
+                    {v.registrationNumber} - {v.modelName} ({v.capacityKg} kg)
                   </option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="text-xs text-slate-400 block mb-1">
+              <label className="text-xs font-bold text-[#0F172A] block mb-1.5">
                 Your Quoted Total Freight Amount (₹)
               </label>
               <input
@@ -1016,135 +1052,103 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
                 min={100}
                 value={bidAmount}
                 onChange={(e) => setBidAmount(Number(e.target.value))}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base font-bold text-amber-400 font-mono focus:outline-none focus:border-amber-500"
+                className="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-200 text-lg font-extrabold text-[#0F172A] tabular-nums focus:bg-white focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none"
                 required
               />
-              <div className="text-[11px] text-slate-400 mt-1 flex justify-between">
+              <div className="text-[11px] text-[#64748B] mt-1.5 flex flex-wrap justify-between gap-2 tabular-nums">
                 <span>Shipper Target: ₹{activeBidLoad.targetBudgetInr?.toLocaleString('en-IN') || 'Open'}</span>
-                <span>Net to Driver: ~₹{Math.round(bidAmount * 0.95).toLocaleString('en-IN')} (5% platform fee)</span>
+                <span className="font-semibold text-emerald-700">
+                  Net to You: ~₹{Math.round(bidAmount * 0.95).toLocaleString('en-IN')} (5% fee)
+                </span>
               </div>
             </div>
 
             <div>
-              <label className="text-xs text-slate-400 block mb-1">Pickup Readiness Commitment</label>
+              <label className="text-xs font-bold text-[#0F172A] block mb-1.5">
+                Pickup Readiness Commitment
+              </label>
               <input
                 type="text"
                 value={bidPickupTime}
                 onChange={(e) => setBidPickupTime(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-amber-500"
+                className="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-200 text-sm text-[#0F172A] focus:bg-white focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none"
                 required
               />
             </div>
 
             <div>
-              <label className="text-xs text-slate-400 block mb-1">Transporter Notes for Shipper</label>
+              <label className="text-xs font-bold text-[#0F172A] block mb-1.5">
+                Transporter Notes for Shipper
+              </label>
               <textarea
                 rows={2}
                 value={bidNotes}
                 onChange={(e) => setBidNotes(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-amber-500"
+                className="w-full p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-[#0F172A] focus:bg-white focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none"
               />
             </div>
+          </div>
+        )}
+      </BottomSheet>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
-              <button
-                type="button"
-                onClick={() => setActiveBidLoad(null)}
-                disabled={isSubmittingBid}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 cursor-pointer disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isSubmittingBid}
-                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:bg-amber-500/50 disabled:cursor-not-allowed text-slate-950 text-xs font-bold shadow-lg shadow-amber-500/20 flex items-center gap-2 cursor-pointer"
-              >
-                {isSubmittingBid ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin text-slate-950" />
-                    <span>Submitting Quotation...</span>
-                  </>
-                ) : (
-                  <>
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Submit Quotation</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </form>
+      {/* BOTTOM SHEET: REVISE FREIGHT BID */}
+      <BottomSheet
+        isOpen={Boolean(reviseQuoteTarget)}
+        onClose={() => setReviseQuoteTarget(null)}
+        asForm
+        onSubmit={handleSaveRevision}
+        icon={<Edit3 className="w-5 h-5" />}
+        title="Revise Submitted Quotation"
+        subtitle="Update your price before the shipper awards the contract"
+        footer={
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setReviseQuoteTarget(null)}
+              className="min-h-[48px] px-5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-[#0F172A] text-sm font-bold cursor-pointer transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="flex-1 min-h-[48px] px-5 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white text-sm font-bold cursor-pointer transition-all"
+            >
+              Save Revised Quotation
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="text-xs font-bold text-[#0F172A] block mb-1.5">
+              New Total Freight Amount (₹)
+            </label>
+            <input
+              type="number"
+              min={100}
+              value={revisedAmount}
+              onChange={(e) => setRevisedAmount(Number(e.target.value))}
+              className="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-200 text-lg font-extrabold text-[#0F172A] tabular-nums focus:bg-white focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none"
+              required
+            />
+            <span className="text-xs text-emerald-700 font-semibold mt-1.5 block tabular-nums">
+              Net to Partner: ~₹{Math.round(revisedAmount * 0.95).toLocaleString('en-IN')}
+            </span>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-[#0F172A] block mb-1.5">
+              Updated Notes for Shipper
+            </label>
+            <textarea
+              rows={2}
+              value={revisedNotes}
+              onChange={(e) => setRevisedNotes(e.target.value)}
+              className="w-full p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-[#0F172A] focus:bg-white focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none"
+            />
+          </div>
         </div>
-      )}
-
-      {/* MODAL: REVISE FREIGHT BID */}
-      {reviseQuoteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-950/85 backdrop-blur-sm overflow-y-auto">
-          <form
-            onSubmit={handleSaveRevision}
-            className="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-md w-full shadow-2xl space-y-4 my-auto"
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <div>
-                <h3 className="text-sm font-bold text-white">Revise Submitted Quotation</h3>
-                <p className="text-[11px] text-slate-400">
-                  Update your price before the shipper awards the contract
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setReviseQuoteTarget(null)}
-                className="text-slate-400 hover:text-white cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div>
-              <label className="text-xs text-slate-400 block mb-1">
-                New Total Freight Amount (₹)
-              </label>
-              <input
-                type="number"
-                min={100}
-                value={revisedAmount}
-                onChange={(e) => setRevisedAmount(Number(e.target.value))}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base font-bold text-amber-400 font-mono focus:outline-none focus:border-amber-500"
-                required
-              />
-              <span className="text-[11px] text-slate-400 mt-1 block">
-                Net to Driver: ~₹{Math.round(revisedAmount * 0.95).toLocaleString('en-IN')}
-              </span>
-            </div>
-
-            <div>
-              <label className="text-xs text-slate-400 block mb-1">Updated Notes for Shipper</label>
-              <textarea
-                rows={2}
-                value={revisedNotes}
-                onChange={(e) => setRevisedNotes(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-amber-500"
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
-              <button
-                type="button"
-                onClick={() => setReviseQuoteTarget(null)}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-750 text-xs font-semibold text-slate-300 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold shadow-lg shadow-amber-500/20 cursor-pointer"
-              >
-                Save Revised Quotation
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      </BottomSheet>
 
       {/* Partner Onboarding & KYC Modal */}
       {isOnboardingModalOpen && (

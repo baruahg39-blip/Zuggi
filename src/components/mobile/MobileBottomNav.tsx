@@ -49,20 +49,16 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   return (
     <nav
       aria-label="Primary App Navigation"
-      className={`${
-        isPartner
-          ? 'fixed bottom-0 left-0 right-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-3 md:w-[520px] md:rounded-2xl md:border md:border-slate-200'
-          : 'md:hidden fixed bottom-0 left-0 right-0'
-      } z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 py-1.5 shadow-[0_-4px_20px_rgba(11,17,32,0.08)] safe-area-pb no-print`}
+      className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-100 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgba(15,23,42,0.06)] no-print"
     >
-      <div className="w-full text-[11px] font-semibold text-slate-500">
+      <div className="w-full px-2 py-1.5 text-[11px] font-semibold text-[#64748B]">
         {/* 1. CUSTOMER / SHIPPER MOBILE BAR */}
         {(currentUser.role === 'customer' || currentUser.role === 'shipper') && (
           <div className="grid grid-cols-4 w-full items-center text-center">
             <button
               type="button"
               onClick={onCustomerHome}
-              className="min-h-[48px] flex flex-col items-center justify-center gap-1 p-1 hover:text-[#0B1120] transition active:scale-95 cursor-pointer w-full text-[#0B1120]"
+              className="min-h-[48px] flex flex-col items-center justify-center gap-1 p-1 hover:text-[#0F172A] transition active:scale-95 cursor-pointer w-full text-[#0F172A]"
             >
               <Package className="w-5 h-5 text-[#F97316]" />
               <span>Loads</span>
@@ -80,7 +76,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             <button
               type="button"
               onClick={onOpenSupport}
-              className="min-h-[48px] flex flex-col items-center justify-center gap-1 p-1 hover:text-[#0B1120] transition active:scale-95 cursor-pointer w-full text-slate-600"
+              className="min-h-[48px] flex flex-col items-center justify-center gap-1 p-1 hover:text-[#0F172A] transition active:scale-95 cursor-pointer w-full text-[#64748B]"
             >
               <LifeBuoy className="w-5 h-5" />
               <span>Support</span>
@@ -89,9 +85,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             <button
               type="button"
               onClick={onOpenProfile}
-              className="min-h-[48px] flex flex-col items-center justify-center gap-1 p-1 hover:text-[#0B1120] transition active:scale-95 cursor-pointer w-full text-slate-600"
+              className="min-h-[48px] flex flex-col items-center justify-center gap-1 p-1 hover:text-[#0F172A] transition active:scale-95 cursor-pointer w-full text-[#64748B]"
             >
-              <div className="w-5 h-5 rounded-full bg-[#0B1120] text-white flex items-center justify-center font-bold text-[10px] mx-auto">
+              <div className="w-5 h-5 rounded-full bg-[#0F172A] text-white flex items-center justify-center font-bold text-[10px] mx-auto">
                 {(currentUser.name || 'U').charAt(0).toUpperCase()}
               </div>
               <span>Profile</span>
@@ -99,63 +95,63 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           </div>
         )}
 
-        {/* 2. VERIFIED PARTNER APP NATIVE 4-TAB BAR (Load Board, My Trips, Earnings, Profile) */}
+        {/* 2. VERIFIED PARTNER APP NATIVE 4-TAB BAR (Loads, Trips, Earnings, Profile) */}
         {isPartner && (
-          <div className="grid grid-cols-4 w-full items-center text-center">
+          <div className="grid grid-cols-4 w-full items-center text-center gap-1">
             <button
               type="button"
               onClick={() => onDriverNavigate && onDriverNavigate('find_loads')}
-              className={`min-h-[54px] flex flex-col items-center justify-center gap-1 p-1 rounded-xl transition active:scale-95 cursor-pointer w-full ${
+              className={`min-h-[52px] flex flex-col items-center justify-center gap-1 px-1 py-1.5 rounded-2xl transition-all active:scale-[0.98] cursor-pointer w-full ${
                 isLoadBoardActive
-                  ? 'text-[#F97316] font-extrabold bg-orange-50/70'
-                  : 'text-slate-500 hover:text-[#0B1120]'
+                  ? 'text-[#F97316] font-bold bg-orange-50'
+                  : 'text-[#64748B] hover:text-[#0F172A]'
               }`}
             >
-              <Truck className="w-5 h-5" />
-              <span className="whitespace-nowrap">Load Board</span>
+              <Truck className="w-5 h-5 shrink-0" />
+              <span className="whitespace-nowrap">Loads</span>
             </button>
 
             <button
               type="button"
               onClick={() => onDriverNavigate && onDriverNavigate('trip')}
-              className={`min-h-[54px] relative flex flex-col items-center justify-center gap-1 p-1 rounded-xl transition active:scale-95 cursor-pointer w-full ${
+              className={`min-h-[52px] relative flex flex-col items-center justify-center gap-1 px-1 py-1.5 rounded-2xl transition-all active:scale-[0.98] cursor-pointer w-full ${
                 activeDriverSubView === 'trip'
-                  ? 'text-[#F97316] font-extrabold bg-orange-50/70'
-                  : 'text-slate-500 hover:text-[#0B1120]'
+                  ? 'text-[#F97316] font-bold bg-orange-50'
+                  : 'text-[#64748B] hover:text-[#0F172A]'
               }`}
             >
               <span className="relative">
-                <Navigation className="w-5 h-5" />
+                <Navigation className="w-5 h-5 shrink-0" />
                 {hasActiveTrip && (
-                  <span className="absolute -top-0.5 -right-1.5 w-2.5 h-2.5 rounded-full bg-[#10B981] ring-2 ring-white" />
+                  <span className="absolute -top-0.5 -right-1.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
                 )}
               </span>
-              <span className="whitespace-nowrap">My Trips</span>
+              <span className="whitespace-nowrap">Trips</span>
             </button>
 
             <button
               type="button"
               onClick={() => onDriverNavigate && onDriverNavigate('earnings')}
-              className={`min-h-[54px] flex flex-col items-center justify-center gap-1 p-1 rounded-xl transition active:scale-95 cursor-pointer w-full ${
+              className={`min-h-[52px] flex flex-col items-center justify-center gap-1 px-1 py-1.5 rounded-2xl transition-all active:scale-[0.98] cursor-pointer w-full ${
                 activeDriverSubView === 'earnings'
-                  ? 'text-[#F97316] font-extrabold bg-orange-50/70'
-                  : 'text-slate-500 hover:text-[#0B1120]'
+                  ? 'text-[#F97316] font-bold bg-orange-50'
+                  : 'text-[#64748B] hover:text-[#0F172A]'
               }`}
             >
-              <IndianRupee className="w-5 h-5" />
+              <IndianRupee className="w-5 h-5 shrink-0" />
               <span className="whitespace-nowrap">Earnings</span>
             </button>
 
             <button
               type="button"
               onClick={() => onDriverNavigate && onDriverNavigate('profile')}
-              className={`min-h-[54px] flex flex-col items-center justify-center gap-1 p-1 rounded-xl transition active:scale-95 cursor-pointer w-full ${
+              className={`min-h-[52px] flex flex-col items-center justify-center gap-1 px-1 py-1.5 rounded-2xl transition-all active:scale-[0.98] cursor-pointer w-full ${
                 isProfileActive
-                  ? 'text-[#F97316] font-extrabold bg-orange-50/70'
-                  : 'text-slate-500 hover:text-[#0B1120]'
+                  ? 'text-[#F97316] font-bold bg-orange-50'
+                  : 'text-[#64748B] hover:text-[#0F172A]'
               }`}
             >
-              <UserIcon className="w-5 h-5" />
+              <UserIcon className="w-5 h-5 shrink-0" />
               <span className="whitespace-nowrap">Profile</span>
             </button>
           </div>
@@ -164,7 +160,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         {/* 3. ADMIN MOBILE BAR */}
         {currentUser.role === 'admin' && (
           <div className="flex items-center justify-between px-4 py-1.5">
-            <span className="flex items-center gap-2 text-xs font-bold text-[#0B1120]">
+            <span className="flex items-center gap-2 text-xs font-bold text-[#0F172A]">
               <ShieldAlert className="w-4 h-4 text-[#F97316]" />
               <span>Zuggi Operations Admin</span>
             </span>

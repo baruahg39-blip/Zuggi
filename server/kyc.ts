@@ -2757,3 +2757,330 @@ kycRouter.get('/kyc/ocr-status', (_req, res) => {
     keyPrefix: key ? `${key.slice(0, 6)}...` : null
   });
 });
+
+// =============================================================================
+// KYC CROSS-DOCUMENT & FACE MATCH VERIFICATION — POST /api/kyc/verify-match
+// =============================================================================
+
+const IGNORED_NAME_TOKENS = new Set([
+  'mr',
+  'mrs',
+  'ms',
+  'miss',
+  'mx',
+  'dr',
+  'shri',
+  'sri',
+  'smt',
+  'late',
+  'kumar',
+  'kumari',
+  'kr',
+  'km'
+]);
+
+function tokenizePersonName(rawName: unknown): string[] {
+  const cleaned = cleanTextField(rawName, 160)
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return [];
+  const rawTokens = cleaned.split(' ').filter(Boolean);
+  const filtered = rawTokens.filter((t) => t.length > 1 && !IGNORED_NAME_TOKENS.has(t));
+  if (filtered.length > 0) return filtered;
+  return rawTokens.filter((t) => !['mr', 'mrs', 'ms', 'miss', 'dr', 'shri', 'sri', 'smt'].includes(t));
+}
+
+function tokenEditDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  const m = a.length;
+  const n = b.length;
+  if (Math.abs(m - n) > 2) return 99;
+  const dp: number[] = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const temp = dp[j];
+      if (a[i - 1] === b[j - 1]) {
+        dp[j] = prev;
+      } else {
+        dp[j] = 1 + Math.min(prev, dp[j], dp[j - 1]);
+      }
+      prev = temp;
+    }
+  }
+  return dp[n];
+}
+
+function fuzzyNamesMatch(nameA: unknown, nameB: unknown): boolean {
+  const tokensA = tokenizePersonName(nameA);
+  const tokensB = tokenizePersonName(nameB);
+  if (tokensA.length === 0 || tokensB.length === 0) return true;
+
+  let matches = 0;
+  const usedB = new Set<number>();
+  for (const ta of tokensA) {
+    const idx = tokensB.findIndex((tb, j) => {
+      if (usedB.has(j)) return false;
+      if (ta === tb) return true;
+      return Math.min(ta.length, tb.length) >= 4 && tokenEditDistance(ta, tb) <= 1;
+    });
+    if (idx !== -1) {
+      usedB.add(idx);
+      matches += 1;
+    }
+  }
+
+  const minLen = Math.min(tokensA.length, tokensB.length);
+  return matches / minLen >= 0.6;
+}
+
+function parseFaceMatchImage(
+  rawInput: unknown
+): { ok: true; base64: string; mimeType: string } | { ok: false; error: string } {
+  const raw = String(rawInput || '').trim();
+  if (!raw) return { ok: false, error: 'Image payload is empty.' };
+
+  let mimeType = 'image/jpeg';
+  let base64 = raw;
+  const match = raw.match(/^data:([^;]+);base64,(.+)$/is);
+  if (match) {
+    mimeType = normalizeOcrMimeType(match[1]);
+    base64 = match[2].replace(/\s+/g, '');
+  } else {
+    base64 = raw.replace(/\s+/g, '');
+  }
+
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
+    return { ok: false, error: 'Face matching supports JPEG, PNG, or WebP images only.' };
+  }
+
+  let buf: Buffer;
+  try {
+    buf = Buffer.from(base64, 'base64');
+  } catch {
+    return { ok: false, error: 'Invalid base64 image payload.' };
+  }
+
+  if (!buf.length || buf.length > MAX_OCR_DECODED_BYTES || !validateFileMagicBytes(buf, mimeType)) {
+    return { ok: false, error: 'Invalid or oversized image payload (max 5 MB).' };
+  }
+
+  return { ok: true, base64, mimeType };
+}
+
+kycRouter.post('/kyc/verify-match', kycOcrRateLimiter, async (req, res) => {
+  try {
+    if (!isCsrfSafeMutation(req)) {
+      return res.status(403).json({ success: false, message: 'Cross-site request blocked.' });
+    }
+    const userSession = verifyUserTokenFromReq(req);
+    const isAdmin = verifyAdminTokenFromReq(req);
+    if (!userSession && !isAdmin) {
+      return res.status(401).json({ success: false, message: 'Authentication required.' });
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, any>;
+    const pan = (body.pan && typeof body.pan === 'object' ? body.pan : {}) as Record<string, any>;
+    const aadhaar = (body.aadhaar && typeof body.aadhaar === 'object' ? body.aadhaar : {}) as Record<string, any>;
+    const dl = (body.dl && typeof body.dl === 'object' ? body.dl : {}) as Record<string, any>;
+    const rc = (body.rc && typeof body.rc === 'object' ? body.rc : {}) as Record<string, any>;
+
+    const flags: string[] = [];
+    const hardRejectReasons: string[] = [];
+    let requiresManualReview = false;
+
+    // 1. PAN format check
+    const rawPan = String(pan.panNumber ?? pan.number ?? pan.pan ?? '')
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, '');
+    if (!rawPan || !isValidPan(rawPan)) {
+      hardRejectReasons.push('PAN number is missing or invalid (expected format: ABCDE1234F).');
+    }
+
+    // 2. DL & RC expiry checks
+    const dlValidUpto = normalizeExtractedDate(dl.validUpto ?? dl.expiryDate ?? dl.expiry ?? dl.dlExpiry);
+    if (dlValidUpto && daysUntilDate(dlValidUpto) < 0) {
+      hardRejectReasons.push(`Driving Licence expired on ${dlValidUpto}. Please upload a valid renewed DL.`);
+    }
+
+    const rcValidUpto = normalizeExtractedDate(
+      rc.fitnessValidUpto ?? rc.validUpto ?? rc.expiryDate ?? rc.regValidUpto ?? rc.expiry
+    );
+    if (rcValidUpto && daysUntilDate(rcValidUpto) < 0) {
+      requiresManualReview = true;
+      flags.push(`RC / Vehicle validity expired on ${rcValidUpto} — flagged for manual review.`);
+    }
+
+    // 3. Fuzzy name & DOB comparison between PAN, Aadhaar, and DL
+    const panName = cleanTextField(pan.fullName ?? pan.name, 140);
+    const aadhaarName = cleanTextField(aadhaar.fullName ?? aadhaar.name, 140);
+    const dlName = cleanTextField(dl.fullName ?? dl.name, 140);
+
+    const namePairs: Array<[string, string, string, string]> = [
+      ['PAN', panName, 'Aadhaar', aadhaarName],
+      ['PAN', panName, 'Driving Licence', dlName],
+      ['Aadhaar', aadhaarName, 'Driving Licence', dlName]
+    ];
+    for (const [labelA, valA, labelB, valB] of namePairs) {
+      if (valA && valB && !fuzzyNamesMatch(valA, valB)) {
+        requiresManualReview = true;
+        flags.push(`Name mismatch between ${labelA} ("${valA}") and ${labelB} ("${valB}").`);
+      }
+    }
+
+    const panDob = normalizeExtractedDate(pan.dateOfBirth ?? pan.dob);
+    const aadhaarDob = normalizeExtractedDate(aadhaar.dateOfBirth ?? aadhaar.dob);
+    const dlDob = normalizeExtractedDate(dl.dateOfBirth ?? dl.dob);
+    const distinctDobs = new Set([panDob, aadhaarDob, dlDob].filter(Boolean));
+    if (distinctDobs.size > 1) {
+      requiresManualReview = true;
+      flags.push('Date of Birth differs across PAN, Aadhaar, and Driving Licence.');
+    }
+
+    // 4. RC owner name vs PAN name (soft flag only — do not reject)
+    const rcOwnerName = cleanTextField(rc.ownerName ?? rc.owner_name ?? rc.fullName ?? rc.name, 140);
+    if (rcOwnerName && panName && !fuzzyNamesMatch(rcOwnerName, panName)) {
+      flags.push(
+        `Soft flag: RC owner name ("${rcOwnerName}") differs from PAN name ("${panName}") — allowed for fleet/hired vehicles.`
+      );
+    }
+
+    // 5. Optional Gemini face match (selfieBase64 vs idPhotoBase64)
+    const rawSelfie = typeof body.selfieBase64 === 'string' ? body.selfieBase64.trim() : '';
+    const rawIdPhoto = typeof body.idPhotoBase64 === 'string' ? body.idPhotoBase64.trim() : '';
+    const geminiApiKey = String(process.env.GEMINI_API_KEY || '').trim();
+
+    let faceMatch: {
+      checked: boolean;
+      isSamePerson: boolean | null;
+      confidence: number | null;
+      reason: string;
+    } = {
+      checked: false,
+      isSamePerson: null,
+      confidence: null,
+      reason: !rawSelfie || !rawIdPhoto
+        ? 'Selfie and ID photo not both provided; face match skipped.'
+        : 'GEMINI_API_KEY is not configured; face match skipped.'
+    };
+
+    if (geminiApiKey && rawSelfie && rawIdPhoto) {
+      const selfieParsed = parseFaceMatchImage(rawSelfie);
+      const idParsed = parseFaceMatchImage(rawIdPhoto);
+
+      if (!selfieParsed.ok || !idParsed.ok) {
+        requiresManualReview = true;
+        const errMsg = !selfieParsed.ok ? selfieParsed.error : (!idParsed.ok ? idParsed.error : 'Invalid image');
+        faceMatch = {
+          checked: true,
+          isSamePerson: false,
+          confidence: 0,
+          reason: errMsg
+        };
+        flags.push(`Face comparison could not verify images (${errMsg}) — flagged for manual review.`);
+      } else {
+        try {
+          const ai = new GoogleGenAI({
+            apiKey: geminiApiKey,
+            httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+          });
+
+          const interaction = await ai.interactions.create({
+            model: 'gemini-2.5-flash',
+            input: [
+              {
+                type: 'image',
+                mime_type: selfieParsed.mimeType,
+                data: selfieParsed.base64
+              },
+              {
+                type: 'image',
+                mime_type: idParsed.mimeType,
+                data: idParsed.base64
+              },
+              {
+                type: 'text',
+                text:
+                  'Compare the person in the first photo (live selfie) and the person in the second photo (Indian government ID card such as PAN, Aadhaar, or Driving Licence). ' +
+                  'Determine whether both images show the same person. Account for normal aging, lighting, or beard differences. ' +
+                  'Return strict JSON with isSamePerson (boolean), confidence (number from 0.0 to 1.0), and reason (brief string).'
+              }
+            ],
+            store: false,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: {
+                type: 'object',
+                properties: {
+                  isSamePerson: { type: 'boolean', description: 'True if both images depict the same person.' },
+                  confidence: { type: 'number', description: 'Confidence score between 0.0 and 1.0.' },
+                  reason: { type: 'string', description: 'Brief visual comparison summary.' }
+                },
+                required: ['isSamePerson', 'confidence', 'reason']
+              }
+            }
+          });
+
+          const outText = String(interaction.output_text || '').trim();
+          const parsedFace = JSON.parse(outText || '{}') as Record<string, any>;
+          const isSame = Boolean(parsedFace.isSamePerson);
+          const rawConf = Number(parsedFace.confidence);
+          const confidence = Number.isFinite(rawConf)
+            ? Math.max(0, Math.min(1, Number(rawConf.toFixed(2))))
+            : 0;
+          const reason = cleanTextField(parsedFace.reason, 240) || (isSame ? 'Faces match.' : 'Faces do not match.');
+
+          faceMatch = {
+            checked: true,
+            isSamePerson: isSame,
+            confidence,
+            reason
+          };
+
+          if (!isSame || confidence < 0.65) {
+            requiresManualReview = true;
+            flags.push(
+              `Selfie vs ID face match flagged for manual review (isSamePerson=${isSame}, confidence=${confidence}): ${reason}`
+            );
+          }
+        } catch (faceErr: any) {
+          console.error('[kyc/verify-match] Gemini face match error:', faceErr?.message || faceErr);
+          requiresManualReview = true;
+          faceMatch = {
+            checked: true,
+            isSamePerson: null,
+            confidence: 0,
+            reason: 'Automated face match unavailable; queued for manual review.'
+          };
+          flags.push('Automated selfie vs ID face verification failed — flagged for manual review.');
+        }
+      }
+    }
+
+    const decision: 'AUTO_FLAG_CLEAN' | 'MANUAL_REVIEW' | 'REUPLOAD_REQUIRED' =
+      hardRejectReasons.length > 0
+        ? 'REUPLOAD_REQUIRED'
+        : requiresManualReview
+        ? 'MANUAL_REVIEW'
+        : 'AUTO_FLAG_CLEAN';
+
+    return res.status(200).json({
+      success: true,
+      decision,
+      flags,
+      hardRejectReasons,
+      faceMatch
+    });
+  } catch (err: any) {
+    console.error('[kyc/verify-match] error:', err?.message || err);
+    return res.status(500).json({
+      success: false,
+      message: 'Could not run KYC cross-document verification right now.'
+    });
+  }
+});

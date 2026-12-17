@@ -593,10 +593,15 @@ export default function App() {
     currentUser && shouldGatePartnerOnboarding(currentUser)
   );
 
+  const isPartnerSurface =
+    portalMode === 'partner' ||
+    isPartnerOnboardingGated ||
+    Boolean(currentUser && isPartnerUserRole(currentUser.role));
+
   return (
     <div
-      className={`min-h-[100dvh] flex flex-col font-sans selection:bg-[#F97316] selection:text-white w-full max-w-full overflow-x-hidden ${
-        isPartnerLoginView ? 'bg-[#0B1120] text-white' : 'bg-[#F8FAFC] text-[#0B1120]'
+      className={`min-h-[100dvh] flex flex-col font-sans selection:bg-[#F97316] selection:text-white w-full max-w-full overflow-x-clip ${
+        isPartnerSurface ? 'bg-[#F4F6F9] text-[#0F172A]' : 'bg-[#F8FAFC] text-[#0B1120]'
       }`}
     >
       {/* Main Header (hidden on Partner Login view where PartnerAppEntry renders a single compact native header) */}
@@ -620,12 +625,12 @@ export default function App() {
       <main
         className={
           isPartnerLoginView
-            ? 'flex-1 w-full bg-[#0B1120]'
+            ? 'flex-1 w-full bg-[#F4F6F9]'
             : isPartnerOnboardingGated
-            ? 'flex-1 w-full bg-[#F8FAFC]'
+            ? 'flex-1 w-full bg-[#F4F6F9]'
             : (!currentUser && portalMode === 'web') || (currentUser?.role === 'admin' && isAuthorizedAdmin)
             ? 'flex-1 w-full pb-20 md:pb-0'
-            : 'flex-1 p-2.5 sm:p-5 lg:p-8 pb-24 md:pb-8 max-w-7xl mx-auto w-full'
+            : 'flex-1 p-3 sm:p-5 lg:p-8 pb-24 md:pb-6 max-w-7xl mx-auto w-full'
         }
       >
         <Suspense fallback={<div className="min-h-[40vh]" />}>
@@ -844,72 +849,72 @@ export default function App() {
             onOpenOtpLogin={() => handleOpenAuthModal('customer')}
           />
         ) : currentUser.isBlocked && currentUser.role !== 'admin' ? (
-          <div className="min-h-[55vh] flex flex-col items-center justify-center text-center p-8 space-y-4 bg-white rounded-3xl border border-rose-200 shadow-lg max-w-xl mx-auto my-8">
-            <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">
+          <div className="min-h-[55vh] flex flex-col items-center justify-center text-center p-6 sm:p-8 space-y-4 bg-white rounded-2xl border border-slate-100 shadow-[0_2px_12px_rgba(15,23,42,0.05)] max-w-xl mx-auto my-8">
+            <div className="w-16 h-16 rounded-2xl bg-rose-50 flex items-center justify-center text-rose-600">
               <Lock className="w-8 h-8" />
             </div>
-            <h2 className="text-xl font-black text-[#171318]">Account Temporarily Suspended</h2>
-            <p className="text-xs sm:text-sm text-[#77717A] leading-relaxed">
-              Your Zuggi account (<span className="font-mono font-bold text-[#171318]">{currentUser.phone}</span>) has been blocked by Platform Administration.
+            <h2 className="text-xl font-extrabold tracking-tight text-[#0F172A]">Account Temporarily Suspended</h2>
+            <p className="text-xs sm:text-sm text-[#64748B] leading-relaxed">
+              Your Zuggi account (<span className="font-mono tabular-nums font-bold text-[#0F172A]">{currentUser.phone}</span>) has been blocked by Platform Administration.
             </p>
-            <div className="w-full p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-900 font-semibold">
+            <div className="w-full p-3.5 rounded-xl bg-rose-50 text-xs text-rose-700 font-semibold">
               Reason: {currentUser.blockedReason || 'Compliance or operational audit hold.'}
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2 w-full">
               <button
                 onClick={() => handleOpenSupport()}
-                className="px-5 py-2.5 rounded-xl bg-[#171318] text-white text-xs font-bold hover:bg-black transition cursor-pointer"
+                className="min-h-[48px] px-5 rounded-2xl bg-[#0F172A] text-white text-xs font-bold hover:bg-slate-800 active:scale-[0.98] transition-all cursor-pointer"
               >
                 Contact Compliance Support
               </button>
               <button
                 onClick={() => authService.logout()}
-                className="px-5 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 transition cursor-pointer"
+                className="min-h-[48px] px-5 rounded-2xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 active:scale-[0.98] transition-all cursor-pointer"
               >
                 Sign Out
               </button>
             </div>
           </div>
         ) : portalMode === 'web' && isPartnerRole(currentUser.role) ? (
-          <div className="min-h-[55vh] flex flex-col items-center justify-center text-center p-6 sm:p-8 space-y-4 bg-white rounded-3xl border border-gray-200 shadow-lg max-w-lg mx-auto my-8">
-            <div className="w-14 h-14 rounded-2xl bg-[#FFF0F6] border border-[#E83E83]/30 flex items-center justify-center text-[#E83E83]">
+          <div className="min-h-[55vh] flex flex-col items-center justify-center text-center p-6 sm:p-8 space-y-4 bg-white rounded-2xl border border-slate-100 shadow-[0_2px_12px_rgba(15,23,42,0.05)] max-w-lg mx-auto my-8">
+            <div className="w-14 h-14 rounded-2xl bg-orange-50 flex items-center justify-center text-[#F97316]">
               <Truck className="w-7 h-7" />
             </div>
-            <h2 className="text-xl font-black text-[#171318]">Drivers & Fleet Owners Use the Partner Mobile App</h2>
-            <p className="text-xs sm:text-sm text-[#77717A] leading-relaxed">
-              This website is strictly for <strong className="text-[#171318]">Shippers & Platform Admin</strong>. Open the dedicated Driver & Fleet Mobile App to browse loads and manage vehicles.
+            <h2 className="text-xl font-extrabold tracking-tight text-[#0F172A]">Drivers &amp; Fleet Owners Use the Partner App</h2>
+            <p className="text-xs sm:text-sm text-[#64748B] leading-relaxed">
+              This website is strictly for <strong className="text-[#0F172A]">Shippers &amp; Platform Admin</strong>. Open the dedicated Driver &amp; Fleet App to browse loads and manage vehicles.
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 w-full pt-2">
               <button
                 onClick={() => navigateToPortal('partner')}
-                className="w-full sm:w-auto px-5 py-3 rounded-xl bg-[#E83E83] hover:bg-[#d62e73] text-white text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer shadow-md shadow-[#E83E83]/25"
+                className="w-full sm:w-auto h-13 px-5 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
               >
-                <span>Open Driver & Fleet App</span>
+                <span>Open Driver &amp; Fleet App</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
               <button
                 onClick={() => authService.logout()}
-                className="w-full sm:w-auto px-5 py-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#171318] text-xs font-bold transition cursor-pointer"
+                className="w-full sm:w-auto h-13 px-5 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-[0.98] text-[#0F172A] text-sm font-bold transition-all cursor-pointer"
               >
-                Sign Out (Switch Account)
+                Sign Out
               </button>
             </div>
           </div>
         ) : portalMode === 'partner' && !isPartnerRole(currentUser.role) ? (
-          <div className="min-h-[55vh] flex flex-col items-center justify-center text-center p-6 sm:p-8 space-y-4 bg-white rounded-3xl border border-gray-200 shadow-lg max-w-lg mx-auto my-8">
-            <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600">
+          <div className="min-h-[55vh] flex flex-col items-center justify-center text-center p-6 sm:p-8 space-y-4 bg-white rounded-2xl border border-slate-100 shadow-[0_2px_12px_rgba(15,23,42,0.05)] max-w-lg mx-auto my-8">
+            <div className="w-14 h-14 rounded-2xl bg-sky-50 flex items-center justify-center text-sky-700">
               <Building2 className="w-7 h-7" />
             </div>
-            <h2 className="text-xl font-black text-[#171318]">Partner App is Only for Drivers & Fleet Owners</h2>
-            <p className="text-xs sm:text-sm text-[#77717A] leading-relaxed">
-              You are currently signed in as <strong className="text-[#171318] uppercase">{currentUser.role}</strong>. Shippers and Admins sign in through the Web Portal.
+            <h2 className="text-xl font-extrabold tracking-tight text-[#0F172A]">Partner App is Only for Drivers &amp; Fleet Owners</h2>
+            <p className="text-xs sm:text-sm text-[#64748B] leading-relaxed">
+              You are currently signed in as <strong className="text-[#0F172A] uppercase">{currentUser.role}</strong>. Shippers and Admins sign in through the Web Portal.
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 w-full pt-2">
               <button
                 onClick={() => navigateToPortal('web')}
-                className="w-full sm:w-auto px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer shadow-md"
+                className="w-full sm:w-auto h-13 px-5 rounded-2xl bg-[#0F172A] hover:bg-slate-800 active:scale-[0.98] text-white text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
-                <span>Go to Shipper & Admin Web</span>
+                <span>Go to Shipper Web</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
               <button
@@ -917,13 +922,13 @@ export default function App() {
                   const switched = authService.switchRole('driver');
                   logisticsStore.setCurrentUser(switched);
                 }}
-                className="w-full sm:w-auto px-5 py-3 rounded-xl bg-[#E83E83] hover:bg-[#d62e73] text-white text-xs font-bold transition cursor-pointer"
+                className="w-full sm:w-auto h-13 px-5 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white text-xs font-bold transition-all cursor-pointer"
               >
-                Continue as Driver / Fleet
+                Continue as Partner
               </button>
               <button
                 onClick={() => authService.logout()}
-                className="w-full sm:w-auto px-4 py-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#171318] text-xs font-bold transition cursor-pointer"
+                className="w-full sm:w-auto h-13 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-[0.98] text-[#0F172A] text-xs font-bold transition-all cursor-pointer"
               >
                 Sign Out
               </button>
@@ -991,7 +996,7 @@ export default function App() {
                 onOpenSupport={handleOpenSupport}
               />
             ) : isPartnerUserRole(currentUser.role) ? (
-              <div className="w-full max-w-5xl mx-auto">
+              <div className="w-full max-w-5xl mx-auto min-w-0">
                 {/* Compact Persistent Partner Status Bar (ZUG-PRT-XXXX, Online/Available Toggle, Support) */}
                 <PartnerTopBar
                   currentUser={currentUser}
@@ -1091,7 +1096,7 @@ export default function App() {
 
       {/* Highway Offline Connectivity Banner */}
       {!isOnline && (
-        <div className="fixed bottom-18 md:bottom-4 left-3 right-3 sm:left-4 sm:right-auto z-50 flex items-center gap-2 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-xl border border-amber-400">
+        <div className="fixed bottom-20 md:bottom-4 left-3 right-3 sm:left-4 sm:right-auto z-50 flex items-center gap-2 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-xl border border-amber-400">
           <span className="h-2 w-2 rounded-full bg-white animate-pulse shrink-0" />
           <span>Offline Mode — Trip details &amp; GPS pings are buffered until network returns.</span>
         </div>

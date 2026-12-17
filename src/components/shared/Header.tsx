@@ -94,6 +94,232 @@ export const Header: React.FC<HeaderProps> = ({
     navigateSpa(fallbackPath);
   };
 
+  const isPartnerHeader = portalMode === 'partner';
+  const [refreshingSync, setRefreshingSync] = useState(false);
+
+  const handleManualSync = async () => {
+    if (refreshingSync) return;
+    setRefreshingSync(true);
+    try {
+      await logisticsStore.forceLiveRefresh();
+      showToast('Status & loads refreshed.', 'success');
+    } catch {
+      showToast('Synced local view.', 'info');
+    } finally {
+      setRefreshingSync(false);
+    }
+  };
+
+  if (isPartnerHeader) {
+    const partnerKycApproved = Boolean(
+      currentUser?.isVerified ||
+        currentUser?.kycStatus === 'approved' ||
+        currentUser?.kycStatus === 'verified'
+    );
+    const kycPillClass = partnerKycApproved
+      ? 'bg-emerald-50 text-emerald-700'
+      : currentUser?.kycStatus === 'rejected'
+      ? 'bg-rose-50 text-rose-700'
+      : 'bg-amber-50 text-amber-800';
+    const kycLabel = partnerKycApproved
+      ? 'KYC Verified'
+      : currentUser?.kycStatus === 'rejected'
+      ? 'Action Needed'
+      : 'KYC Pending';
+
+    return (
+      <>
+        <header className="no-print print:hidden sticky top-0 z-40 bg-white/95 backdrop-blur-md text-[#0F172A] border-b border-slate-100">
+          <div className="max-w-5xl mx-auto px-3.5 sm:px-6 h-16 flex items-center justify-between gap-2">
+            {/* Brand */}
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-slate-900 overflow-hidden flex items-center justify-center shrink-0 shadow-xs">
+                <img
+                  src="/zuggi-logo.png"
+                  alt="Zuggi Partner Logo"
+                  width={40}
+                  height={40}
+                  decoding="async"
+                  fetchPriority="high"
+                  className="w-full h-full object-contain p-1"
+                />
+              </div>
+              <div className="min-w-0 leading-tight">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-base font-extrabold tracking-tight text-[#0F172A] whitespace-nowrap">
+                    Zuggi Partner
+                  </span>
+                </div>
+                <span className="text-[11px] text-[#64748B] font-medium block truncate">
+                  {displayUser?.name || 'Driver & Fleet App'}
+                </span>
+              </div>
+            </div>
+
+            {/* Right: Live KYC Status Pill + Refresh + Help */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {currentUser && (
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap ${kycPillClass}`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      partnerKycApproved
+                        ? 'bg-emerald-500'
+                        : currentUser?.kycStatus === 'rejected'
+                        ? 'bg-rose-500'
+                        : 'bg-amber-500'
+                    }`}
+                  />
+                  <span>{kycLabel}</span>
+                </span>
+              )}
+
+              {currentUser && (
+                <button
+                  type="button"
+                  onClick={handleManualSync}
+                  aria-label="Refresh status and loads"
+                  title="Refresh"
+                  className="min-h-[44px] min-w-[44px] rounded-xl text-[#64748B] hover:text-[#0F172A] hover:bg-slate-100 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+                >
+                  <ArrowRightLeft className={`w-4 h-4 ${refreshingSync ? 'animate-spin text-[#F97316]' : ''}`} />
+                </button>
+              )}
+
+              {currentUser && onOpenSupport && (
+                <button
+                  type="button"
+                  onClick={() => onOpenSupport()}
+                  aria-label="Help & Support"
+                  title="Help & Support"
+                  className="relative min-h-[44px] min-w-[44px] rounded-xl text-[#64748B] hover:text-[#0F172A] hover:bg-slate-100 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+                >
+                  <LifeBuoy className="w-5 h-5 text-[#F97316]" />
+                  {activeTicketsCount > 0 && (
+                    <span className="absolute top-1.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-[#F97316] text-white text-[10px] font-bold flex items-center justify-center">
+                      {activeTicketsCount}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              {currentUser && (
+                <button
+                  type="button"
+                  onClick={() => setShowNotifModal(true)}
+                  aria-label="Notifications"
+                  title="Notifications"
+                  className="relative min-h-[44px] min-w-[44px] rounded-xl text-[#64748B] hover:text-[#0F172A] hover:bg-slate-100 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+                >
+                  <Bell className="w-5 h-5" />
+                  {unreadCount > 0 && (
+                    <span className="absolute top-1.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-[#F97316] text-white text-[10px] font-bold flex items-center justify-center">
+                      {unreadCount}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              {!currentUser && (
+                <button
+                  type="button"
+                  onClick={onOpenAuth}
+                  className="min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white text-xs font-bold transition-all cursor-pointer"
+                >
+                  Partner Login
+                </button>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {showNotifModal && (
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
+            onClick={() => setShowNotifModal(false)}
+          >
+            <div
+              className="bottom-sheet-panel bg-white rounded-t-[28px] sm:rounded-3xl max-w-md w-full shadow-[0_24px_60px_rgba(15,23,42,0.18)] border border-slate-100 overflow-hidden flex flex-col max-h-[85vh] text-[#0F172A]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="sm:hidden pt-3 pb-1 flex justify-center">
+                <span className="w-10 h-1.5 rounded-full bg-slate-300" />
+              </div>
+              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-2xl bg-orange-50 text-[#F97316] flex items-center justify-center">
+                    <Bell className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-extrabold text-[#0F172A] tracking-tight">Alerts &amp; Updates</h3>
+                    <p className="text-xs text-[#64748B] tabular-nums">{notifications.length} notifications</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {unreadCount > 0 && (
+                    <button
+                      onClick={handleMarkAllRead}
+                      className="min-h-[36px] text-xs px-3 rounded-full bg-orange-50 text-[#F97316] font-bold cursor-pointer"
+                    >
+                      Mark Read
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setShowNotifModal(false)}
+                    className="min-h-[44px] min-w-[44px] rounded-2xl text-slate-400 hover:text-[#0F172A] hover:bg-slate-100 flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto divide-y divide-slate-100 p-3 space-y-1">
+                {notifications.length === 0 ? (
+                  <div className="p-8 text-center text-[#64748B] text-xs space-y-2">
+                    <Bell className="w-8 h-8 text-slate-300 mx-auto" />
+                    <p className="font-bold text-[#0F172A]">No Notifications Yet</p>
+                    <p className="text-xs">Load, trip, and KYC updates will appear here.</p>
+                  </div>
+                ) : (
+                  notifications.map((n) => (
+                    <div
+                      key={n.id}
+                      onClick={() => logisticsStore.markNotificationAsRead(n.id)}
+                      className={`p-3.5 rounded-2xl transition cursor-pointer text-xs ${
+                        n.read ? 'bg-white hover:bg-slate-50 opacity-75' : 'bg-orange-50/70 hover:bg-orange-50'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 mb-1">
+                        <span className="font-bold text-sm text-[#0F172A] flex items-center gap-1.5">
+                          {!n.read && <span className="w-2 h-2 rounded-full bg-[#F97316] shrink-0" />}
+                          {n.title}
+                        </span>
+                        <span className="text-[10px] text-[#64748B] shrink-0 font-mono tabular-nums">
+                          {formatIstDateTime(n.timestamp)}
+                        </span>
+                      </div>
+                      <p className="text-[#64748B] text-xs leading-relaxed pl-3.5">{n.message}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="p-4 bg-white border-t border-slate-100 safe-area-pb">
+                <button
+                  onClick={() => setShowNotifModal(false)}
+                  className="w-full h-12 rounded-2xl bg-[#0F172A] hover:bg-slate-800 active:scale-[0.98] text-white text-sm font-bold transition-all cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
+
   return (
     <>
       <header className="no-print print:hidden sticky top-0 z-40 bg-[#0B1120]/95 backdrop-blur-md text-white border-b border-slate-800/90 shadow-md">

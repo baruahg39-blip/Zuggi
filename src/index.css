@@ -115,6 +115,41 @@
   transform: scale(0.98);
 }
 
+@keyframes bottomSheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sheetBackdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.bottom-sheet-panel {
+  animation: bottomSheetSlideUp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bottom-sheet-backdrop {
+  animation: sheetBackdropFade 0.2s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bottom-sheet-panel,
+  .bottom-sheet-backdrop {
+    animation: none !important;
+  }
+}
+
 /* Print styling for GST Tax Invoices and Lorry Receipts (Bilty) */
 @media print {
   body {

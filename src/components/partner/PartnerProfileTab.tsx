@@ -17,7 +17,7 @@ import {
   Wrench,
   AlertCircle
 } from 'lucide-react';
-import type { CommercialVehicle, SupportTicket, TicketCategory, User } from '../../types';
+import type { Booking, CommercialVehicle, LoadItem, SupportTicket, TicketCategory, User } from '../../types';
 import { logisticsStore } from '../../services/store';
 import { authService } from '../../services/authService';
 import {
@@ -25,6 +25,7 @@ import {
   resolveDisplayPartnerId
 } from '../../utils/partnerOnboarding';
 import { formatIstDateTime } from '../../utils/dateTime';
+import { PendingCommissionCard } from '../driver/PendingCommissionCard';
 import { showToast } from '../shared/Toast';
 
 interface PartnerProfileTabProps {
@@ -69,6 +70,8 @@ export const PartnerProfileTab: React.FC<PartnerProfileTabProps> = ({
 }) => {
   const [liveUser, setLiveUser] = useState<User>(currentUser);
   const [vehicles, setVehicles] = useState<CommercialVehicle[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [loads, setLoads] = useState<LoadItem[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [copiedId, setCopiedId] = useState(false);
 
@@ -91,6 +94,8 @@ export const PartnerProfileTab: React.FC<PartnerProfileTabProps> = ({
         .getVehicles()
         .filter((v) => v.ownerId === currentUser.id || v.assignedDriverId === currentUser.id);
       setVehicles(myVehs);
+      setBookings(logisticsStore.getBookings());
+      setLoads(logisticsStore.getLoads());
       setTickets(logisticsStore.getTickets(fresh.role, fresh.id));
     };
     sync();
@@ -254,8 +259,16 @@ export const PartnerProfileTab: React.FC<PartnerProfileTabProps> = ({
         </div>
       </section>
 
+      {/* PENDING COMMISSION & PAY COMMISSION CARD */}
+      <PendingCommissionCard
+        currentUser={liveUser}
+        bookings={bookings}
+        loads={loads}
+        showWhenSettled
+      />
+
       {/* 2. REGISTERED VEHICLE CARD */}
-      <section className="rounded-2xl bg-white border border-slate-200 p-5 shadow-xs space-y-4">
+      <section className="rounded-2xl bg-white border border-slate-100 p-5 shadow-[0_2px_12px_rgba(15,23,42,0.05)] space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl bg-orange-50 border border-orange-200 text-[#F97316] flex items-center justify-center shrink-0">

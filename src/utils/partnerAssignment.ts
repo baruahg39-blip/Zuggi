@@ -1,4 +1,5 @@
 import { Booking, CommercialVehicle, LoadItem, User } from '../types';
+import { isLoadOrBookingCancelled } from './loadCancellation';
 import { resolveDisplayPartnerId } from './partnerOnboarding';
 import { normalizeVehicleNumber } from './vehicleNumber';
 
@@ -290,4 +291,165 @@ export function resolveLoadPartnerDisplay(
     vehicle,
     isAssigned: Boolean(base.partnerId || partnerName || vehicleNumber)
   };
+}
+
+const ACTIVE_TRIP_LOCK_STATUSES = new Set([
+  'accepted',
+  'booked',
+  'assigned',
+  'en_route_pickup',
+  'at_pickup',
+  'loading',
+  'in_transit',
+  'at_destination',
+  'pod_pending',
+  'awaiting_pod',
+  'awaiting_drop_verification'
+]);
+
+const UNASSIGNED_OR_CLOSED_STATUSES = new Set([
+  '',
+  'posted',
+  'bidding',
+  'open',
+  'cancelled',
+  'blocked'
+]);
+
+export function hasUploadedPodAndVerifiedPin(
+  booking?: Booking | null,
+  linkedLoad?: LoadItem | null
+): boolean {
+  const effectiveStatus = String(
+    linkedLoad?.reassignedAt
+      ? linkedLoad.status || booking?.status || ''
+      : booking?.status || linkedLoad?.status || ''
+  )
+    .trim()
+    .toLowerCase();
+
+  const hasPodPhoto = Boolean(
+    booking?.podDocumentUrl ||
+      booking?.podPhotoUrl ||
+      booking?.podUrl ||
+      linkedLoad?.podDocumentUrl ||
+      linkedLoad?.podPhotoUrl ||
+      linkedLoad?.podUrl
+  );
+
+  // 'completed' bookings are finalized after POD + Drop PIN verification (and covers historical completed bookings)
+  if (effectiveStatus === 'completed') {
+    return true;
+  }
+
+  // 'delivered' still remains locked until BOTH POD photo is uploaded AND drop verification / completion is recorded
+  if (effectiveStatus === 'delivered') {
+    return Boolean(
+      hasPodPhoto &&
+        (booking?.podVerified === true ||
+          linkedLoad?.podVerified === true ||
+          Boolean(booking?.completedAt || linkedLoad?.completedAt))
+    );
+  }
+
+  return false;
+}
+
+export function isTripActiveOrAwaitingCompletion(
+  booking?: Booking | null,
+  linkedLoad?: LoadItem | null
+): boolean {
+  if (!booking) return false;
+  if (isLoadOrBookingCancelled(linkedLoad, booking)) return false;
+
+  const effectiveStatus = String(
+    linkedLoad?.reassignedAt
+      ? linkedLoad.status || booking.status || ''
+      : booking.status || linkedLoad?.status || ''
+  )
+    .trim()
+    .toLowerCase();
+
+  if (UNASSIGNED_OR_CLOSED_STATUSES.has(effectiveStatus)) {
+    return false;
+  }
+
+  if (ACTIVE_TRIP_LOCK_STATUSES.has(effectiveStatus)) {
+    return true;
+  }
+
+  if (effectiveStatus === 'delivered' || effectiveStatus === 'completed') {
+    return !hasUploadedPodAndVerifiedPin(booking, linkedLoad);
+  }
+
+  return true;
+}
+
+export function findPartnerActiveTripBooking(
+  bookings: Booking[],
+  loads: LoadItem[],
+  partner: Pick<User, 'id' | 'phone' | 'isTestAccount'> | null | undefined
+): Booking | undefined {
+  if (!partner) return undefined;
+  const loadsById = new Map(loads.map((l) => [l.id, l]));
+  return bookings.find((b) => {
+    const linkedLoad = loadsById.get(b.loadId);
+    const belongsToPartner =
+      (partner.isTestAccount && b.isTestBooking) ||
+      isBookingAssignedToPartner(b, linkedLoad, partner);
+    if (!belongsToPartner) return false;
+    return isTripActiveOrAwaitingCompletion(b, linkedLoad);
+  });
+}
+
+export interface PartnerActiveTripResolution {
+  booking?: Booking;
+  load?: LoadItem;
+  bookingId: string | null;
+}
+
+/**
+ * Resolves the partner's active/ongoing trip (including 'delivered' trips awaiting POD upload + 4-digit Drop PIN).
+ * Checks assigned bookings first and falls back to directly assigned non-completed loads.
+ */
+export function resolvePartnerActiveTrip(
+  bookings: Booking[],
+  loads: LoadItem[],
+  partner: Pick<User, 'id' | 'phone' | 'isTestAccount'> | null | undefined
+): PartnerActiveTripResolution | null {
+  if (!partner) return null;
+  const loadsById = new Map(loads.map((l) => [l.id, l]));
+  const activeBooking = findPartnerActiveTripBooking(bookings, loads, partner);
+  if (activeBooking) {
+    return {
+      booking: activeBooking,
+      load: loadsById.get(activeBooking.loadId),
+      bookingId: activeBooking.id
+    };
+  }
+
+  const activeAssignedLoad = loads.find((l) => {
+    if (isLoadOrBookingCancelled(l, null)) return false;
+    if (!isLoadAssignedToPartner(l, partner)) return false;
+    const statusLower = String(l.status || '').trim().toLowerCase();
+    if (UNASSIGNED_OR_CLOSED_STATUSES.has(statusLower)) return false;
+    if (statusLower === 'completed') return false;
+    if (statusLower === 'delivered') {
+      return !hasUploadedPodAndVerifiedPin(null, l);
+    }
+    return true;
+  });
+
+  if (activeAssignedLoad) {
+    const linkedBooking = activeAssignedLoad.assignedBookingId
+      ? bookings.find((b) => b.id === activeAssignedLoad.assignedBookingId)
+      : undefined;
+    return {
+      booking: linkedBooking,
+      load: activeAssignedLoad,
+      bookingId: linkedBooking?.id || activeAssignedLoad.assignedBookingId || null
+    };
+  }
+
+  return null;
 }

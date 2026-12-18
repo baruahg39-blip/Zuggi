@@ -58,6 +58,10 @@ import {
 } from '../data/mockData';
 import { showToast } from '../components/shared/Toast';
 import { generateIdempotencyKey, dedupeById } from '../utils/idempotency';
+import {
+  resolvePartnerActiveTrip,
+  type PartnerActiveTripResolution
+} from '../utils/partnerAssignment';
 
 export interface CloudSyncResult {
   ok: boolean;
@@ -2045,6 +2049,12 @@ class LogisticsStore {
     const id = `quote_${Date.now()}`;
     const isTestBid = false;
     
+    // Active Trip Lock: Block bidding until current trip POD photo is uploaded & 4-digit Drop PIN verified
+    const activeTrip = this.getPartnerActiveTrip(quoteData.transporterId);
+    if (activeTrip) {
+      throw new Error('Complete your current trip (upload POD and enter 4-digit Drop PIN) to unlock new loads.');
+    }
+
     // Strict Booking Permission: Enforce approved partner status & verified vehicle
     const eligibility = this.checkPartnerBookingEligibility(quoteData.transporterId);
     if (!eligibility.isEligible) {
@@ -2500,6 +2510,15 @@ class LogisticsStore {
    * Allows a verified Driver / Vehicle Owner / Fleet Partner to immediately lock a load,
    * create the booking, generate an encrypted tracking token, and begin riding to pickup.
    */
+  public getPartnerActiveTrip(partnerOrId: string | User): PartnerActiveTripResolution | null {
+    const partner =
+      typeof partnerOrId === 'string'
+        ? this.getUserById(partnerOrId) || { id: partnerOrId, phone: '' }
+        : partnerOrId;
+    if (!partner?.id) return null;
+    return resolvePartnerActiveTrip(this.getBookings(), this.getLoads(), partner);
+  }
+
   public instantAcceptLoad(
     loadId: string,
     partnerUser: User,
@@ -2509,6 +2528,14 @@ class LogisticsStore {
       return {
         success: false,
         message: `Account suspended: ${partnerUser.blockedReason || 'Blocked by Super Admin'}.`
+      };
+    }
+
+    const activeTrip = this.getPartnerActiveTrip(partnerUser);
+    if (activeTrip) {
+      return {
+        success: false,
+        message: 'Complete your current trip (upload POD and enter 4-digit Drop PIN) to unlock new loads.'
       };
     }
 

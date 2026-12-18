@@ -10,16 +10,18 @@ import {
   IndianRupee,
   Loader2,
   QrCode,
+  RefreshCw,
   Send,
   ShieldCheck,
   Smartphone,
-  Upload,
-  X
+  Upload
 } from 'lucide-react';
 import { ZUGGI_OFFICIAL_UPI_ID, ZUGGI_UPI_PAYEE_NAME } from '../../constants/businessRegistration';
 import { uploadToGoogleDrive } from '../../services/driveUpload';
 import { logisticsStore } from '../../services/store';
 import { zuggiOpsClient } from '../../services/zuggiOpsClient';
+import { resolveConfiguredMerchantUpi } from '../../utils/partnerCommission';
+import { BottomSheet } from '../shared/BottomSheet';
 import { showToast } from '../shared/Toast';
 
 export interface CommissionPayItem {
@@ -37,6 +39,7 @@ export interface CommissionPayItem {
 interface PayCommissionModalProps {
   isOpen: boolean;
   items: CommissionPayItem[];
+  fallbackAmountInr?: number;
   onClose: () => void;
   onSubmitted?: () => void;
 }
@@ -44,10 +47,12 @@ interface PayCommissionModalProps {
 export const PayCommissionModal: React.FC<PayCommissionModalProps> = ({
   isOpen,
   items,
+  fallbackAmountInr = 0,
   onClose,
   onSubmitted
 }) => {
   const [upiId, setUpiId] = useState<string>(ZUGGI_OFFICIAL_UPI_ID);
+  const [payeeName, setPayeeName] = useState<string>(ZUGGI_UPI_PAYEE_NAME);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copiedUpi, setCopiedUpi] = useState<boolean>(false);
   const [utrNumber, setUtrNumber] = useState<string>('');
@@ -55,14 +60,17 @@ export const PayCommissionModal: React.FC<PayCommissionModalProps> = ({
   const [uploadingReceipt, setUploadingReceipt] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [syncingTrips, setSyncingTrips] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const totalCommissionAmount = useMemo(
-    () =>
-      items.reduce((sum, item) => sum + Math.max(0, Math.round(Number(item.commissionAmountInr) || 0)), 0),
-    [items]
-  );
+  const totalCommissionAmount = useMemo(() => {
+    const rowSum = items.reduce(
+      (sum, item) => sum + Math.max(0, Math.round(Number(item.commissionAmountInr) || 0)),
+      0
+    );
+    return rowSum > 0 ? rowSum : Math.max(0, Math.round(Number(fallbackAmountInr) || 0));
+  }, [items, fallbackAmountInr]);
 
   const trackingLabel = useMemo(() => {
     if (items.length === 0) return 'ZUG';
@@ -81,37 +89,47 @@ export const PayCommissionModal: React.FC<PayCommissionModalProps> = ({
       setUtrNumber('');
       setReceiptUrl('');
     }
+
+    const businessPayment = logisticsStore.getBusinessPaymentSettings();
+    const initial = resolveConfiguredMerchantUpi(null, businessPayment);
+    setUpiId(initial.upiId);
+    setPayeeName(initial.payeeName);
+
     zuggiOpsClient
       .getAppSettings()
       .then((settings) => {
-        const configured = settings?.upi_settlement?.upi_id?.trim();
-        // Use env/official Zuggi UPI ID unless admin explicitly updated away from legacy placeholder
-        if (configured && configured !== 'zuggi.logistics@hdfcbank') {
-          setUpiId(configured);
-        } else {
-          setUpiId(ZUGGI_OFFICIAL_UPI_ID);
-        }
+        const resolved = resolveConfiguredMerchantUpi(settings, businessPayment);
+        setUpiId(resolved.upiId);
+        setPayeeName(resolved.payeeName);
       })
       .catch(() => {
-        setUpiId(ZUGGI_OFFICIAL_UPI_ID);
+        const fallback = resolveConfiguredMerchantUpi(null, businessPayment);
+        setUpiId(fallback.upiId);
+        setPayeeName(fallback.payeeName);
       });
   }, [isOpen, items]);
 
+  const hasValidUpi = Boolean(upiId && upiId.trim().length > 0);
+
   const upiDeepLink = useMemo(() => {
+    if (!hasValidUpi) return '';
     const cleanAmt = Math.max(1, Math.round(totalCommissionAmount));
     const tn = `Zuggi_Comm_${trackingLabel}`.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48);
-    return `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(
-      ZUGGI_UPI_PAYEE_NAME
+    return `upi://pay?pa=${encodeURIComponent(upiId.trim())}&pn=${encodeURIComponent(
+      payeeName || ZUGGI_UPI_PAYEE_NAME
     )}&am=${cleanAmt}&cu=INR&tn=${encodeURIComponent(tn)}`;
-  }, [upiId, totalCommissionAmount, trackingLabel]);
+  }, [hasValidUpi, upiId, payeeName, totalCommissionAmount, trackingLabel]);
 
   useEffect(() => {
-    if (!isOpen || !upiDeepLink) return;
+    if (!isOpen || !upiDeepLink) {
+      setQrDataUrl('');
+      return;
+    }
     let active = true;
     QRCode.toDataURL(upiDeepLink, {
-      width: 240,
+      width: 220,
       margin: 2,
-      color: { dark: '#0B1120', light: '#FFFFFF' }
+      color: { dark: '#0F172A', light: '#FFFFFF' }
     })
       .then((url) => {
         if (active) setQrDataUrl(url);
@@ -124,9 +142,11 @@ export const PayCommissionModal: React.FC<PayCommissionModalProps> = ({
     };
   }, [isOpen, upiDeepLink]);
 
-  if (!isOpen || items.length === 0) return null;
+  const canRender = isOpen && (items.length > 0 || fallbackAmountInr > 0);
+  if (!canRender) return null;
 
   const handleCopyUpi = () => {
+    if (!hasValidUpi) return;
     navigator.clipboard?.writeText(upiId).catch(() => {});
     setCopiedUpi(true);
     showToast(`Copied UPI ID: ${upiId}`, 'success');
@@ -146,14 +166,14 @@ export const PayCommissionModal: React.FC<PayCommissionModalProps> = ({
       });
       if (result.url) {
         setReceiptUrl(result.url);
-        showToast('Payment screenshot uploaded to Google Drive!', 'success');
+        showToast('Payment screenshot attached!', 'success');
       } else {
-        const msg = 'Could not upload payment screenshot to Google Drive. Please retry.';
+        const msg = 'Could not upload payment screenshot. You can still submit your UTR number.';
         setUploadError(msg);
         showToast(msg, 'error');
       }
     } catch (err: any) {
-      const msg = err?.message || 'Failed to upload screenshot to Google Drive. Please retry.';
+      const msg = err?.message || 'Failed to upload screenshot. You can still submit your UTR number.';
       setUploadError(msg);
       showToast(msg, 'error');
     } finally {
@@ -162,305 +182,337 @@ export const PayCommissionModal: React.FC<PayCommissionModalProps> = ({
     }
   };
 
+  const handleSyncTrips = async () => {
+    setSyncingTrips(true);
+    try {
+      await logisticsStore.forceLiveRefresh();
+      showToast('Synced latest trip records.', 'info');
+    } finally {
+      setSyncingTrips(false);
+    }
+  };
+
   const handleSubmitProof = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-    const cleanedUtr = utrNumber.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (cleanedUtr.length < 10) {
-      setFormError('Please enter a valid 12-digit UPI Reference / UTR Number (minimum 10 characters).');
+    const cleanedUtr = utrNumber.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+
+    if (items.length === 0) {
+      setFormError('Syncing trip details — tap "Sync Trips" first or wait a moment before submitting UTR.');
       return;
     }
-    if (!receiptUrl) {
-      setFormError('Please upload your UPI payment screenshot before submitting proof.');
+
+    const canUseSingleBookingRoute =
+      items.length === 1 && Boolean(items[0].bookingId) && cleanedUtr.length >= 6 && cleanedUtr.length < 10;
+
+    if (!canUseSingleBookingRoute && cleanedUtr.length < 10) {
+      setFormError(
+        items.length === 1 && items[0].bookingId
+          ? 'Please enter a valid UPI UTR / Payment Reference (at least 6 characters, typically 12 digits).'
+          : 'Please enter a valid 12-digit UPI UTR / Payment Reference (minimum 10 characters).'
+      );
       return;
     }
 
     setSubmitting(true);
     try {
-      const res = await zuggiOpsClient.submitCommissionProof({
-        items: items.map((it) => ({
-          bookingId: it.bookingId,
-          loadId: it.loadId
-        })),
-        utr: cleanedUtr,
-        receiptUrl
-      });
+      const res = canUseSingleBookingRoute
+        ? await zuggiOpsClient.submitCommissionUtr(
+            items[0].bookingId!,
+            cleanedUtr,
+            receiptUrl || undefined,
+            items[0].loadId
+          )
+        : await zuggiOpsClient.submitCommissionProof({
+            items: items.map((it) => ({
+              bookingId: it.bookingId,
+              loadId: it.loadId
+            })),
+            utr: cleanedUtr,
+            receiptUrl: receiptUrl || undefined
+          });
 
       if (!res.success) {
-        setFormError(res.message || 'Could not submit payment proof. Please retry.');
+        setFormError(res.message || 'Could not submit payment reference. Please retry.');
         return;
       }
 
-      // Also update local store optimistically for immediate UI refresh
+      const currentPartnerId = logisticsStore.getCurrentUser()?.id || '';
       for (const it of items) {
         if (it.bookingId) {
-          logisticsStore.submitDriverCommissionPayment(
-            it.bookingId,
-            logisticsStore.getCurrentUser()?.id || '',
-            cleanedUtr
-          );
+          logisticsStore.submitDriverCommissionPayment(it.bookingId, currentPartnerId, cleanedUtr);
         }
       }
       await logisticsStore.forceLiveRefresh();
       showToast(
-        res.message || `Payment proof submitted (UTR ${cleanedUtr}). Awaiting Zuggi Admin verification.`,
+        res.message || `UTR ${cleanedUtr} submitted! Zuggi Admin will verify and unlock your account shortly.`,
         'success'
       );
       onSubmitted?.();
       onClose();
     } catch {
-      setFormError('Network error submitting payment proof. Please check your connection and try again.');
+      setFormError('Network error submitting payment reference. Please check your connection and retry.');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[9995] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
-      onClick={onClose}
-    >
-      <div
-        className="bg-white text-[#0B1120] rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden my-auto border border-slate-200 flex flex-col max-h-[92vh]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="px-5 py-4 bg-[#0B1120] text-white flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#F97316] text-white flex items-center justify-center shrink-0">
-              <QrCode className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-extrabold tracking-tight">
-                Pay Zuggi Commission via UPI
-              </h3>
-              <p className="text-xs text-slate-300">
-                {items.length === 1
-                  ? `${items[0].trackingCode} · ${items[0].route}`
-                  : `Batch Settlement for ${items.length} Completed Trips`}
-              </p>
-            </div>
-          </div>
+    <BottomSheet
+      isOpen={canRender}
+      onClose={onClose}
+      zIndexClass="z-[9995]"
+      maxWidthClass="sm:max-w-xl"
+      icon={<QrCode className="w-5 h-5" />}
+      title="Pay Zuggi Commission"
+      subtitle={
+        items.length === 1
+          ? `${items[0].trackingCode} · ${items[0].route}`
+          : items.length > 1
+          ? `${items.length} Completed Trips · Batch UPI Settlement`
+          : 'Settle pending platform commission via UPI'
+      }
+      asForm
+      onSubmit={handleSubmitProof}
+      footer={
+        <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5">
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
-            aria-label="Close modal"
+            className="w-full sm:w-auto h-12 px-5 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-[0.98] text-[#0F172A] text-sm font-bold cursor-pointer transition-all"
           >
-            <X className="w-5 h-5" />
+            Close
+          </button>
+          <button
+            type="submit"
+            disabled={submitting || uploadingReceipt || items.length === 0}
+            className="w-full sm:w-auto h-12 px-6 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] disabled:opacity-50 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-all shadow-sm shadow-orange-500/20"
+          >
+            {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+            <span>
+              {submitting ? 'Submitting UTR...' : 'I have paid — Submit UTR'}
+            </span>
           </button>
         </div>
+      }
+    >
+      <div className="space-y-4">
+        {/* Rejection Note if resubmitting */}
+        {items.length === 1 && items[0].rejectionReason && (
+          <div className="p-3.5 rounded-xl bg-rose-50 text-rose-900 text-xs flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-extrabold block">Previous Proof Rejected by Admin</span>
+              <span>{items[0].rejectionReason}</span>
+            </div>
+          </div>
+        )}
 
-        {/* Scrollable Body */}
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-5">
-          {/* Rejection Note if resubmitting */}
-          {items.length === 1 && items[0].rejectionReason && (
-            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-              <div>
-                <span className="font-extrabold block">Previous Proof Rejected by Admin:</span>
-                <span>{items[0].rejectionReason}</span>
+        {/* Total Amount + UPI ID + QR Card */}
+        <div className="rounded-2xl bg-slate-50 p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] block">
+                Total Payable Commission
+              </span>
+              <div className="text-3xl font-extrabold text-[#0F172A] tabular-nums flex items-center gap-0.5 mt-0.5">
+                <IndianRupee className="w-6 h-6 text-[#F97316]" />
+                <span>{totalCommissionAmount.toLocaleString('en-IN')}</span>
               </div>
             </div>
-          )}
+            <span className="px-3 py-1 rounded-full bg-amber-50 text-amber-800 text-xs font-bold">
+              Pay to {payeeName}
+            </span>
+          </div>
 
-          {/* Step 1: Dynamic UPI QR & Direct UPI Intent */}
-          <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
-            <div className="sm:col-span-5 flex flex-col items-center justify-center bg-white rounded-xl border border-slate-200 p-3 shadow-xs">
+          {hasValidUpi && (
+            <div className="bg-white rounded-2xl p-4 border border-slate-100 flex flex-col sm:flex-row items-center gap-4">
               {qrDataUrl ? (
-                <img
-                  src={qrDataUrl}
-                  alt="Zuggi Official UPI QR Code"
-                  className="w-44 h-44 object-contain"
-                />
+                <div className="p-2 rounded-xl bg-white border border-slate-100 shrink-0 text-center">
+                  <img
+                    src={qrDataUrl}
+                    alt="Zuggi Merchant UPI QR Code"
+                    className="w-36 h-36 object-contain mx-auto"
+                  />
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block mt-1">
+                    Scan with Any UPI App
+                  </span>
+                </div>
               ) : (
-                <div className="w-44 h-44 flex items-center justify-center text-slate-400">
-                  <Loader2 className="w-6 h-6 animate-spin" />
+                <div className="w-36 h-36 rounded-xl bg-slate-50 flex items-center justify-center text-slate-400 shrink-0">
+                  <Loader2 className="w-5 h-5 animate-spin" />
                 </div>
               )}
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mt-1.5">
-                Scan with GPay / PhonePe / Paytm
-              </span>
-            </div>
 
-            <div className="sm:col-span-7 space-y-3">
-              <div>
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-                  Amount Payable to {ZUGGI_UPI_PAYEE_NAME}
-                </span>
-                <div className="text-3xl font-black text-[#0B1120] font-mono tabular-nums flex items-center gap-0.5 mt-0.5">
-                  <IndianRupee className="w-6 h-6 text-[#F97316]" />
-                  <span>{totalCommissionAmount.toLocaleString('en-IN')}</span>
+              <div className="w-full min-w-0 flex-1 space-y-3">
+                <div className="p-3 rounded-xl bg-slate-50 space-y-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">
+                    Zuggi Merchant UPI ID
+                  </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-sm font-extrabold text-[#0F172A] break-all">
+                      {upiId}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyUpi}
+                      className="min-h-[36px] px-3 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-[#0F172A] text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 transition"
+                    >
+                      {copiedUpi ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5 text-[#64748B]" />
+                      )}
+                      <span>{copiedUpi ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
 
-              <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-500 font-semibold">Payee Name</span>
-                  <span className="font-extrabold text-[#0B1120]">{ZUGGI_UPI_PAYEE_NAME}</span>
-                </div>
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="text-slate-500 font-semibold">Official UPI ID</span>
-                  <span className="font-mono font-extrabold text-[#F97316] break-all">{upiId}</span>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopyUpi}
-                  className="min-h-[40px] px-3.5 rounded-xl bg-[#0B1120] hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
-                >
-                  {copiedUpi ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedUpi ? 'Copied UPI ID' : 'Copy UPI ID'}</span>
-                </button>
                 <a
                   href={upiDeepLink}
-                  className="flex-1 min-h-[40px] px-3.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition shadow-xs"
+                  className="w-full h-12 px-4 rounded-2xl bg-[#0F172A] hover:bg-slate-800 active:scale-[0.98] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-all"
                 >
-                  <Smartphone className="w-4 h-4" />
-                  <span>Open UPI App (GPay / PhonePe / Paytm)</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
+                  <Smartphone className="w-4 h-4 text-[#F97316]" />
+                  <span>Open UPI App</span>
+                  <ExternalLink className="w-3.5 h-3.5 opacity-80" />
                 </a>
               </div>
             </div>
+          )}
+        </div>
+
+        {/* Trips Included List */}
+        {items.length > 0 ? (
+          <div className="rounded-2xl bg-slate-50 p-3.5 space-y-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] block">
+              Completed Trip{items.length > 1 ? 's' : ''} Covered ({items.length})
+            </span>
+            <div className="space-y-1.5 max-h-36 overflow-y-auto">
+              {items.map((it, idx) => (
+                <div
+                  key={`${it.bookingId || it.loadId || idx}`}
+                  className="bg-white rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0 truncate">
+                    <span className="font-mono font-bold text-[#F97316] mr-2">
+                      {it.trackingCode}
+                    </span>
+                    <span className="text-[#0F172A] font-semibold">{it.route}</span>
+                  </div>
+                  <span className="font-mono font-extrabold text-[#0F172A] tabular-nums shrink-0">
+                    ₹{Math.round(it.commissionAmountInr).toLocaleString('en-IN')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="p-3.5 rounded-xl bg-amber-50 text-amber-900 text-xs flex items-center justify-between gap-2">
+            <span>Completed trip details are syncing from server.</span>
+            <button
+              type="button"
+              onClick={handleSyncTrips}
+              disabled={syncingTrips}
+              className="px-3 py-1.5 rounded-xl bg-white text-[#0F172A] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingTrips ? 'animate-spin' : ''}`} />
+              <span>Sync Trips</span>
+            </button>
+          </div>
+        )}
+
+        {/* UTR / Payment Reference Form */}
+        <div className="space-y-3 pt-1">
+          <div>
+            <h4 className="text-sm font-extrabold text-[#0F172A] flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-[#F97316]" />
+              <span>I have paid — Submit UTR / Payment Reference</span>
+            </h4>
+            <p className="text-xs text-[#64748B] mt-0.5">
+              Enter your 12-digit UPI UTR or Bank Reference ID below so Zuggi Admin can verify and unlock your account.
+            </p>
           </div>
 
-          {/* Included Trips Breakdown (if batch) */}
-          {items.length > 1 && (
-            <div className="rounded-xl border border-slate-200 overflow-hidden">
-              <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                Trips Included in This Settlement ({items.length})
-              </div>
-              <div className="divide-y divide-slate-100 max-h-32 overflow-y-auto text-xs">
-                {items.map((it, idx) => (
-                  <div key={`${it.bookingId || it.loadId || idx}`} className="px-3.5 py-2 flex items-center justify-between gap-2">
-                    <div className="min-w-0 truncate">
-                      <span className="font-mono font-bold text-[#F97316] mr-2">{it.trackingCode}</span>
-                      <span className="text-slate-700 font-semibold">{it.route}</span>
-                    </div>
-                    <span className="font-mono font-bold text-[#0B1120] shrink-0">
-                      ₹{Math.round(it.commissionAmountInr).toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          <div>
+            <label htmlFor="commission-utr-input" className="block text-xs font-bold text-[#0F172A] mb-1.5">
+              UTR / UPI Payment Reference Number *
+            </label>
+            <input
+              id="commission-utr-input"
+              type="text"
+              required
+              minLength={6}
+              maxLength={32}
+              value={utrNumber}
+              onChange={(e) => setUtrNumber(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))}
+              placeholder="e.g. 432910847261"
+              className="w-full h-12 px-4 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 outline-none text-sm font-mono font-bold tracking-wider text-[#0F172A] uppercase transition"
+            />
+          </div>
 
-          {/* Step 2: Mandatory Payment Proof Submission Form */}
-          <form onSubmit={handleSubmitProof} className="space-y-4">
-            <div className="border-t border-slate-200 pt-4">
-              <h4 className="text-sm font-extrabold text-[#0B1120] flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span>Submit Mandatory UPI Payment Proof</span>
-              </h4>
-              <p className="text-xs text-slate-500 mt-0.5">
-                After paying ₹{totalCommissionAmount.toLocaleString('en-IN')} to <strong>{upiId}</strong>, enter your 12-digit UTR number and upload the payment screenshot below.
-              </p>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-[#0B1120] mb-1.5">
-                12-Digit UPI Reference / UTR Number *
-              </label>
-              <input
-                type="text"
-                required
-                minLength={10}
-                maxLength={32}
-                value={utrNumber}
-                onChange={(e) => setUtrNumber(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
-                placeholder="e.g. 432910847261"
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-white border border-slate-300 text-sm font-mono font-bold tracking-wider text-[#0B1120] uppercase focus:outline-none focus:border-[#F97316]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-[#0B1120] mb-1.5">
-                UPI Payment Screenshot (Compressed &amp; Saved Securely) *
-              </label>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleFileChange}
-                className="hidden"
-              />
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  disabled={uploadingReceipt}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[#0B1120] text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition disabled:opacity-60"
-                >
-                  {uploadingReceipt ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin text-[#F97316]" />
-                      <span>Compressing &amp; Uploading...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Upload className="w-4 h-4 text-[#F97316]" />
-                      <span>{receiptUrl ? 'Replace Payment Screenshot' : 'Upload Payment Screenshot'}</span>
-                    </>
-                  )}
-                </button>
-
-                {receiptUrl && (
-                  <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
-                    <img
-                      src={receiptUrl}
-                      alt="Uploaded payment receipt preview"
-                      referrerPolicy="no-referrer"
-                      className="w-9 h-9 rounded-lg object-cover border border-emerald-300 bg-white"
-                    />
-                    <div className="flex items-center gap-1">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      <span>Screenshot Ready</span>
-                    </div>
-                  </div>
-                )}
-
-                {!receiptUrl && !uploadingReceipt && (
-                  <span className="text-[11px] text-slate-500 inline-flex items-center gap-1">
-                    <ImageIcon className="w-3.5 h-3.5" />
-                    <span>JPG / PNG screenshot of GPay, PhonePe, or Paytm receipt</span>
-                  </span>
-                )}
-              </div>
-              {uploadError && (
-                <p className="text-xs text-rose-600 font-semibold mt-1.5">{uploadError}</p>
-              )}
-            </div>
-
-            {formError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-                <span>{formError}</span>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+          {/* Optional Screenshot Attachment */}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-[#64748B]">
+              Payment Screenshot <span className="text-[#64748B] font-normal">(Optional — speeds up verification)</span>
+            </label>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                onClick={onClose}
-                className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer transition"
+                disabled={uploadingReceipt}
+                onClick={() => fileInputRef.current?.click()}
+                className="min-h-[42px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0F172A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition disabled:opacity-60"
               >
-                Cancel
+                {uploadingReceipt ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F97316]" />
+                    <span>Uploading...</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-3.5 h-3.5 text-[#F97316]" />
+                    <span>{receiptUrl ? 'Replace Screenshot' : 'Attach Screenshot'}</span>
+                  </>
+                )}
               </button>
-              <button
-                type="submit"
-                disabled={submitting || uploadingReceipt}
-                className="min-h-[44px] px-6 rounded-xl bg-[#0B1120] hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer transition shadow-sm"
-              >
-                {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4 text-[#F97316]" />}
-                <span>{submitting ? 'Submitting Proof...' : 'Submit Payment Proof for Verification'}</span>
-              </button>
+
+              {receiptUrl ? (
+                <div className="flex items-center gap-2 px-3 py-1 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-bold">
+                  <img
+                    src={receiptUrl}
+                    alt="Attached receipt preview"
+                    referrerPolicy="no-referrer"
+                    className="w-7 h-7 rounded-lg object-cover bg-white"
+                  />
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Attached</span>
+                </div>
+              ) : (
+                <span className="text-[11px] text-[#64748B] inline-flex items-center gap-1">
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>Optional GPay / PhonePe / Paytm screenshot</span>
+                </span>
+              )}
             </div>
-          </form>
+            {uploadError && (
+              <p className="text-xs text-rose-600 font-semibold">{uploadError}</p>
+            )}
+          </div>
+
+          {formError && (
+            <div className="p-3 rounded-xl bg-rose-50 text-rose-700 text-xs font-semibold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+              <span>{formError}</span>
+            </div>
+          )}
         </div>
       </div>
-    </div>
+    </BottomSheet>
   );
 };

@@ -59,8 +59,7 @@ const PartnerProfileTab = lazy(() => import('./components/partner/PartnerProfile
 import { ShieldAlert, LogIn, Lock, Truck, Building2, ArrowRight, ShieldCheck } from 'lucide-react';
 import { AppPortalMode, detectPortalMode, isPartnerRole, navigateToPortal } from './utils/portalMode';
 import { isPartnerKycVerified, isPartnerUserRole, shouldGatePartnerOnboarding } from './utils/partnerOnboarding';
-import { isBookingAssignedToPartner } from './utils/partnerAssignment';
-import { isLoadOrBookingCancelled } from './utils/loadCancellation';
+import { resolvePartnerActiveTrip } from './utils/partnerAssignment';
 import {
   areCoreDriverPermissionsGranted,
   getDevicePermissionsSnapshot,
@@ -342,26 +341,12 @@ export default function App() {
   // Dynamically resolve the logged-in partner's current active booking strictly by authoritative load/booking partner assignment
   const resolvePartnerActiveBookingId = (user: User | null): string | null => {
     if (!user || !isPartnerRole(user.role)) return null;
-    const loadsById = new Map(logisticsStore.getLoads().map((l) => [l.id, l]));
-    const myBookings = logisticsStore.getBookings().filter((b) => {
-      if (user.isTestAccount && b.isTestBooking) return true;
-      return isBookingAssignedToPartner(b, loadsById.get(b.loadId), user);
-    });
-    const running = myBookings.find((b) => {
-      const linkedLoad = loadsById.get(b.loadId);
-      if (isLoadOrBookingCancelled(linkedLoad, b)) return false;
-      const effectiveStatus = String(
-        linkedLoad?.reassignedAt ? linkedLoad.status || b.status : b.status || linkedLoad?.status || ''
-      ).toLowerCase();
-      return (
-        effectiveStatus !== 'completed' &&
-        effectiveStatus !== 'delivered' &&
-        effectiveStatus !== 'cancelled' &&
-        effectiveStatus !== 'posted' &&
-        effectiveStatus !== 'open'
-      );
-    });
-    return running?.id || null;
+    const activeTrip = resolvePartnerActiveTrip(
+      logisticsStore.getBookings(),
+      logisticsStore.getLoads(),
+      user
+    );
+    return activeTrip?.bookingId || null;
   };
 
   const [partnerActiveTripId, setPartnerActiveTripId] = useState<string | null>(() =>

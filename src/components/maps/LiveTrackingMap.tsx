@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { Navigation, ShieldCheck, Radio, LocateFixed, Clock } from 'lucide-react';
+import { ShieldCheck, Radio, LocateFixed, Clock } from 'lucide-react';
 import { GeofenceZoneConfig, GeofenceZoneState, LocationPing, LocationPoint } from '../../types';
-import { logisticsStore, NH27_CORRIDOR_WAYPOINTS } from '../../services/store';
+import { logisticsStore } from '../../services/store';
 import { formatMetersOrKm } from '../../utils/geofence';
 import { buildLocalTrackingFallback, syncLocalTripToServer } from '../../utils/trackingFallback';
 import { LiveTelemetryFallbackMap } from './LiveTelemetryFallbackMap';
@@ -37,7 +37,6 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
 
   const [isGpsTransmitting, setIsGpsTransmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string>('');
-  const [simIndex, setSimIndex] = useState(5); // Kaziranga waypoint default
   const [geofenceConfig, setGeofenceConfig] = useState<GeofenceZoneConfig>(() =>
     logisticsStore.getGeofenceConfig(bookingId)
   );
@@ -135,33 +134,6 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
     );
   }, [bookingId, relayPingToServer]);
-
-  // Advance along highway simulation corridor
-  const handleAdvanceSimulation = useCallback(() => {
-    const nextIdx = (simIndex + 1) % NH27_CORRIDOR_WAYPOINTS.length;
-    setSimIndex(nextIdx);
-    const waypoint = NH27_CORRIDOR_WAYPOINTS[nextIdx];
-
-    const simPing: LocationPing = {
-      bookingId,
-      lat: waypoint.lat,
-      lng: waypoint.lng,
-      speedKmh: Math.floor(45 + Math.random() * 20),
-      heading: 265,
-      timestamp: new Date().toISOString(),
-      isGpsReliable: true,
-      batteryLevel: Math.max(20, 95 - nextIdx * 5),
-      nearLandmark: `${waypoint.name} (KM ${waypoint.km})`
-    };
-
-    const triggered = logisticsStore.recordLocationPing(simPing);
-    setCurrentPing(simPing);
-    void relayPingToServer(simPing);
-    if (triggered.length > 0) {
-      triggered.forEach((evt) => showToast(evt.message, 'info'));
-    }
-    setStatusMessage(`Vehicle advanced to milestone: ${waypoint.name}`);
-  }, [bookingId, simIndex, relayPingToServer]);
 
   // Calculate remaining distance estimate
   const remainingKm = useMemo(() => {
@@ -271,9 +243,8 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
           </div>
         </div>
 
-        {/* Action Controls for Driver & QA Testing */}
+        {/* Real Device GPS Action */}
         <div className="flex items-center gap-2 ml-auto">
-          {/* Real Device GPS Trigger (Workflow C) */}
           <button
             onClick={handleTransmitGenuineDeviceGps}
             disabled={isGpsTransmitting}
@@ -281,17 +252,7 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
             title="Transmits authentic coordinates from authorized device"
           >
             <LocateFixed className={`w-3.5 h-3.5 ${isGpsTransmitting ? 'animate-spin' : ''}`} />
-            <span>{isGpsTransmitting ? 'Fixing GPS...' : 'Transmit Device GPS'}</span>
-          </button>
-
-          {/* Simulate Highway Movement Stepper */}
-          <button
-            onClick={handleAdvanceSimulation}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-slate-900 text-amber-300 border border-slate-700 text-xs font-medium transition cursor-pointer"
-            title="Simulate truck progression along Assam NH-27 Corridor"
-          >
-            <Navigation className="w-3.5 h-3.5" />
-            <span>Simulate Highway Progress</span>
+            <span>{isGpsTransmitting ? 'Fixing GPS...' : 'Sync Device GPS'}</span>
           </button>
         </div>
       </div>

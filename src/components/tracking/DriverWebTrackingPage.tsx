@@ -11,7 +11,6 @@ import {
   AlertCircle,
   Play,
   Pause,
-  Send,
   ExternalLink,
   Battery,
   ArrowLeft,
@@ -64,7 +63,6 @@ export const DriverWebTrackingPage: React.FC<DriverWebTrackingPageProps> = ({
   const [sentPingCount, setSentPingCount] = useState(0);
   const [batteryLevel, setBatteryLevel] = useState<number>(92);
   const [statusUpdating, setStatusUpdating] = useState<TripStatusType | null>(null);
-  const [simStepIdx, setSimStepIdx] = useState(0);
 
   const watchIdRef = useRef<number | null>(null);
   const heartbeatRef = useRef<any>(null);
@@ -328,36 +326,6 @@ export const DriverWebTrackingPage: React.FC<DriverWebTrackingPageProps> = ({
       }
     };
   }, [isStreamingGps, batteryLevel, transmitOrBufferPings]);
-
-  // Manual waypoint advance fallback (useful when indoors / desktop testing without GPS sensor)
-  const handleManualNextWaypointPing = async () => {
-    if (!tripData?.pickup || !tripData?.drop) return;
-    const totalSteps = 10;
-    const nextStep = Math.min(totalSteps, simStepIdx + 1);
-    setSimStepIdx(nextStep);
-
-    const t = nextStep / totalSteps;
-    const lat = tripData.pickup.lat + (tripData.drop.lat - tripData.pickup.lat) * t;
-    const lng = tripData.pickup.lng + (tripData.drop.lng - tripData.pickup.lng) * t;
-    const dLat = tripData.drop.lat - tripData.pickup.lat;
-    const dLng = tripData.drop.lng - tripData.pickup.lng;
-    const heading = Math.round(((Math.atan2(dLng, dLat) * 180) / Math.PI + 360) % 360);
-    const nowIso = new Date().toISOString();
-
-    const ping: BufferedPing = {
-      lat,
-      lng,
-      speed: nextStep === totalSteps ? 0 : 48,
-      heading,
-      battery_level: batteryLevel,
-      recorded_at: nowIso
-    };
-
-    latestPositionRef.current = { lat, lng, speed: ping.speed, heading };
-    setLastCoords({ lat, lng, speed: ping.speed, heading, accuracy: 12, recordedAt: nowIso });
-    await transmitOrBufferPings([ping]);
-    showToast(`Location ping transmitted (${Math.round(t * 100)}% route progress).`, 'success');
-  };
 
   // Update trip milestone from Driver Link
   const handleMilestoneUpdate = async (newStatus: TripStatusType) => {
@@ -730,16 +698,8 @@ export const DriverWebTrackingPage: React.FC<DriverWebTrackingPageProps> = ({
               <span>{isStreamingGps ? 'Pause Live GPS Sharing' : 'Start Live GPS Sharing'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={handleManualNextWaypointPing}
-              className="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-[#FFF0F6] hover:bg-[#ffe3ef] border border-[#F4A7C5] text-[#E83E83] font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>Send Instant Highway GPS Ping Now</span>
-            </button>
             <p className="text-[11px] text-[#77717A] leading-relaxed">
-              Keep this page open in your phone browser during transit. Every location ping is authenticated with your encrypted trip token and updates the shipper’s live map.
+              Keep this page open in your phone browser during transit. Real device GPS pings update the shipper’s live map automatically.
             </p>
           </div>
         </div>

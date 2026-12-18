@@ -36,7 +36,10 @@ import { commissionClient, type CommissionAccessStatus } from '../../services/co
 import { PartnerVerificationDocumentsPanel } from '../kyc/PartnerVerificationDocumentsPanel';
 import { kycClient, type KycEligibilityResult } from '../../services/kycClient';
 import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
-import { isBookingAssignedToPartner } from '../../utils/partnerAssignment';
+import {
+  isBookingAssignedToPartner,
+  isTripActiveOrAwaitingCompletion
+} from '../../utils/partnerAssignment';
 import {
   extractCancellationMetadata,
   isLoadOrBookingCancelled
@@ -199,13 +202,9 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
     (b) => !isLoadOrBookingCancelled(loadById.get(b.loadId), b) && (b.status === 'completed' || b.status === 'delivered')
   );
   const totalEarnings = completedBookings.reduce((sum, b) => sum + (b.netDriverPayableInr || 0), 0);
-  const activeTrips = bookings.filter((b) => {
-    const linked = loadById.get(b.loadId);
-    if (isLoadOrBookingCancelled(linked, b)) return false;
-    return ['assigned', 'en_route_pickup', 'at_pickup', 'loading', 'in_transit', 'at_destination'].includes(
-      String(b.status || '').toLowerCase()
-    );
-  });
+  const activeTrips = bookings.filter((b) =>
+    isTripActiveOrAwaitingCompletion(b, loadById.get(b.loadId))
+  );
 
   const handleRefreshApproval = async () => {
     setIsCheckingStatus(true);
@@ -226,6 +225,12 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
   const handlePlaceBid = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedLoad || bidAmount <= 0) return;
+
+    if (activeTrips.length > 0) {
+      showToast('Complete your current trip (upload POD and enter 4-digit Drop PIN) to unlock new loads.', 'error');
+      setSelectedLoad(null);
+      return;
+    }
 
     if (!partnerEligibility.isEligible) {
       showToast(`Pending Admin approval: ${partnerEligibility.reason}`, 'error');
@@ -346,6 +351,10 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
   };
 
   const handleInstantAccept = (load: LoadItem) => {
+    if (activeTrips.length > 0) {
+      showToast('Complete your current trip (upload POD and enter 4-digit Drop PIN) to unlock new loads.', 'error');
+      return;
+    }
     if (!partnerEligibility.isEligible) {
       showToast(`Load access locked: ${partnerEligibility.reason}`, 'error');
       setIsOnboardingOpen(true);
@@ -651,6 +660,43 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
               </button>
             </div>
           )}
+          {activeTrips.length > 0 ? (
+            <div className="bg-white rounded-2xl p-5 sm:p-6 border border-orange-200 shadow-[0_2px_12px_rgba(15,23,42,0.05)] space-y-4">
+              <div className="flex items-start gap-3.5">
+                <div className="w-11 h-11 rounded-2xl bg-orange-50 text-[#F97316] flex items-center justify-center shrink-0">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-orange-50 text-[#F97316] text-[11px] font-bold uppercase">
+                    Active Trip Lock
+                  </span>
+                  <h3 className="text-base sm:text-lg font-extrabold text-[#0F172A] tracking-tight">
+                    Complete your current trip (upload POD and enter 4-digit Drop PIN) to unlock new loads.
+                  </h3>
+                  <p className="text-xs text-[#64748B] leading-relaxed">
+                    Route: <strong className="text-[#0F172A]">{activeTrips[0].pickup.city} → {activeTrips[0].delivery.city}</strong> · Status:{' '}
+                    <span className="uppercase font-semibold">{activeTrips[0].status.replace(/_/g, ' ')}</span>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onNavigateToTrip) {
+                    onNavigateToTrip(activeTrips[0].id);
+                  } else {
+                    setActiveTab('bookings');
+                  }
+                }}
+                className="w-full sm:w-auto h-12 px-5 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <Truck className="w-4 h-4" />
+                <span>Open Active Trip</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <>
           <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-100 shadow-[0_2px_12px_rgba(15,23,42,0.05)] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-sm text-[#64748B]">
               <MapPin className="w-4 h-4 text-[#F97316]" />
@@ -742,6 +788,8 @@ export const VehicleOwnerDashboard: React.FC<VehicleOwnerDashboardProps> = ({
               </div>
             ))}
           </div>
+            </>
+          )}
         </div>
       )}
 

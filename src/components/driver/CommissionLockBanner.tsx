@@ -6,13 +6,17 @@ import {
   IndianRupee,
   Lock,
   QrCode,
+  Receipt,
   RefreshCw,
   Send
 } from 'lucide-react';
-import { Booking, User, ZuggiAppSettings } from '../../types';
-import { ZUGGI_OFFICIAL_UPI_ID, ZUGGI_UPI_PAYEE_NAME } from '../../constants/businessRegistration';
+import { Booking, LoadItem, User, ZuggiAppSettings } from '../../types';
 import { logisticsStore } from '../../services/store';
 import { zuggiOpsClient } from '../../services/zuggiOpsClient';
+import {
+  computePartnerCommissionSummary,
+  resolveConfiguredMerchantUpi
+} from '../../utils/partnerCommission';
 import { showToast } from '../shared/Toast';
 import { PayCommissionModal } from './PayCommissionModal';
 
@@ -26,7 +30,8 @@ export const CommissionLockBanner: React.FC<CommissionLockBannerProps> = ({
   onUnlocked
 }) => {
   const [settings, setSettings] = useState<ZuggiAppSettings | null>(null);
-  const [unsettledBookings, setUnsettledBookings] = useState<Booking[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [loads, setLoads] = useState<LoadItem[]>([]);
   const [selectedBookingId, setSelectedBookingId] = useState<string>('');
   const [utrInput, setUtrInput] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -40,14 +45,17 @@ export const CommissionLockBanner: React.FC<CommissionLockBannerProps> = ({
 
   useEffect(() => {
     const syncBookings = () => {
-      const all = logisticsStore.getBookings();
-      const mine = all.filter(
+      const allBookings = logisticsStore.getBookings();
+      const allLoads = logisticsStore.getLoads();
+      setBookings(allBookings);
+      setLoads(allLoads);
+
+      const mine = allBookings.filter(
         (b) =>
           (b.driverId === currentUser.id || b.transporterId === currentUser.id) &&
           (b.podVerified === true || b.status === 'completed' || b.status === 'delivered') &&
           b.partnerCommissionSettled !== true
       );
-      setUnsettledBookings(mine);
       if (mine.length > 0 && !selectedBookingId) {
         setSelectedBookingId(mine[0].id);
         if (mine[0].commissionUtr) {
@@ -59,38 +67,94 @@ export const CommissionLockBanner: React.FC<CommissionLockBannerProps> = ({
     return logisticsStore.subscribe(syncBookings);
   }, [currentUser.id, selectedBookingId]);
 
+  const summary = useMemo(
+    () => computePartnerCommissionSummary(currentUser, bookings, loads),
+    [currentUser, bookings, loads]
+  );
+
+  const unsettledBookings = useMemo(
+    () =>
+      bookings.filter(
+        (b) =>
+          (b.driverId === currentUser.id || b.transporterId === currentUser.id) &&
+          (b.podVerified === true || b.status === 'completed' || b.status === 'delivered') &&
+          b.partnerCommissionSettled !== true
+      ),
+    [bookings, currentUser.id]
+  );
+
   const activeBooking = useMemo(
     () => unsettledBookings.find((b) => b.id === selectedBookingId) || unsettledBookings[0],
     [unsettledBookings, selectedBookingId]
   );
 
   const pendingAmount = useMemo(() => {
+    if (summary.pendingAmountInr > 0) return summary.pendingAmountInr;
+    if (summary.verifyingAmountInr > 0) return summary.verifyingAmountInr;
     const userAmount = Number(currentUser.pendingCommissionAmount) || 0;
     if (userAmount > 0) return userAmount;
-    const sum = unsettledBookings.reduce(
+    return unsettledBookings.reduce(
       (acc, b) => acc + (Number(b.partnerCommissionAmount ?? b.platformCommissionInr) || 0),
       0
     );
-    return sum;
-  }, [currentUser.pendingCommissionAmount, unsettledBookings]);
+  }, [summary, currentUser.pendingCommissionAmount, unsettledBookings]);
 
-  const configuredUpi = settings?.upi_settlement?.upi_id?.trim();
-  const upiId = configuredUpi && configuredUpi !== 'zuggi.logistics@hdfcbank' ? configuredUpi : ZUGGI_OFFICIAL_UPI_ID;
-  const merchantName = ZUGGI_UPI_PAYEE_NAME;
+  const businessPayment = logisticsStore.getBusinessPaymentSettings();
+  const { upiId, payeeName, hasConfiguredUpi } = useMemo(
+    () => resolveConfiguredMerchantUpi(settings, businessPayment),
+    [settings, businessPayment]
+  );
   const commissionPercent = settings?.platform_commission?.percent ?? 5;
 
   const upiDeepLink = useMemo(() => {
+    if (!hasConfiguredUpi) return '';
     const params = new URLSearchParams({
       pa: upiId,
-      pn: merchantName,
+      pn: payeeName,
       am: String(Math.max(1, Math.round(pendingAmount))),
       cu: 'INR',
       tn: activeBooking ? `Zuggi Commission ${activeBooking.id}` : 'Zuggi Platform Commission'
     });
     return `upi://pay?${params.toString()}`;
-  }, [upiId, merchantName, pendingAmount, activeBooking]);
+  }, [hasConfiguredUpi, upiId, payeeName, pendingAmount, activeBooking]);
+
+  const payModalItems = useMemo(() => {
+    if (summary.actionableItems.length > 0) {
+      return summary.actionableItems.map((it) => ({
+        bookingId: it.bookingId,
+        loadId: it.loadId,
+        trackingCode: it.trackingCode,
+        route: it.route,
+        totalFreightInr: it.totalFreightInr,
+        commissionAmountInr: it.commissionAmountInr,
+        existingUtr: it.utr,
+        existingReceiptUrl: it.receiptUrl,
+        rejectionReason: it.rejectionReason
+      }));
+    }
+    return unsettledBookings.map((b) => {
+      const load = logisticsStore.getLoadById(b.loadId);
+      return {
+        bookingId: b.id,
+        loadId: b.loadId,
+        trackingCode: load?.trackingCode || `ZUG-LD-${b.id.slice(-4).toUpperCase()}`,
+        route: `${b.pickup.city} → ${b.delivery.city}`,
+        totalFreightInr: Number(b.totalAgreedAmountInr || 0),
+        commissionAmountInr: Number(
+          b.commissionAmountInr ??
+            b.partnerCommissionAmount ??
+            b.platformCommissionInr ??
+            Math.round((Number(b.totalAgreedAmountInr) || 0) * 0.05)
+        ),
+        existingUtr: b.commissionUtr || b.driverCommissionUtr,
+        existingReceiptUrl: b.commissionReceiptUrl,
+        rejectionReason: b.commissionRejectionReason || b.driverCommissionRejectionNote
+      };
+    });
+  }, [summary.actionableItems, unsettledBookings]);
 
   const handleCopyUpi = () => {
+    if (!hasConfiguredUpi) return;
     navigator.clipboard?.writeText(upiId).catch(() => {});
     showToast(`Copied UPI ID: ${upiId}`, 'success');
   };
@@ -143,24 +207,32 @@ export const CommissionLockBanner: React.FC<CommissionLockBannerProps> = ({
     }
   };
 
+  const isVerifyingOnly = summary.pendingItems.length === 0 && summary.verifyingItems.length > 0;
+
   return (
-    <div className="bg-white rounded-3xl border-2 border-rose-300 shadow-lg overflow-hidden">
-      {/* High-contrast lock header */}
-      <div className="bg-[#171318] text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+    <div className="bg-white rounded-2xl border border-rose-200 shadow-[0_2px_12px_rgba(15,23,42,0.05)] p-5 sm:p-6 space-y-5">
+      {/* Clean Light Lock Header */}
+      <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
+        <div className="flex items-start gap-3">
+          <div className="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
             <Lock className="w-5 h-5" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-black tracking-tight">
-                Load Access Locked — Pending Platform Commission
+              <h2 className="text-base sm:text-lg font-extrabold text-[#0F172A] tracking-tight">
+                Load Access Locked — Pending Commission
               </h2>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-rose-400">
-                • Hard Lock Active
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                  isVerifyingOnly
+                    ? 'bg-amber-50 text-amber-800'
+                    : 'bg-rose-50 text-rose-700'
+                }`}
+              >
+                {isVerifyingOnly ? 'UTR Submitted · Verifying' : 'Unpaid · Commission Lock'}
               </span>
             </div>
-            <p className="text-xs text-gray-300 mt-0.5">
+            <p className="text-xs text-[#64748B] mt-1 leading-relaxed">
               Settle your {commissionPercent}% Zuggi platform commission via UPI and submit the UTR reference to unlock new loads and bidding.
             </p>
           </div>
@@ -170,96 +242,114 @@ export const CommissionLockBanner: React.FC<CommissionLockBannerProps> = ({
           type="button"
           onClick={handleCheckStatus}
           disabled={checking}
-          className="min-h-[40px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white flex items-center gap-1.5 transition cursor-pointer"
+          className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-[#0F172A] inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
-          <span>{checking ? 'Checking...' : 'Check Settlement Status'}</span>
+          <RefreshCw className={`w-3.5 h-3.5 text-[#F97316] ${checking ? 'animate-spin' : ''}`} />
+          <span>{checking ? 'Checking...' : 'Check Status'}</span>
         </button>
       </div>
 
-      <div className="p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Amount Due + UPI QR / Payment Instructions */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left: Amount Due + Trip List + Pay Commission CTA */}
         <div className="lg:col-span-5 space-y-4">
-          <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 space-y-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700 block">
-              Pending Commission Due
+          <div className="p-4 rounded-2xl bg-slate-50 space-y-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] block">
+              Total Pending Commission
             </span>
-            <div className="text-3xl font-black text-[#171318] font-mono tabular-nums flex items-center gap-1">
-              <IndianRupee className="w-6 h-6 text-rose-600" />
+            <div className="text-3xl font-extrabold text-[#0F172A] tabular-nums flex items-center gap-0.5">
+              <IndianRupee className="w-6 h-6 text-[#F97316]" />
               <span>{pendingAmount.toLocaleString('en-IN')}</span>
             </div>
-            <p className="text-xs text-rose-900/80">
-              Viewing and bidding on new loads remain blocked until Admin verifies your UPI UTR payment.
+            <p className="text-xs text-[#64748B]">
+              New loads stay paused until Zuggi Admin verifies your UPI payment reference.
             </p>
           </div>
 
-          <div className="p-4 rounded-2xl bg-[#F8F6F8] border border-[#E6DCE4] space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-extrabold text-[#171318] flex items-center gap-1.5">
-                <QrCode className="w-4 h-4 text-[#E83E83]" />
-                <span>Pay Zuggi via UPI</span>
+          {summary.actionableItems.length > 0 && (
+            <div className="p-3.5 rounded-2xl bg-slate-50 space-y-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] inline-flex items-center gap-1.5">
+                <Receipt className="w-3.5 h-3.5 text-[#F97316]" />
+                <span>Completed Trip(s) Included</span>
               </span>
-              <span className="text-[11px] font-semibold text-[#6B6470]">{merchantName}</span>
+              <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                {summary.actionableItems.map((it) => (
+                  <div
+                    key={it.key}
+                    className="bg-white rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <span className="truncate text-[#0F172A] font-semibold">
+                      <span className="font-mono font-bold text-[#F97316] mr-1.5">
+                        {it.trackingCode}
+                      </span>
+                      {it.route}
+                    </span>
+                    <span className="font-mono font-bold text-[#0F172A] tabular-nums shrink-0">
+                      ₹{it.commissionAmountInr.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
+          )}
 
-            {/* Clean crisp UPI visual card + direct mobile UPI app intent */}
-            <div className="flex items-center gap-4 bg-white p-3.5 rounded-xl border border-[#E6DCE4]">
-              <div className="w-20 h-20 rounded-xl bg-[#171318] text-white flex flex-col items-center justify-center shrink-0 p-2">
-                <QrCode className="w-11 h-11 text-white" />
-                <span className="text-[9px] font-mono font-bold tracking-wider uppercase text-[#FF85B7] mt-0.5">
-                  UPI PAY
-                </span>
-              </div>
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B6470] block">
-                  Official Zuggi UPI ID
-                </span>
-                <p className="text-sm font-mono font-black text-[#171318] break-all">{upiId}</p>
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowPayModal(true)}
-                    className="min-h-[34px] px-3 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-[11px] font-extrabold flex items-center gap-1 transition cursor-pointer"
-                  >
-                    <QrCode className="w-3.5 h-3.5" />
-                    <span>Pay via UPI QR &amp; Upload Receipt</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCopyUpi}
-                    className="min-h-[34px] px-2.5 rounded-lg bg-[#171318] hover:bg-black text-white text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
-                  >
-                    <Copy className="w-3 h-3" />
-                    <span>Copy UPI ID</span>
-                  </button>
-                  <a
-                    href={upiDeepLink}
-                    className="min-h-[34px] px-2.5 rounded-lg bg-[#E83E83] hover:bg-[#d62e73] text-white text-[11px] font-bold flex items-center gap-1 transition"
-                  >
-                    <span>Open UPI App</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
+          <div className="p-4 rounded-2xl bg-slate-50 space-y-3">
+            {hasConfiguredUpi && (
+              <div className="bg-white p-3 rounded-xl flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">
+                    Zuggi Merchant UPI ID
+                  </span>
+                  <span className="text-xs font-mono font-extrabold text-[#0F172A] break-all">
+                    {upiId}
+                  </span>
                 </div>
+                <button
+                  type="button"
+                  onClick={handleCopyUpi}
+                  className="min-h-[36px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0F172A] text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Copy className="w-3.5 h-3.5 text-[#64748B]" />
+                  <span>Copy</span>
+                </button>
               </div>
-            </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowPayModal(true)}
+              className="w-full h-12 px-5 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm shadow-orange-500/20"
+            >
+              <QrCode className="w-4 h-4 shrink-0" />
+              <span>Pay Commission</span>
+            </button>
+
+            {upiDeepLink && (
+              <a
+                href={upiDeepLink}
+                className="w-full h-11 px-4 rounded-2xl bg-white border border-slate-200 hover:bg-slate-100 text-[#0F172A] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+              >
+                <span>Open UPI App Directly</span>
+                <ExternalLink className="w-3.5 h-3.5 text-[#F97316]" />
+              </a>
+            )}
           </div>
         </div>
 
-        {/* Right: Submit UPI UTR Form */}
-        <form onSubmit={handleSubmitUtr} className="lg:col-span-7 space-y-4">
+        {/* Right: Quick Inline UTR Verification Form */}
+        <form onSubmit={handleSubmitUtr} className="lg:col-span-7 bg-slate-50 rounded-2xl p-4 sm:p-5 space-y-4">
           <div className="space-y-1">
-            <h3 className="text-sm font-extrabold text-[#171318]">
-              Submit UPI UTR Reference Number for Verification
+            <h3 className="text-sm font-extrabold text-[#0F172A]">
+              I have paid — Submit UTR / Payment Reference
             </h3>
-            <p className="text-xs text-[#6B6470]">
-              After paying via GPay, PhonePe, Paytm, or BHIM UPI, enter the 12-digit UTR / Transaction Reference Number below.
+            <p className="text-xs text-[#64748B]">
+              After paying via GPay, PhonePe, Paytm, or BHIM UPI, enter your 12-digit UTR / Reference Number below.
             </p>
           </div>
 
           {unsettledBookings.length > 0 && (
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-[#171318] block">
-                Select Unsettled Trip Booking
+              <label className="text-xs font-bold text-[#0F172A] block">
+                Select Unsettled Trip
               </label>
               <select
                 value={selectedBookingId}
@@ -268,11 +358,11 @@ export const CommissionLockBanner: React.FC<CommissionLockBannerProps> = ({
                   const found = unsettledBookings.find((b) => b.id === e.target.value);
                   if (found?.commissionUtr) setUtrInput(found.commissionUtr);
                 }}
-                className="w-full min-h-[42px] px-3 rounded-xl bg-[#F8F6F8] border border-[#E6DCE4] text-xs font-semibold text-[#171318] focus:outline-none focus:border-[#E83E83]"
+                className="w-full h-12 px-3.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-[#0F172A] focus:outline-none focus:border-[#F97316]"
               >
                 {unsettledBookings.map((b) => (
                   <option key={b.id} value={b.id}>
-                    #{b.id.slice(-8)} · {b.pickup.city} → {b.delivery.city} · Commission ₹
+                    #{b.id.slice(-8)} · {b.pickup.city} → {b.delivery.city} · ₹
                     {(Number(b.partnerCommissionAmount ?? b.platformCommissionInr) || 0).toLocaleString('en-IN')}
                     {b.commissionUtr ? ` (UTR: ${b.commissionUtr})` : ''}
                   </option>
@@ -282,8 +372,8 @@ export const CommissionLockBanner: React.FC<CommissionLockBannerProps> = ({
           )}
 
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-[#171318] block">
-              UPI UTR / Reference Number *
+            <label className="text-xs font-bold text-[#0F172A] block">
+              UPI UTR / Payment Reference *
             </label>
             <input
               type="text"
@@ -293,12 +383,12 @@ export const CommissionLockBanner: React.FC<CommissionLockBannerProps> = ({
               value={utrInput}
               onChange={(e) => setUtrInput(e.target.value.toUpperCase())}
               placeholder="e.g. 432910847261"
-              className="w-full min-h-[46px] px-3.5 rounded-xl bg-white border border-[#D8CED6] text-sm font-mono font-bold tracking-wider text-[#171318] uppercase focus:outline-none focus:border-[#E83E83]"
+              className="w-full h-12 px-4 rounded-xl bg-white border border-slate-200 focus:border-[#F97316] focus:ring-4 focus:ring-orange-500/10 text-sm font-mono font-bold tracking-wider text-[#0F172A] uppercase outline-none transition"
             />
           </div>
 
           {(submittedMessage || activeBooking?.commissionUtr) && (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-start gap-2">
+            <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-xs flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
               <span>
                 {submittedMessage ||
@@ -308,16 +398,16 @@ export const CommissionLockBanner: React.FC<CommissionLockBannerProps> = ({
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <span className="text-[11px] text-[#6B6470]">
-              Support: <strong className="text-[#171318]">{settings?.upi_settlement?.support_phone || '+91 96789 44132'}</strong>
+            <span className="text-[11px] text-[#64748B]">
+              Support: <strong className="text-[#0F172A]">{settings?.upi_settlement?.support_phone || '+91 96789 44132'}</strong>
             </span>
             <button
               type="submit"
               disabled={submitting || !activeBooking}
-              className="min-h-[44px] px-5 rounded-xl bg-[#E83E83] hover:bg-[#d62e73] disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-2 transition cursor-pointer"
+              className="h-12 px-5 rounded-2xl bg-[#0F172A] hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-2 transition cursor-pointer"
             >
-              <Send className="w-4 h-4" />
-              <span>{submitting ? 'Submitting UTR...' : 'Submit UTR for Admin Verification'}</span>
+              <Send className="w-4 h-4 text-[#F97316]" />
+              <span>{submitting ? 'Submitting UTR...' : 'Submit UTR for Verification'}</span>
             </button>
           </div>
         </form>
@@ -325,23 +415,11 @@ export const CommissionLockBanner: React.FC<CommissionLockBannerProps> = ({
 
       <PayCommissionModal
         isOpen={showPayModal}
-        items={unsettledBookings.map((b) => {
-          const load = logisticsStore.getLoadById(b.loadId);
-          return {
-            bookingId: b.id,
-            loadId: b.loadId,
-            trackingCode: load?.trackingCode || `ZUG-LD-${b.id.slice(-4).toUpperCase()}`,
-            route: `${b.pickup.city} → ${b.delivery.city}`,
-            totalFreightInr: Number(b.totalAgreedAmountInr || 0),
-            commissionAmountInr: Number(b.commissionAmountInr ?? b.partnerCommissionAmount ?? b.platformCommissionInr ?? Math.round((Number(b.totalAgreedAmountInr) || 0) * 0.05)),
-            existingUtr: b.commissionUtr || b.driverCommissionUtr,
-            existingReceiptUrl: b.commissionReceiptUrl,
-            rejectionReason: b.commissionRejectionReason || b.driverCommissionRejectionNote
-          };
-        })}
+        items={payModalItems}
+        fallbackAmountInr={pendingAmount}
         onClose={() => setShowPayModal(false)}
         onSubmitted={() => {
-          setSubmittedMessage('Payment proof & screenshot submitted for Zuggi Admin verification.');
+          setSubmittedMessage('UTR / payment reference submitted for Zuggi Admin verification.');
         }}
       />
     </div>

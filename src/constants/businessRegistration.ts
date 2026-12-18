@@ -20,7 +20,10 @@ export const ZUGGI_BUSINESS_INFO = {
 } as const;
 
 export const ZUGGI_OFFICIAL_UPI_ID: string =
-  (import.meta as any).env?.VITE_ZUGGI_UPI_ID || '9678944132@upi';
+  (import.meta as any).env?.VITE_ZUGGI_MERCHANT_UPI ||
+  (import.meta as any).env?.VITE_ZUGGI_UPI_ID ||
+  '9678944132@upi';
 
-export const ZUGGI_UPI_PAYEE_NAME = 'Zuggi';
+export const ZUGGI_UPI_PAYEE_NAME: string =
+  (import.meta as any).env?.VITE_ZUGGI_MERCHANT_NAME || 'Zuggi';
 

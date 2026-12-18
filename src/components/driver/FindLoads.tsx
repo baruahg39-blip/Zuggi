@@ -20,12 +20,16 @@ import {
   Loader2,
   Zap,
   Lock,
-  RefreshCw
+  RefreshCw,
+  ArrowRight,
+  Camera,
+  KeyRound
 } from 'lucide-react';
-import { CommercialVehicle, LoadItem, Quotation, User, VehicleCategoryType } from '../../types';
+import { Booking, CommercialVehicle, LoadItem, Quotation, User, VehicleCategoryType } from '../../types';
 import { logisticsStore } from '../../services/store';
 import { PartnerOnboardingModal } from '../partner/PartnerOnboardingModal';
 import { CommissionLockBanner } from './CommissionLockBanner';
+import { PendingCommissionCard } from './PendingCommissionCard';
 import { showToast } from '../shared/Toast';
 import { BottomSheet } from '../shared/BottomSheet';
 import {
@@ -36,6 +40,10 @@ import {
 import { formatIstDateTime } from '../../utils/dateTime';
 import { dedupeById } from '../../utils/idempotency';
 import { isLoadOrBookingCancelled } from '../../utils/loadCancellation';
+import {
+  hasUploadedPodAndVerifiedPin,
+  resolvePartnerActiveTrip
+} from '../../utils/partnerAssignment';
 
 interface FindLoadsProps {
   currentUser: User;
@@ -50,6 +58,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'available' | 'my_bids'>('available');
   const [loads, setLoads] = useState<LoadItem[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
   const [vehicles, setVehicles] = useState<CommercialVehicle[]>([]);
   const [allQuotations, setAllQuotations] = useState<Quotation[]>([]);
 
@@ -97,6 +106,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
       setLiveUser(freshUser);
       setPartnerEligibility(logisticsStore.checkPartnerBookingEligibility(currentUser.id));
       setLoads(dedupeById(logisticsStore.getLoads()));
+      setBookings(dedupeById(logisticsStore.getBookings()));
       const allVehs = logisticsStore.getVehicles().filter((v) => !v.isBlocked);
       const myVehs = allVehs.filter((v) => v.ownerId === currentUser.id || v.assignedDriverId === currentUser.id);
       const driverVehicles = myVehs;
@@ -136,6 +146,7 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
     try {
       await logisticsStore.forceLiveRefresh();
       setLoads(dedupeById(logisticsStore.getLoads()));
+      setBookings(dedupeById(logisticsStore.getBookings()));
       showToast('Load Board refreshed with latest open shipments.', 'success');
     } finally {
       setRefreshingLoads(false);
@@ -155,7 +166,59 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
     return `https://www.google.com/maps/dir/?api=1&destination=${q}&travelmode=driving`;
   };
 
+  const buildTripPointMapsUrl = (point?: { lat?: number; lng?: number; address?: string; city?: string }) => {
+    if (
+      point &&
+      typeof point.lat === 'number' &&
+      typeof point.lng === 'number' &&
+      !Number.isNaN(point.lat) &&
+      !Number.isNaN(point.lng)
+    ) {
+      return `https://www.google.com/maps/dir/?api=1&destination=${point.lat},${point.lng}&travelmode=driving`;
+    }
+    const q = encodeURIComponent([point?.address, point?.city].filter(Boolean).join(', '));
+    return `https://www.google.com/maps/dir/?api=1&destination=${q}&travelmode=driving`;
+  };
+
   const hasCommissionLock = Boolean(liveUser.hasUnpaidCommission);
+  const activeTrip = useMemo(
+    () => resolvePartnerActiveTrip(bookings, loads, liveUser),
+    [bookings, loads, liveUser]
+  );
+  const hasActiveTripLock = Boolean(activeTrip);
+  const activeTripBooking = activeTrip?.booking;
+  const activeTripLoad = activeTrip?.load;
+  const activeTripBookingId = activeTrip?.bookingId || activeTripBooking?.id || null;
+  const activeTripStatus = String(
+    activeTripLoad?.reassignedAt
+      ? activeTripLoad.status || activeTripBooking?.status || 'in_transit'
+      : activeTripBooking?.status || activeTripLoad?.status || 'assigned'
+  )
+    .trim()
+    .toLowerCase();
+  const activeTripHasPodPhoto = Boolean(
+    activeTripBooking?.podDocumentUrl ||
+      activeTripBooking?.podPhotoUrl ||
+      activeTripBooking?.podUrl ||
+      activeTripLoad?.podDocumentUrl ||
+      activeTripLoad?.podPhotoUrl ||
+      activeTripLoad?.podUrl
+  );
+  const activeTripPinVerified = hasUploadedPodAndVerifiedPin(activeTripBooking, activeTripLoad);
+  const activeTripIsDropStage =
+    activeTripStatus === 'in_transit' ||
+    activeTripStatus === 'at_destination' ||
+    activeTripStatus === 'delivered' ||
+    activeTripStatus === 'pod_pending' ||
+    activeTripStatus === 'awaiting_pod' ||
+    activeTripStatus === 'awaiting_drop_verification';
+
+  useEffect(() => {
+    if (hasActiveTripLock && activeBidLoad) {
+      setActiveBidLoad(null);
+    }
+  }, [hasActiveTripLock, activeBidLoad]);
+
   const eligibleAssignedVehicles = useMemo(
     () => vehicles.filter((v) => Boolean(v.assignedDriverId) && v.isAvailable !== false),
     [vehicles]
@@ -204,6 +267,10 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
   }, [allQuotations, currentUser.id]);
 
   const handleOpenBidModal = (load: LoadItem) => {
+    if (hasActiveTripLock) {
+      showToast('Complete your current trip (upload POD and enter 4-digit Drop PIN) to unlock new loads.', 'error');
+      return;
+    }
     if (hasCommissionLock) {
       showToast('Account locked due to unpaid Zuggi commission. Settle via UPI UTR to unlock bidding.', 'error');
       return;
@@ -234,6 +301,12 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
   const handleSubmitBid = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeBidLoad || bidAmount <= 0 || isSubmittingBidRef.current || isSubmittingBid) return;
+
+    if (hasActiveTripLock) {
+      showToast('Complete your current trip (upload POD and enter 4-digit Drop PIN) to unlock new loads.', 'error');
+      setActiveBidLoad(null);
+      return;
+    }
 
     if (hasCommissionLock) {
       showToast('Account locked due to unpaid Zuggi commission.', 'error');
@@ -346,6 +419,10 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
 
   const handleInstantAcceptLoad = (load: LoadItem) => {
     if (isAcceptingLoadRef.current || acceptingLoadId) return;
+    if (hasActiveTripLock) {
+      showToast('Complete your current trip (upload POD and enter 4-digit Drop PIN) to unlock new loads.', 'error');
+      return;
+    }
     if (hasCommissionLock) {
       showToast('Settle pending Zuggi commission via UPI UTR before accepting new loads.', 'error');
       return;
@@ -457,34 +534,36 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
           </button>
         </div>
 
-        {/* Tab Switcher */}
-        <div className="flex items-center bg-white p-1.5 rounded-2xl border border-slate-100 text-xs font-bold shadow-[0_2px_12px_rgba(15,23,42,0.05)]">
-          <button
-            type="button"
-            onClick={() => setActiveTab('available')}
-            className={`min-h-[44px] px-4 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 tabular-nums ${
-              activeTab === 'available'
-                ? 'bg-[#F97316] text-white shadow-sm'
-                : 'text-[#64748B] hover:text-[#0F172A]'
-            }`}
-          >
-            <Package className="w-3.5 h-3.5" />
-            <span>Open Loads ({openLoads.length})</span>
-          </button>
+        {/* Tab Switcher (hidden while Active Trip Lock or Commission Lock is active) */}
+        {!hasActiveTripLock && !hasCommissionLock && (
+          <div className="flex items-center bg-white p-1.5 rounded-2xl border border-slate-100 text-xs font-bold shadow-[0_2px_12px_rgba(15,23,42,0.05)]">
+            <button
+              type="button"
+              onClick={() => setActiveTab('available')}
+              className={`min-h-[44px] px-4 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 tabular-nums ${
+                activeTab === 'available'
+                  ? 'bg-[#F97316] text-white shadow-sm'
+                  : 'text-[#64748B] hover:text-[#0F172A]'
+              }`}
+            >
+              <Package className="w-3.5 h-3.5" />
+              <span>Open Loads ({openLoads.length})</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('my_bids')}
-            className={`min-h-[44px] px-4 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 tabular-nums ${
-              activeTab === 'my_bids'
-                ? 'bg-[#F97316] text-white shadow-sm'
-                : 'text-[#64748B] hover:text-[#0F172A]'
-            }`}
-          >
-            <Send className="w-3.5 h-3.5" />
-            <span>My Bids ({myBids.length})</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('my_bids')}
+              className={`min-h-[44px] px-4 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 tabular-nums ${
+                activeTab === 'my_bids'
+                  ? 'bg-[#F97316] text-white shadow-sm'
+                  : 'text-[#64748B] hover:text-[#0F172A]'
+              }`}
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>My Bids ({myBids.length})</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {feedbackMessage && (
@@ -534,13 +613,155 @@ export const FindLoads: React.FC<FindLoadsProps> = ({
         </div>
       )}
 
+      {/* ACTIVE TRIP LOCK BANNER + CARD: Hides New/Available Loads until POD photo + 4-digit Drop PIN are completed */}
+      {hasActiveTripLock && (activeTripBooking || activeTripLoad) && (
+        <section
+          aria-label="Active Trip Lock"
+          className="p-5 sm:p-6 rounded-2xl bg-white border border-orange-200 shadow-[0_2px_12px_rgba(15,23,42,0.05)] space-y-5"
+        >
+          <div className="flex items-start gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-orange-50 text-[#F97316] flex items-center justify-center shrink-0">
+              <Lock className="w-6 h-6" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-50 text-[#F97316] text-[11px] font-extrabold uppercase tracking-wide">
+                  Active Trip Lock
+                </span>
+                <span className="inline-flex items-center px-3 py-1 rounded-full bg-slate-100 text-[#0F172A] text-[11px] font-bold uppercase">
+                  {activeTripStatus.replace(/_/g, ' ')}
+                </span>
+              </div>
+              <h2 className="text-lg sm:text-xl font-extrabold text-[#0F172A] tracking-tight leading-snug">
+                Complete your current trip (upload POD and enter 4-digit Drop PIN) to unlock new loads.
+              </h2>
+              <p className="text-xs text-[#64748B] leading-relaxed">
+                New load listings and load acceptance stay locked while you have an ongoing trip. Upload the signed Proof of Delivery photo and verify the receiver&apos;s 4-digit Drop PIN to mark this trip delivered and unlock new loads.
+              </p>
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5 rounded-xl bg-slate-50 space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/70">
+              <div className="min-w-0">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] block">
+                  {activeTripBookingId ? `Trip #${activeTripBookingId.slice(-8).toUpperCase()}` : 'Assigned Load'}
+                </span>
+                <h3 className="text-base sm:text-lg font-extrabold text-[#0F172A] tracking-tight">
+                  {(activeTripBooking?.pickup || activeTripLoad?.pickup)?.city}{' '}
+                  <span className="text-[#F97316]">→</span>{' '}
+                  {(activeTripBooking?.delivery || activeTripLoad?.delivery)?.city}
+                </h3>
+              </div>
+              <div className="sm:text-right shrink-0">
+                <span className="text-[11px] font-semibold text-[#64748B] block">Agreed Freight</span>
+                <span className="text-lg font-extrabold text-emerald-700 tabular-nums">
+                  ₹{Number(
+                    activeTripBooking?.netDriverPayableInr ||
+                      activeTripBooking?.totalAgreedAmountInr ||
+                      activeTripLoad?.targetBudgetInr ||
+                      0
+                  ).toLocaleString('en-IN')}
+                </span>
+              </div>
+            </div>
+
+            <div className="text-xs text-[#64748B] flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="font-semibold text-[#0F172A]">
+                {(activeTripBooking?.goodsDescription || activeTripLoad?.goodsDescription || 'Commercial Freight')}
+              </span>
+              {(activeTripBooking?.weightKg || activeTripLoad?.weightKg) && (
+                <span className="tabular-nums">
+                  · {(((activeTripBooking?.weightKg || activeTripLoad?.weightKg) || 0) / 1000).toFixed(1)} Tons
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">
+              <div className={`px-3.5 py-2.5 rounded-xl flex items-center gap-2 font-semibold ${
+                activeTripHasPodPhoto
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-white text-[#0F172A] border border-slate-200/80'
+              }`}>
+                {activeTripHasPodPhoto ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <Camera className="w-4 h-4 text-[#F97316] shrink-0" />
+                )}
+                <span>{activeTripHasPodPhoto ? '1. POD Photo Uploaded' : '1. Upload Signed POD Photo'}</span>
+              </div>
+
+              <div className={`px-3.5 py-2.5 rounded-xl flex items-center gap-2 font-semibold ${
+                activeTripPinVerified
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-white text-[#0F172A] border border-slate-200/80'
+              }`}>
+                {activeTripPinVerified ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <KeyRound className="w-4 h-4 text-[#F97316] shrink-0" />
+                )}
+                <span>{activeTripPinVerified ? '2. 4-Digit Drop PIN Verified' : '2. Enter 4-Digit Drop PIN'}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {activeTripBookingId ? (
+              <button
+                type="button"
+                onClick={() => onViewTrip(activeTripBookingId)}
+                className="w-full h-14 px-4 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white font-bold text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+              >
+                <Truck className="w-5 h-5 shrink-0" />
+                <span>Open Active Trip</span>
+                <ArrowRight className="w-4 h-4 shrink-0" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleManualRefreshLoads}
+                disabled={refreshingLoads}
+                className="w-full h-14 px-4 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white font-bold text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+              >
+                <RefreshCw className={`w-5 h-5 shrink-0 ${refreshingLoads ? 'animate-spin' : ''}`} />
+                <span>Sync Active Trip</span>
+              </button>
+            )}
+
+            <a
+              href={buildTripPointMapsUrl(
+                activeTripIsDropStage
+                  ? activeTripBooking?.delivery || activeTripLoad?.delivery
+                  : activeTripBooking?.pickup || activeTripLoad?.pickup
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full h-14 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-[0.98] text-[#0F172A] font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition-all"
+            >
+              <Navigation className="w-5 h-5 text-[#F97316] shrink-0" />
+              <span>{activeTripIsDropStage ? 'Navigate to Drop Location' : 'Navigate to Pickup'}</span>
+            </a>
+          </div>
+        </section>
+      )}
+
+      {/* PENDING COMMISSION SUMMARY CARD (Shown when not already covered by hard Commission Lock) */}
+      {!hasCommissionLock && (
+        <PendingCommissionCard
+          currentUser={liveUser}
+          bookings={bookings}
+          loads={loads}
+        />
+      )}
+
       {/* HARD COMMISSION LOCK: Completely blocks viewing/bidding on new loads when has_unpaid_commission = true */}
       {hasCommissionLock ? (
         <CommissionLockBanner
           currentUser={liveUser}
           onUnlocked={() => setLiveUser(logisticsStore.getUserById(currentUser.id) || liveUser)}
         />
-      ) : hasUnassignedFleetBlock ? (
+      ) : hasActiveTripLock ? null : hasUnassignedFleetBlock ? (
         <div className="p-5 sm:p-6 rounded-2xl bg-white border border-amber-200 shadow-[0_2px_12px_rgba(15,23,42,0.05)] space-y-4">
           <div className="flex items-start gap-3">
             <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">

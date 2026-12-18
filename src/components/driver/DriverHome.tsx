@@ -27,6 +27,7 @@ import { logisticsStore } from '../../services/store';
 import { showToast } from '../shared/Toast';
 import { PartnerOnboardingModal } from '../partner/PartnerOnboardingModal';
 import { CommissionLockBanner } from './CommissionLockBanner';
+import { PendingCommissionCard } from './PendingCommissionCard';
 import { NortheastHighwayAlerts } from './NortheastHighwayAlerts';
 import { PartnerPerformanceSection } from '../trust/PartnerPerformanceSection';
 import { PartnerCommissionWallet } from './PartnerCommissionWallet';
@@ -41,7 +42,11 @@ import {
 } from '../../utils/devicePermissions';
 import { formatIstDateTime } from '../../utils/dateTime';
 import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
-import { isBookingAssignedToPartner, isLoadAssignedToPartner } from '../../utils/partnerAssignment';
+import {
+  findPartnerActiveTripBooking,
+  isBookingAssignedToPartner,
+  isLoadAssignedToPartner
+} from '../../utils/partnerAssignment';
 import { isLoadOrBookingCancelled } from '../../utils/loadCancellation';
 
 interface DriverHomeProps {
@@ -122,20 +127,7 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
       });
       setDriverBookings(myBookings);
 
-      const active = myBookings.find((b) => {
-        const linkedLoad = loadById.get(b.loadId);
-        if (isLoadOrBookingCancelled(linkedLoad, b)) return false;
-        const effStatus = String(
-          linkedLoad?.reassignedAt ? linkedLoad.status || b.status : b.status || linkedLoad?.status || ''
-        ).toLowerCase();
-        return (
-          effStatus !== 'completed' &&
-          effStatus !== 'delivered' &&
-          effStatus !== 'cancelled' &&
-          effStatus !== 'posted' &&
-          effStatus !== 'open'
-        );
-      });
+      const active = findPartnerActiveTripBooking(allBookings, allLoads, currentUser);
       setActiveBooking(active);
 
       const availableLoads = allLoads.filter((l) => {
@@ -286,6 +278,10 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
     if (!partnerEligibility.isEligible) {
       showToast(`Load access locked: ${partnerEligibility.reason}`, 'error');
       setIsOnboardingOpen(true);
+      return;
+    }
+    if (activeBooking) {
+      showToast('Complete your current trip (upload POD and enter 4-digit Drop PIN) to unlock new loads.', 'error');
       return;
     }
     if (kycBlockedForNewLoads) {
@@ -531,11 +527,13 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
       </div>
 
       {/* HARD COMMISSION LOCK BANNER (Unpaid Platform Commission) */}
-      {liveUser.hasUnpaidCommission && (
+      {liveUser.hasUnpaidCommission ? (
         <CommissionLockBanner
           currentUser={liveUser}
           onUnlocked={() => setLiveUser(logisticsStore.getUserById(currentUser.id) || liveUser)}
         />
+      ) : (
+        <PendingCommissionCard currentUser={liveUser} />
       )}
 
       {/* BACKEND ADMIN VERIFICATION LOCK BANNER */}
@@ -593,14 +591,41 @@ export const DriverHome: React.FC<DriverHomeProps> = ({
               <h2 className="text-lg sm:text-xl font-extrabold text-[#0F172A] tracking-tight">My Assigned Trips</h2>
               <p className="text-xs text-[#64748B]">Active and upcoming freight trips assigned to your truck</p>
             </div>
-            <button
-              onClick={onNavigateToFindLoads}
-              className="min-h-[44px] px-4 py-2 bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white text-xs font-bold rounded-2xl shadow-sm shadow-orange-500/20 transition-all cursor-pointer flex items-center gap-1.5 shrink-0"
-            >
-              <span>Find Loads</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
+            {!activeBooking && !liveUser.hasUnpaidCommission && !commissionAccess?.isRestricted && (
+              <button
+                onClick={onNavigateToFindLoads}
+                className="min-h-[44px] px-4 py-2 bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white text-xs font-bold rounded-2xl shadow-sm shadow-orange-500/20 transition-all cursor-pointer flex items-center gap-1.5 shrink-0"
+              >
+                <span>Find Loads</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            )}
           </div>
+
+          {activeBooking && (
+            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-orange-200 shadow-[0_2px_12px_rgba(15,23,42,0.05)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#F97316] flex items-center justify-center shrink-0">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-extrabold text-[#0F172A] tracking-tight">
+                    Complete your current trip (upload POD and enter 4-digit Drop PIN) to unlock new loads.
+                  </p>
+                  <p className="text-xs text-[#64748B] mt-0.5">
+                    New load listings and acceptance stay paused until this trip is completed.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateToTrip(activeBooking.id)}
+                className="min-h-[44px] px-4 py-2 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white text-xs font-bold whitespace-nowrap cursor-pointer transition-all"
+              >
+                Open Active Trip
+              </button>
+            </div>
+          )}
 
           {activeBooking ? (
             <div className="bg-white rounded-2xl p-4 sm:p-6 border border-slate-100 shadow-[0_2px_12px_rgba(15,23,42,0.05)] space-y-4">

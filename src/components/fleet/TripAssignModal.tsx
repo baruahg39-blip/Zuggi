@@ -8,7 +8,6 @@ import {
   Copy,
   ExternalLink,
   ShieldCheck,
-  Sparkles,
   Loader2,
   MessageCircle
 } from 'lucide-react';
@@ -23,7 +22,6 @@ interface TripAssignModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAssigned?: (tripResult: any) => void;
-  onOpenDriverSimulator?: (tripId: string, token: string) => void;
 }
 
 export const TripAssignModal: React.FC<TripAssignModalProps> = ({
@@ -31,8 +29,7 @@ export const TripAssignModal: React.FC<TripAssignModalProps> = ({
   currentUser,
   isOpen,
   onClose,
-  onAssigned,
-  onOpenDriverSimulator
+  onAssigned
 }) => {
   const [vehicles, setVehicles] = useState<FleetVehicle[]>([]);
   const [drivers, setDrivers] = useState<FleetDriver[]>([]);
@@ -334,19 +331,6 @@ export const TripAssignModal: React.FC<TripAssignModalProps> = ({
                   <ExternalLink className="w-4 h-4" />
                   <span>Open Driver Tracker</span>
                 </a>
-                {onOpenDriverSimulator && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onOpenDriverSimulator(assignmentResult.trip.id, assignmentResult.trip.tracking_token);
-                      onClose();
-                    }}
-                    className="flex-1 py-3 px-4 bg-[#FFF0F6] border border-[#F4A7C5] hover:bg-[#FFE3EE] text-[#E83E83] rounded-xl font-bold transition flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    <span>GPS Simulator</span>
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={onClose}

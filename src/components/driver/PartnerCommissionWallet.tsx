@@ -264,10 +264,10 @@ export const PartnerCommissionWallet: React.FC<PartnerCommissionWalletProps> = (
           <button
             type="button"
             onClick={openPayAllPending}
-            className="min-h-[42px] px-4 rounded-xl bg-[#0B1120] hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer transition shadow-sm shrink-0"
+            className="h-12 px-5 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white text-sm font-bold inline-flex items-center gap-2 cursor-pointer transition-all shadow-sm shadow-orange-500/20 shrink-0"
           >
-            <QrCode className="w-4 h-4 text-[#F97316]" />
-            <span>Pay All Pending (₹{kpis.pendingAmount.toLocaleString('en-IN')})</span>
+            <QrCode className="w-4 h-4" />
+            <span>Pay Commission (₹{kpis.pendingAmount.toLocaleString('en-IN')})</span>
           </button>
         </div>
       )}
@@ -300,15 +300,15 @@ export const PartnerCommissionWallet: React.FC<PartnerCommissionWalletProps> = (
           </span>
         </div>
 
-        <div className="p-4 sm:p-5 rounded-2xl bg-[#0B1120] text-white border border-slate-800 shadow-sm space-y-1">
-          <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider block">
+        <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-100 shadow-[0_2px_12px_rgba(15,23,42,0.05)] space-y-1">
+          <span className="text-xs font-bold text-emerald-700 uppercase tracking-wider block">
             Total Paid Commission
           </span>
-          <div className="text-2xl sm:text-3xl font-black text-white font-mono tabular-nums flex items-center gap-0.5">
-            <IndianRupee className="w-5 h-5 text-emerald-400" />
+          <div className="text-2xl sm:text-3xl font-extrabold text-[#0F172A] tabular-nums flex items-center gap-0.5">
+            <IndianRupee className="w-5 h-5 text-emerald-600" />
             <span>{kpis.paidAmount.toLocaleString('en-IN')}</span>
           </div>
-          <span className="text-[11px] text-slate-400 block">
+          <span className="text-[11px] text-[#64748B] block">
             {kpis.paidCount} verified GST receipt(s) ready
           </span>
         </div>
@@ -418,7 +418,7 @@ export const PartnerCommissionWallet: React.FC<PartnerCommissionWalletProps> = (
                     <button
                       type="button"
                       onClick={() => openPaySingle(row)}
-                      className="min-h-[42px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition shadow-xs"
+                      className="h-12 px-5 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all shadow-sm shadow-orange-500/20"
                     >
                       <QrCode className="w-4 h-4" />
                       <span>Pay Commission (₹{Math.round(row.commissionAmountInr).toLocaleString('en-IN')})</span>

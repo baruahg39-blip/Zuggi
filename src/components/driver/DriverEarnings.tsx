@@ -18,13 +18,14 @@ import {
   Printer,
   QrCode
 } from 'lucide-react';
-import { Booking, BusinessPaymentSettings, Settlement, User } from '../../types';
+import { Booking, BusinessPaymentSettings, LoadItem, Settlement, User } from '../../types';
 import { logisticsStore } from '../../services/store';
 import { exportDriverEarningsToCsv } from '../../utils/csvExport';
 import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
 import { formatIstDateTime } from '../../utils/dateTime';
 import { ZUGGI_BUSINESS_INFO, ZUGGI_OFFICIAL_UPI_ID } from '../../constants/businessRegistration';
 import { PayCommissionModal, type CommissionPayItem } from './PayCommissionModal';
+import { PendingCommissionCard } from './PendingCommissionCard';
 import { CommissionReceiptModal, type CommissionReceiptData } from '../shared/CommissionReceiptModal';
 import { BottomSheet } from '../shared/BottomSheet';
 
@@ -41,6 +42,7 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
 }) => {
   const [settlements, setSettlements] = useState<Settlement[]>([]);
   const [driverBookings, setDriverBookings] = useState<Booking[]>([]);
+  const [allLoads, setAllLoads] = useState<LoadItem[]>([]);
   const [businessPayment, setBusinessPayment] = useState<BusinessPaymentSettings>(() =>
     logisticsStore.getBusinessPaymentSettings()
   );
@@ -87,6 +89,7 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
         (s) => s.driverId === currentUser.id || myBookingIds.has(s.bookingId)
       );
       setDriverBookings(myBookings);
+      setAllLoads(logisticsStore.getLoads());
       setSettlements(mySettlements);
       setBusinessPayment(logisticsStore.getBusinessPaymentSettings());
     };
@@ -179,7 +182,7 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
       </div>
 
       {/* PRIMARY PARTNER FINANCIAL SUMMARY CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-100 shadow-[0_2px_12px_rgba(15,23,42,0.05)] space-y-1.5">
           <span className="text-xs font-semibold text-[#64748B] block">Total Income Earned on Zuggi</span>
           <span className="text-2xl sm:text-3xl font-extrabold text-[#0F172A] tabular-nums block">
@@ -199,53 +202,15 @@ export const DriverEarnings: React.FC<DriverEarningsProps> = ({
             Direct Bank / UPI &amp; Settled Payouts
           </span>
         </div>
-
-        <div className="p-4 sm:p-5 rounded-2xl bg-white border border-amber-200 shadow-[0_2px_12px_rgba(15,23,42,0.05)] space-y-2">
-          <div>
-            <span className="text-xs font-semibold text-amber-800 block">Pending Commission Due</span>
-            <span className="text-2xl sm:text-3xl font-extrabold text-[#F97316] tabular-nums block">
-              ₹{totalCashCommissionDue.toLocaleString('en-IN')}
-            </span>
-          </div>
-          {totalCashCommissionDue > 0 ? (
-            <button
-              type="button"
-              onClick={() => {
-                setPayCommissionItems(
-                  cashCommissionBookings.map((b) => {
-                    const tripLoad = logisticsStore.getLoadById(b.loadId);
-                    const gross = Number(b.totalAgreedAmountInr || 0);
-                    const comm = Number(
-                      b.commissionAmountInr ??
-                        b.partnerCommissionAmount ??
-                        b.platformCommissionInr ??
-                        b.driverCommissionDueInr ??
-                        Math.round(gross * 0.05)
-                    );
-                    return {
-                      bookingId: b.id,
-                      loadId: b.loadId,
-                      trackingCode: tripLoad?.trackingCode || `ZUG-LD-${b.id.slice(-4).toUpperCase()}`,
-                      route: `${b.pickup.city} → ${b.delivery.city}`,
-                      totalFreightInr: gross,
-                      commissionAmountInr: comm
-                    };
-                  })
-                );
-              }}
-              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer tabular-nums"
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              <span>Pay Commission via UPI (₹{totalCashCommissionDue.toLocaleString('en-IN')})</span>
-            </button>
-          ) : (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-[11px] font-bold text-emerald-700">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>All platform commissions settled</span>
-            </span>
-          )}
-        </div>
       </div>
+
+      {/* CLEAR PENDING COMMISSION CARD WITH TRIP SUMMARY & PAY COMMISSION SHEET */}
+      <PendingCommissionCard
+        currentUser={liveUser}
+        bookings={driverBookings}
+        loads={allLoads}
+        showWhenSettled
+      />
 
       {/* TRIP-WISE LEDGER WITH VIEW / DOWNLOAD COMMERCIAL FREIGHT & COMMISSION INVOICE */}
       <section className="rounded-2xl bg-white border border-slate-100 shadow-[0_2px_12px_rgba(15,23,42,0.05)] overflow-hidden">

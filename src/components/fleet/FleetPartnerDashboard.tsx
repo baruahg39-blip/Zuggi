@@ -31,7 +31,6 @@ import {
 import { User, CommercialVehicle, Booking, LoadItem, VehicleCategoryType } from '../../types';
 import { logisticsStore } from '../../services/store';
 import { TripAssignModal } from './TripAssignModal';
-import { DriverGpsSimulatorModal } from '../tracking/DriverGpsSimulatorModal';
 import { ShipperLiveTrackingScreen } from '../tracking/ShipperLiveTrackingScreen';
 import { PartnerOnboardingModal } from '../partner/PartnerOnboardingModal';
 import { showToast as emitAppToast } from '../shared/Toast';
@@ -43,7 +42,10 @@ import { commissionClient, type CommissionAccessStatus } from '../../services/co
 import { PartnerVerificationDocumentsPanel } from '../kyc/PartnerVerificationDocumentsPanel';
 import { kycClient, type KycEligibilityResult } from '../../services/kycClient';
 import { resolveDisplayPartnerId } from '../../utils/partnerOnboarding';
-import { isBookingAssignedToPartner } from '../../utils/partnerAssignment';
+import {
+  findPartnerActiveTripBooking,
+  isBookingAssignedToPartner
+} from '../../utils/partnerAssignment';
 import {
   extractCancellationMetadata,
   isLoadOrBookingCancelled
@@ -97,9 +99,6 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
 
   // Trip Assignment & Live Tracking modal state
   const [selectedLoadForAssign, setSelectedLoadForAssign] = useState<LoadItem | null>(null);
-  const [showDriverSimulator, setShowDriverSimulator] = useState<boolean>(false);
-  const [simulatorTripId, setSimulatorTripId] = useState<string>('trip_demo_01');
-  const [simulatorToken, setSimulatorToken] = useState<string>('');
   const [showLiveTrackingModal, setShowLiveTrackingModal] = useState<boolean>(false);
   const [liveTrackingTripId, setLiveTrackingTripId] = useState<string>('trip_demo_01');
 
@@ -266,6 +265,13 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
     e.preventDefault();
     if (!selectedLoadForBid || bidAmount <= 0) return;
 
+    const activeTrip = findPartnerActiveTripBooking(bookings, loads, currentUser);
+    if (activeTrip) {
+      showToast('Complete your current trip (upload POD and enter 4-digit Drop PIN) to unlock new loads.', 'error');
+      setSelectedLoadForBid(null);
+      return;
+    }
+
     if (!partnerEligibility.isEligible) {
       showToast(`Pending Admin approval: ${partnerEligibility.reason}`, 'error');
       setSelectedLoadForBid(null);
@@ -383,6 +389,11 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
   };
 
   const handleInstantAcceptLoad = (load: LoadItem) => {
+    const activeTrip = findPartnerActiveTripBooking(bookings, loads, currentUser);
+    if (activeTrip) {
+      showToast('Complete your current trip (upload POD and enter 4-digit Drop PIN) to unlock new loads.', 'error');
+      return;
+    }
     if (!partnerEligibility.isEligible) {
       showToast(`Load access locked: ${partnerEligibility.reason}`, 'error');
       setIsOnboardingOpen(true);
@@ -1030,10 +1041,51 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
               </button>
             </div>
           )}
+          {(() => {
+            const activeTrip = findPartnerActiveTripBooking(bookings, loads, currentUser);
+            if (activeTrip) {
+              return (
+                <div className="bg-white rounded-2xl p-5 sm:p-6 border border-orange-200 shadow-[0_2px_12px_rgba(15,23,42,0.05)] space-y-4">
+                  <div className="flex items-start gap-3.5">
+                    <div className="w-11 h-11 rounded-2xl bg-orange-50 text-[#F97316] flex items-center justify-center shrink-0">
+                      <Lock className="w-5 h-5" />
+                    </div>
+                    <div className="space-y-1">
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-orange-50 text-[#F97316] text-[11px] font-bold uppercase">
+                        Active Trip Lock
+                      </span>
+                      <h2 className="text-base sm:text-lg font-extrabold text-[#0F172A] tracking-tight">
+                        Complete your current trip (upload POD and enter 4-digit Drop PIN) to unlock new loads.
+                      </h2>
+                      <p className="text-xs text-[#64748B]">
+                        Active Trip: <strong className="text-[#0F172A]">{activeTrip.pickup?.city} → {activeTrip.delivery?.city}</strong>
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onViewBookingDetails) {
+                        onViewBookingDetails(activeTrip.id);
+                      } else {
+                        setActiveTab('bookings');
+                      }
+                    }}
+                    className="h-12 px-5 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-all cursor-pointer"
+                  >
+                    <Truck className="w-4 h-4" />
+                    <span>Open Active Trip</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              );
+            }
+            return (
+              <>
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-xl font-bold text-[#171318]">Available Northeast Loads</h2>
-              <p className="text-xs text-[#77717A]">Submit competitive quotations directly from your commercial fleet</p>
+              <h2 className="text-xl font-bold text-[#0F172A]">Available Northeast Loads</h2>
+              <p className="text-xs text-[#64748B]">Submit competitive quotations directly from your commercial fleet</p>
             </div>
           </div>
 
@@ -1099,6 +1151,9 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
               </div>
             ))}
           </div>
+              </>
+            );
+          })()}
 
           {/* Bid Modal */}
           {selectedLoadForBid && (
@@ -1400,21 +1455,6 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
           onAssigned={(tripRes) => {
             showToast(`Vehicle ${tripRes.vehicle.vehicle_number} and driver ${tripRes.driver.name} assigned!`);
           }}
-          onOpenDriverSimulator={(tId, tok) => {
-            setSimulatorTripId(tId);
-            setSimulatorToken(tok);
-            setShowDriverSimulator(true);
-          }}
-        />
-      )}
-
-      {/* DRIVER GPS PINGER & OFFLINE BUFFER SIMULATOR MODAL */}
-      {showDriverSimulator && (
-        <DriverGpsSimulatorModal
-          tripId={simulatorTripId}
-          trackingToken={simulatorToken}
-          isOpen={true}
-          onClose={() => setShowDriverSimulator(false)}
         />
       )}
 
@@ -1435,15 +1475,7 @@ export const FleetPartnerDashboard: React.FC<FleetPartnerDashboardProps> = ({
               </button>
             </div>
             <div className="overflow-y-auto flex-1">
-              <ShipperLiveTrackingScreen
-                tripId={liveTrackingTripId}
-                onOpenDriverSimulator={(tId, tok) => {
-                  setShowLiveTrackingModal(false);
-                  setSimulatorTripId(tId);
-                  setSimulatorToken(tok);
-                  setShowDriverSimulator(true);
-                }}
-              />
+              <ShipperLiveTrackingScreen tripId={liveTrackingTripId} />
             </div>
           </div>
         </div>

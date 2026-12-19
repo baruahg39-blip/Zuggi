@@ -593,12 +593,64 @@ function maskAccountNumber(acct?: string): string | undefined {
   return clean.length <= 4 ? '****' : `${'*'.repeat(Math.max(4, clean.length - 4))}${clean.slice(-4)}`;
 }
 
+const VERIFIED_KYC_STATUS_SET = new Set(['APPROVED', 'VERIFIED', 'ACTIVE']);
+const SUBMITTED_KYC_STATUS_SET = new Set(['UNDER_REVIEW', 'PENDING_REVIEW', 'SUBMITTED']);
+const INCOMPLETE_KYC_STATUS_SET = new Set(['NOT_STARTED', 'DRAFT', 'INCOMPLETE']);
+
 function normalizeKycStatusUpper(raw: unknown, isVerified?: boolean): 'PENDING' | 'APPROVED' | 'REJECTED' {
   const val = String(raw || '').trim().toUpperCase();
-  if (val === 'APPROVED' || val === 'VERIFIED') return 'APPROVED';
+  if (VERIFIED_KYC_STATUS_SET.has(val)) return 'APPROVED';
   if (val === 'REJECTED') return 'REJECTED';
-  if (val === 'PENDING') return 'PENDING';
+  if (val === 'PENDING' || SUBMITTED_KYC_STATUS_SET.has(val)) return 'PENDING';
   return isVerified ? 'APPROVED' : 'PENDING';
+}
+
+function normalizePartnerStatusPreserveGranular(raw: unknown, isVerified?: boolean): string {
+  const val = String(raw || '').trim().toUpperCase();
+  if (val === 'VERIFIED' || val === 'APPROVED' || val === 'ACTIVE') return val;
+  if (val === 'UNDER_REVIEW' || val === 'PENDING_REVIEW' || val === 'SUBMITTED') return val;
+  if (val === 'REJECTED') return 'REJECTED';
+  if (val === 'NOT_STARTED' || val === 'DRAFT' || val === 'INCOMPLETE') return val;
+  if (val === 'PENDING') return 'PENDING';
+  return isVerified ? 'VERIFIED' : 'NOT_STARTED';
+}
+
+function resolveAuthoritativeOnboardingCompleted(rowOrUser: any, rawStatus?: unknown, isVerified?: boolean): boolean {
+  const explicit =
+    parseLooseBoolean(rowOrUser?.onboardingCompleted) ??
+    parseLooseBoolean(rowOrUser?.onboarding_completed);
+  const statusUpper = String(rawStatus || '').trim().toUpperCase();
+  if (isVerified === true || VERIFIED_KYC_STATUS_SET.has(statusUpper) || SUBMITTED_KYC_STATUS_SET.has(statusUpper)) {
+    return true;
+  }
+  return Boolean(explicit);
+}
+
+function rankUserCandidate(u: Record<string, any>, cleanTenDigits: string): number {
+  let score = 0;
+  if (cleanTenDigits === SUPER_ADMIN_PHONE_10 && isAdminRole(u.role)) {
+    score += 10_000;
+  }
+  const statusUpper = String(u.kycStatus || u.kyc_status || u.accountStatus || '').trim().toUpperCase();
+  if (u.isVerified === true || VERIFIED_KYC_STATUS_SET.has(statusUpper)) {
+    score += 1_000;
+  }
+  if (u.onboardingCompleted === true || u.onboarding_completed === true || SUBMITTED_KYC_STATUS_SET.has(statusUpper)) {
+    score += 400;
+  }
+  if (statusUpper === 'REJECTED') {
+    score += 100;
+  }
+  if (u.passcodeHash) {
+    score += 200;
+  }
+  if (u.name && String(u.name).trim() && String(u.name).trim().toLowerCase() !== 'user') {
+    score += 80;
+  }
+  if (u.dlNumber || u.pan || u.aadhaarNumber || u.dlUrl || u.panUrl || u.aadhaarUrl) {
+    score += 60;
+  }
+  return score;
 }
 
 function normalizeKycStatusLower(raw: unknown, isVerified?: boolean): 'pending' | 'approved' | 'rejected' {
@@ -646,17 +698,23 @@ export function mergeUserRowFromSupabase(row: any): Record<string, any> | null {
   const resolvedPhone = String(jsonb.phone || row.phone || '').trim();
   const resolvedEmail = String(jsonb.email || row.email || '').trim();
   const resolvedRole = String(jsonb.role || row.role || 'shipper').trim() || 'shipper';
-  const rawKyc = jsonb.kycStatus ?? jsonb.kyc_status ?? row.kyc_status;
+  const rawKyc = jsonb.kycStatus ?? jsonb.kyc_status ?? row.kyc_status ?? jsonb.accountStatus;
+  const rawKycUpper = String(rawKyc || '').trim().toUpperCase();
   const explicitIsVerified =
     parseLooseBoolean(jsonb.isVerified) ??
     parseLooseBoolean(jsonb.is_verified) ??
     parseLooseBoolean(row.isVerified);
   const resolvedIsVerified =
-    explicitIsVerified !== undefined
-      ? explicitIsVerified
-      : normalizeKycStatusUpper(rawKyc, false) === 'APPROVED';
-  const kycUpper = normalizeKycStatusUpper(rawKyc, resolvedIsVerified);
-  const kycLower = kycUpper.toLowerCase() as 'pending' | 'approved' | 'rejected';
+    explicitIsVerified === true ||
+    VERIFIED_KYC_STATUS_SET.has(rawKycUpper) ||
+    (explicitIsVerified !== false && normalizeKycStatusUpper(rawKyc, false) === 'APPROVED');
+  const kycUpper = normalizePartnerStatusPreserveGranular(rawKyc, resolvedIsVerified);
+  const kycColLower = normalizeKycStatusLower(rawKyc, resolvedIsVerified);
+  const resolvedOnboardingCompleted = resolveAuthoritativeOnboardingCompleted(
+    { ...row, ...jsonb },
+    rawKyc,
+    resolvedIsVerified
+  );
   const resolvedCreatedAt = String(
     jsonb.createdAt || jsonb.created_at || row.created_at || row.updated_at || new Date().toISOString()
   );
@@ -678,7 +736,9 @@ export function mergeUserRowFromSupabase(row: any): Record<string, any> | null {
     panUrl: sanitizeExternalDocUrl(jsonb.panUrl || jsonb.pan_url || row.pan_url) || undefined,
     aadhaarUrl: sanitizeExternalDocUrl(jsonb.aadhaarUrl || jsonb.aadhaar_url || row.aadhaar_url) || undefined,
     kycStatus: kycUpper,
-    kyc_status: kycLower,
+    kyc_status: jsonb.kyc_status || kycColLower,
+    onboardingCompleted: resolvedOnboardingCompleted,
+    onboarding_completed: resolvedOnboardingCompleted,
     kycRejectionReason: jsonb.kycRejectionReason ?? jsonb.kyc_rejection_reason ?? row.kyc_rejection_reason ?? undefined,
     hasUnpaidCommission: Boolean(
       jsonb.hasUnpaidCommission ?? jsonb.has_unpaid_commission ?? row.has_unpaid_commission ?? false
@@ -759,8 +819,11 @@ export function mergeVehicleRowFromSupabase(row: any): Record<string, any> | nul
 
 export function filterSelfUserFields(user: any) {
   if (!user || typeof user !== 'object') return null;
-  const kycUpper = normalizeKycStatusUpper(user.kycStatus ?? user.kyc_status, Boolean(user.isVerified));
-  const kycLower = kycUpper.toLowerCase() as 'pending' | 'approved' | 'rejected';
+  const rawKyc = user.kycStatus ?? user.kyc_status ?? user.accountStatus;
+  const isUserVerified = Boolean(user.isVerified) || VERIFIED_KYC_STATUS_SET.has(String(rawKyc || '').trim().toUpperCase());
+  const kycUpper = normalizePartnerStatusPreserveGranular(rawKyc, isUserVerified);
+  const kycColLower = normalizeKycStatusLower(rawKyc, isUserVerified);
+  const onboardingDone = resolveAuthoritativeOnboardingCompleted(user, rawKyc, isUserVerified);
   const createdIso = user.createdAt || user.created_at || new Date().toISOString();
   return {
     id: user.id,
@@ -778,7 +841,8 @@ export function filterSelfUserFields(user: any) {
     fitnessUrl: user.fitnessUrl || user.fitness_url,
     bankProofUrl: user.bankProofUrl || user.bank_proof_url,
     partnerCode: user.partnerCode || user.partner_code,
-    onboardingCompleted: Boolean(user.onboardingCompleted ?? user.onboarding_completed),
+    onboardingCompleted: onboardingDone,
+    onboarding_completed: onboardingDone,
     onboardingStep: user.onboardingStep ?? user.onboarding_step,
     preferredRoutes: Array.isArray(user.preferredRoutes) ? user.preferredRoutes : undefined,
     dlNumber: user.dlNumber || user.dl_number,
@@ -798,7 +862,7 @@ export function filterSelfUserFields(user: any) {
     agreementVersion: user.agreementVersion || user.agreement_version,
     agreementAcceptedAt: user.agreementAcceptedAt || user.agreement_accepted_at,
     kycStatus: kycUpper,
-    kyc_status: kycLower,
+    kyc_status: user.kyc_status || kycColLower,
     kycRejectionReason: user.kycRejectionReason ?? user.kyc_rejection_reason,
     hasUnpaidCommission: Boolean(user.hasUnpaidCommission ?? user.has_unpaid_commission),
     pendingCommissionAmount: Number(user.pendingCommissionAmount ?? user.pending_commission_amount ?? 0),
@@ -1018,9 +1082,17 @@ function normalizeUserJsonbData(record: any, now: string): Record<string, any> {
   const phone10 = extractTenDigits(cleanedRecord.phone);
   const isSuperAdminPhone = phone10 === SUPER_ADMIN_PHONE_10;
   const normalizedPhone = normalizePhoneForStorage(cleanedRecord.phone) || '';
-  const effectiveIsVerified = isSuperAdminPhone ? true : Boolean(cleanedRecord.isVerified);
-  const kycUpper = normalizeKycStatusUpper(cleanedRecord.kycStatus ?? cleanedRecord.kyc_status, effectiveIsVerified);
-  const kycLower = kycUpper.toLowerCase() as 'pending' | 'approved' | 'rejected';
+  const rawKyc = cleanedRecord.kycStatus ?? cleanedRecord.kyc_status ?? cleanedRecord.accountStatus;
+  const effectiveIsVerified = isSuperAdminPhone
+    ? true
+    : Boolean(cleanedRecord.isVerified) || VERIFIED_KYC_STATUS_SET.has(String(rawKyc || '').trim().toUpperCase());
+  const kycUpper = isSuperAdminPhone
+    ? 'APPROVED'
+    : normalizePartnerStatusPreserveGranular(rawKyc, effectiveIsVerified);
+  const kycColLower = isSuperAdminPhone
+    ? 'approved'
+    : normalizeKycStatusLower(rawKyc, effectiveIsVerified);
+  const onboardingDone = resolveAuthoritativeOnboardingCompleted(cleanedRecord, rawKyc, effectiveIsVerified);
   const createdIso = String(cleanedRecord.created_at || cleanedRecord.createdAt || now);
   return {
     ...cleanedRecord,
@@ -1030,13 +1102,15 @@ function normalizeUserJsonbData(record: any, now: string): Record<string, any> {
     role: isSuperAdminPhone ? 'super_admin' : String(cleanedRecord.role || 'shipper'),
     ...(isSuperAdminPhone
       ? { designation: 'Super Admin', isVerified: true, isBlocked: false, is_blocked: false }
-      : {}),
+      : { isVerified: effectiveIsVerified }),
     selfieUrl: sanitizeExternalDocUrl(cleanedRecord.selfieUrl || cleanedRecord.selfie_url) || undefined,
     dlUrl: sanitizeExternalDocUrl(cleanedRecord.dlUrl || cleanedRecord.dl_url) || undefined,
     panUrl: sanitizeExternalDocUrl(cleanedRecord.panUrl || cleanedRecord.pan_url) || undefined,
     aadhaarUrl: sanitizeExternalDocUrl(cleanedRecord.aadhaarUrl || cleanedRecord.aadhaar_url) || undefined,
-    kyc_status: kycLower,
+    kyc_status: cleanedRecord.kyc_status || kycColLower,
     kycStatus: kycUpper,
+    onboardingCompleted: onboardingDone,
+    onboarding_completed: onboardingDone,
     created_at: createdIso,
     createdAt: createdIso
   };
@@ -1093,7 +1167,43 @@ export async function upsertSupabaseRecords(
             merged.role = prev.role || 'shipper';
           }
           if (isPartnerRole(merged.role)) {
-            merged.isVerified = prev.isVerified === true;
+            const prevStatusUpper = String(
+              prev.kycStatus ?? prev.kyc_status ?? prev.accountStatus ?? ''
+            )
+              .trim()
+              .toUpperCase();
+            const incomingStatusUpper = String(
+              rec.kycStatus ?? rec.kyc_status ?? rec.accountStatus ?? ''
+            )
+              .trim()
+              .toUpperCase();
+            const prevIsVerified =
+              prev.isVerified === true || VERIFIED_KYC_STATUS_SET.has(prevStatusUpper);
+            const prevIsSubmitted =
+              prev.onboardingCompleted === true ||
+              prev.onboarding_completed === true ||
+              SUBMITTED_KYC_STATUS_SET.has(prevStatusUpper);
+
+            merged.isVerified = prevIsVerified;
+            if (prevIsVerified) {
+              merged.kycStatus = prev.kycStatus || 'VERIFIED';
+              merged.kyc_status = prev.kyc_status || 'approved';
+              merged.accountStatus = prev.accountStatus || 'verified';
+              merged.onboardingCompleted = true;
+              merged.onboarding_completed = true;
+            } else if (
+              prevIsSubmitted &&
+              (!incomingStatusUpper || INCOMPLETE_KYC_STATUS_SET.has(incomingStatusUpper))
+            ) {
+              merged.kycStatus = prev.kycStatus || 'UNDER_REVIEW';
+              merged.kyc_status = prev.kyc_status || 'pending';
+              merged.accountStatus = prev.accountStatus || 'pending';
+              merged.onboardingCompleted = true;
+              merged.onboarding_completed = true;
+            } else if (prev.onboardingCompleted === true && rec.onboardingCompleted === false) {
+              merged.onboardingCompleted = true;
+              merged.onboarding_completed = true;
+            }
           }
         }
         const jsonbData = normalizeUserJsonbData(merged, now);
@@ -1138,7 +1248,7 @@ export async function upsertSupabaseRecords(
             sanitizeExternalDocUrl(jsonbData.dlUrl),
             sanitizeExternalDocUrl(jsonbData.panUrl),
             sanitizeExternalDocUrl(jsonbData.aadhaarUrl),
-            jsonbData.kyc_status,
+            normalizeKycStatusLower(jsonbData.kycStatus ?? jsonbData.kyc_status, Boolean(jsonbData.isVerified)),
             jsonbData.kycRejectionReason || null,
             jsonbData.hasUnpaidCommission ? 1 : 0,
             Number(jsonbData.pendingCommissionAmount || 0),
@@ -1391,22 +1501,33 @@ export async function findSupabaseVehiclesByOwner(ownerId: string): Promise<any[
   return rows.map((r) => mergeVehicleRowFromSupabase(r)).filter(Boolean);
 }
 
-export async function findSupabaseUserByPhone(cleanTenDigits: string): Promise<any | null> {
+export async function findSupabaseUserByPhone(rawPhone: string): Promise<any | null> {
+  const cleanTenDigits = extractTenDigits(rawPhone);
   if (!cleanTenDigits || !/^\d{10}$/.test(cleanTenDigits)) return null;
   const rows = await d1All(
-    'SELECT * FROM zuggi_users WHERE phone LIKE ? OR id = ? LIMIT 10',
-    [`%${cleanTenDigits}`, `usr_${cleanTenDigits}`]
+    `SELECT * FROM zuggi_users
+     WHERE id = ?
+        OR phone LIKE ?
+        OR REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '+91', ''), '+', '') LIKE ?
+     LIMIT 25`,
+    [`usr_${cleanTenDigits}`, `%${cleanTenDigits}`, `%${cleanTenDigits}`]
   );
   const candidates = rows
     .map((r) => mergeUserRowFromSupabase(r))
-    .filter((u): u is Record<string, any> => Boolean(u && extractTenDigits(u.phone) === cleanTenDigits));
+    .filter(
+      (u): u is Record<string, any> =>
+        Boolean(u && (extractTenDigits(u.phone) === cleanTenDigits || u.id === `usr_${cleanTenDigits}`))
+    );
 
   if (candidates.length === 0) return null;
-  if (cleanTenDigits === SUPER_ADMIN_PHONE_10) {
-    const admin = candidates.find((u) => isAdminRole(u.role));
-    if (admin) return admin;
-  }
-  return candidates.find((u) => Boolean(u.passcodeHash)) || candidates[0];
+  candidates.sort((a, b) => {
+    const scoreDiff = rankUserCandidate(b, cleanTenDigits) - rankUserCandidate(a, cleanTenDigits);
+    if (scoreDiff !== 0) return scoreDiff;
+    const tA = Date.parse(String(a.updatedAt || a.createdAt || '')) || 0;
+    const tB = Date.parse(String(b.updatedAt || b.createdAt || '')) || 0;
+    return tB - tA;
+  });
+  return candidates[0];
 }
 
 export async function findSupabaseBookingById(bookingId: string): Promise<any | null> {

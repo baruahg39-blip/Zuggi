@@ -332,7 +332,12 @@ class LogisticsStore {
   private userSessionToken: string | null = null;
   private sessionEpoch = 0;
   private sessionHydrationPromise: Promise<User | null> | null = null;
+  private sessionHydrated = false;
   private pendingCloudSyncLoads: Map<string, LoadItem> = new Map();
+
+  public isSessionHydrated(): boolean {
+    return this.sessionHydrated;
+  }
   // In-memory PII stores (never persisted to localStorage to protect against XSS exposure)
   private currentUserMemory: User | null = null;
   private usersMemory: User[] = [];
@@ -507,14 +512,29 @@ class LogisticsStore {
           const resolvedRole =
             data.isAdmin
               ? 'admin'
-              : current?.role && current.role !== 'admin'
-              ? current.role
-              : serverUser.role;
+              : serverUser.role || (current?.role && current.role !== 'admin' ? current.role : 'customer');
+          // Server/DB record is the single source of truth for id, verification & onboarding status
           const mergedUser: User = {
             ...(current || {}),
             ...serverUser,
             id: serverUser.id,
-            role: resolvedRole
+            role: resolvedRole,
+            isVerified: Boolean(serverUser.isVerified),
+            kycStatus: serverUser.kycStatus ?? current?.kycStatus,
+            kyc_status: serverUser.kyc_status ?? current?.kyc_status,
+            accountStatus: serverUser.accountStatus ?? current?.accountStatus,
+            onboardingCompleted:
+              serverUser.onboardingCompleted !== undefined
+                ? Boolean(serverUser.onboardingCompleted)
+                : serverUser.onboarding_completed !== undefined
+                ? Boolean(serverUser.onboarding_completed)
+                : current?.onboardingCompleted,
+            onboarding_completed:
+              serverUser.onboarding_completed !== undefined
+                ? Boolean(serverUser.onboarding_completed)
+                : serverUser.onboardingCompleted !== undefined
+                ? Boolean(serverUser.onboardingCompleted)
+                : current?.onboarding_completed
           };
           this.currentUserMemory = mergedUser;
           try {
@@ -526,6 +546,9 @@ class LogisticsStore {
               city: mergedUser.city,
               state: mergedUser.state,
               isVerified: Boolean(mergedUser.isVerified),
+              kycStatus: mergedUser.kycStatus,
+              accountStatus: mergedUser.accountStatus,
+              onboardingCompleted: mergedUser.onboardingCompleted,
               isBlocked: Boolean(mergedUser.isBlocked),
               hasPasscode: Boolean(mergedUser.hasPasscode),
               createdAt: mergedUser.createdAt
@@ -534,6 +557,7 @@ class LogisticsStore {
           } catch {
             // ignore storage errors
           }
+          this.sessionHydrated = true;
           this.notifyListeners();
           return this.currentUserMemory;
         }
@@ -541,6 +565,7 @@ class LogisticsStore {
       } catch {
         return null;
       } finally {
+        this.sessionHydrated = true;
         if (authTimeoutId !== null && typeof window !== 'undefined') {
           window.clearTimeout(authTimeoutId);
         }
@@ -723,6 +748,9 @@ class LogisticsStore {
           state: stub.state || 'Assam',
           city: stub.city || 'Guwahati',
           isVerified: Boolean(stub.isVerified),
+          kycStatus: stub.kycStatus,
+          accountStatus: stub.accountStatus,
+          onboardingCompleted: stub.onboardingCompleted,
           isBlocked: Boolean(stub.isBlocked),
           hasPasscode: Boolean(stub.hasPasscode),
           createdAt: stub.createdAt || new Date().toISOString()
@@ -754,6 +782,9 @@ class LogisticsStore {
             city: normalizedUser.city,
             state: normalizedUser.state,
             isVerified: Boolean(normalizedUser.isVerified),
+            kycStatus: normalizedUser.kycStatus,
+            accountStatus: normalizedUser.accountStatus,
+            onboardingCompleted: normalizedUser.onboardingCompleted,
             isBlocked: Boolean(normalizedUser.isBlocked),
             hasPasscode: Boolean(normalizedUser.hasPasscode),
             createdAt: normalizedUser.createdAt
@@ -1084,28 +1115,56 @@ class LogisticsStore {
       if (Array.isArray(remote.users) && remote.users.length > 0) {
         const normalizeRemoteUser = (raw: any): User => {
           const nested = raw?.data && typeof raw.data === 'object' ? raw.data : {};
-          const rawKyc = String(raw?.kycStatus ?? raw?.kyc_status ?? nested.kycStatus ?? nested.kyc_status ?? '')
+          const rawKyc = String(
+            raw?.kycStatus ??
+              raw?.kyc_status ??
+              nested.kycStatus ??
+              nested.kyc_status ??
+              raw?.accountStatus ??
+              nested.accountStatus ??
+              ''
+          )
             .trim()
             .toUpperCase();
-          const kycUpper: 'PENDING' | 'VERIFIED' | 'APPROVED' | 'REJECTED' =
-            rawKyc === 'VERIFIED' || rawKyc === 'APPROVED'
-              ? 'VERIFIED'
-              : rawKyc === 'REJECTED'
+          const isRemoteVerified =
+            raw?.isVerified === true ||
+            nested.isVerified === true ||
+            rawKyc === 'VERIFIED' ||
+            rawKyc === 'APPROVED' ||
+            rawKyc === 'ACTIVE';
+          const isRemoteSubmitted =
+            rawKyc === 'UNDER_REVIEW' ||
+            rawKyc === 'PENDING_REVIEW' ||
+            rawKyc === 'SUBMITTED';
+          const kycUpper: User['kycStatus'] =
+            rawKyc === 'REJECTED'
               ? 'REJECTED'
+              : isRemoteVerified
+              ? rawKyc === 'APPROVED' || rawKyc === 'ACTIVE'
+                ? (rawKyc as User['kycStatus'])
+                : 'VERIFIED'
+              : isRemoteSubmitted
+              ? (rawKyc as User['kycStatus'])
+              : rawKyc === 'NOT_STARTED' || rawKyc === 'DRAFT'
+              ? (rawKyc as User['kycStatus'])
               : rawKyc === 'PENDING'
               ? 'PENDING'
-              : raw?.isVerified || nested.isVerified
-              ? 'VERIFIED'
-              : 'PENDING';
+              : 'NOT_STARTED';
           const createdIso = String(
             raw?.createdAt || raw?.created_at || nested.createdAt || nested.created_at || new Date().toISOString()
           );
           const onboardingCompletedVal =
-            raw?.onboardingCompleted !== undefined
+            isRemoteVerified || isRemoteSubmitted
+              ? true
+              : raw?.onboardingCompleted !== undefined
               ? Boolean(raw.onboardingCompleted)
+              : raw?.onboarding_completed !== undefined
+              ? Boolean(raw.onboarding_completed)
               : nested.onboardingCompleted !== undefined
               ? Boolean(nested.onboardingCompleted)
-              : kycUpper === 'VERIFIED';
+              : nested.onboarding_completed !== undefined
+              ? Boolean(nested.onboarding_completed)
+              : false;
           const kycFields = extractPartnerKycFields(raw);
           return {
             ...nested,
@@ -1121,6 +1180,7 @@ class LogisticsStore {
             ) as UserRole,
             partnerCode: raw?.partnerCode || nested.partnerCode || raw?.partner_code || nested.partner_code,
             onboardingCompleted: onboardingCompletedVal,
+            onboarding_completed: onboardingCompletedVal,
             onboardingStep:
               typeof raw?.onboardingStep === 'number'
                 ? raw.onboardingStep
@@ -1146,10 +1206,10 @@ class LogisticsStore {
             agreementVersion: raw?.agreementVersion || nested.agreementVersion,
             agreementAcceptedAt: raw?.agreementAcceptedAt || nested.agreementAcceptedAt,
             kycStatus: kycUpper,
-            kyc_status: kycUpper.toLowerCase(),
+            kyc_status: raw?.kyc_status || nested.kyc_status || String(kycUpper).toLowerCase(),
             city: String(raw?.city || nested.city || 'Guwahati'),
             state: String(raw?.state || nested.state || 'Assam'),
-            isVerified: Boolean(raw?.isVerified ?? nested.isVerified ?? kycUpper === 'VERIFIED'),
+            isVerified: isRemoteVerified,
             isBlocked: Boolean(raw?.isBlocked ?? raw?.is_blocked ?? nested.isBlocked ?? nested.is_blocked ?? false),
             createdAt: createdIso,
             created_at: createdIso
@@ -1186,10 +1246,12 @@ class LogisticsStore {
             (u.id === currentUser.id ||
               (u.phone &&
                 currentUser.phone &&
-                u.phone.replace(/\D/g, '').slice(-10) === currentUser.phone.replace(/\D/g, '').slice(-10)))
+                normalizeLast10(u.phone) &&
+                normalizeLast10(u.phone) === normalizeLast10(currentUser.phone)))
           ) {
             this.currentUserMemory = {
               ...currentUser,
+              id: u.id || currentUser.id,
               name: u.name || currentUser.name,
               city: u.city || currentUser.city,
               phone: u.phone || currentUser.phone,
@@ -1199,6 +1261,12 @@ class LogisticsStore {
                 u.onboardingCompleted !== undefined
                   ? u.onboardingCompleted
                   : currentUser.onboardingCompleted,
+              onboarding_completed:
+                u.onboarding_completed !== undefined
+                  ? u.onboarding_completed
+                  : u.onboardingCompleted !== undefined
+                  ? u.onboardingCompleted
+                  : currentUser.onboarding_completed,
               onboardingStep: u.onboardingStep ?? currentUser.onboardingStep,
               preferredRoutes: u.preferredRoutes || currentUser.preferredRoutes,
               dlNumber: u.dlNumber || currentUser.dlNumber,
@@ -5702,49 +5770,99 @@ class LogisticsStore {
    * Poll authoritative backend verification status so driver/owner phones unlock immediately when Admin approves.
    */
   public async refreshPartnerVerificationStatus(user: User): Promise<{
+    found?: boolean;
     isVerified: boolean;
     isBlocked: boolean;
+    onboardingCompleted?: boolean;
     status: string;
   }> {
     if (typeof window === 'undefined' || typeof fetch === 'undefined') {
-      return { isVerified: Boolean(user.isVerified), isBlocked: Boolean(user.isBlocked), status: user.isVerified ? 'APPROVED' : 'PENDING_APPROVAL' };
+      return {
+        isVerified: Boolean(user.isVerified),
+        isBlocked: Boolean(user.isBlocked),
+        onboardingCompleted: user.onboardingCompleted,
+        status: user.isVerified ? 'VERIFIED' : String(user.kycStatus || 'PENDING')
+      };
     }
     try {
       const params = new URLSearchParams();
       if (user.id) params.set('userId', user.id);
-      if (user.phone) params.set('phone', user.phone);
+      const clean10 = normalizeLast10(user.phone);
+      if (clean10) params.set('phone', clean10);
       const res = await fetch(`/api/partner/verification-status?${params.toString()}`, {
+        cache: 'no-store',
+        credentials: 'include',
         headers: this.buildAuthHeaders(false)
       });
       if (!res.ok) {
-        return { isVerified: Boolean(user.isVerified), isBlocked: Boolean(user.isBlocked), status: user.isVerified ? 'APPROVED' : 'PENDING_APPROVAL' };
+        return {
+          isVerified: Boolean(user.isVerified),
+          isBlocked: Boolean(user.isBlocked),
+          onboardingCompleted: user.onboardingCompleted,
+          status: user.isVerified ? 'VERIFIED' : String(user.kycStatus || 'PENDING')
+        };
       }
       const data = await res.json();
       if (!data?.success || !data?.found) {
-        return { isVerified: Boolean(user.isVerified), isBlocked: Boolean(user.isBlocked), status: user.isVerified ? 'APPROVED' : 'PENDING_APPROVAL' };
+        return {
+          found: false,
+          isVerified: Boolean(user.isVerified),
+          isBlocked: Boolean(user.isBlocked),
+          onboardingCompleted: false,
+          status: String(data?.kycStatus || data?.status || 'NOT_STARTED')
+        };
       }
 
-      const nextVerified = data.isVerified === true;
+      const rawServerStatus = String(data.kycStatus || data.status || data.kyc_status || '')
+        .trim()
+        .toUpperCase();
+      const nextVerified =
+        data.isVerified === true ||
+        rawServerStatus === 'VERIFIED' ||
+        rawServerStatus === 'APPROVED' ||
+        rawServerStatus === 'ACTIVE';
       const nextBlocked = Boolean(data.isBlocked);
-      const nextKycStatus: 'PENDING' | 'VERIFIED' | 'REJECTED' =
-        data.kycStatus === 'VERIFIED' || data.kycStatus === 'APPROVED' || nextVerified
-          ? 'VERIFIED'
-          : data.kycStatus === 'REJECTED'
+      const nextKycStatus: User['kycStatus'] =
+        rawServerStatus === 'REJECTED'
           ? 'REJECTED'
+          : nextVerified
+          ? rawServerStatus === 'APPROVED' || rawServerStatus === 'ACTIVE'
+            ? (rawServerStatus as User['kycStatus'])
+            : 'VERIFIED'
+          : rawServerStatus === 'UNDER_REVIEW' ||
+            rawServerStatus === 'PENDING_REVIEW' ||
+            rawServerStatus === 'SUBMITTED' ||
+            rawServerStatus === 'DRAFT' ||
+            rawServerStatus === 'NOT_STARTED' ||
+            rawServerStatus === 'PENDING'
+          ? (rawServerStatus as User['kycStatus'])
           : 'PENDING';
+      const nextOnboardingCompleted =
+        nextVerified ||
+        nextKycStatus === 'UNDER_REVIEW' ||
+        nextKycStatus === 'PENDING_REVIEW' ||
+        nextKycStatus === 'SUBMITTED'
+          ? true
+          : data.onboardingCompleted !== undefined
+          ? Boolean(data.onboardingCompleted)
+          : data.onboarding_completed !== undefined
+          ? Boolean(data.onboarding_completed)
+          : false;
       let changed = false;
 
       const patchUserFields = (base: User): User => ({
         ...base,
+        id: data.userId || base.id,
         name: data.name || base.name,
         city: data.city || base.city,
         partnerCode: data.partnerCode || base.partnerCode,
-        onboardingCompleted:
-          data.onboardingCompleted !== undefined ? Boolean(data.onboardingCompleted) : base.onboardingCompleted,
+        onboardingCompleted: nextOnboardingCompleted,
+        onboarding_completed: nextOnboardingCompleted,
         onboardingStep: typeof data.onboardingStep === 'number' ? data.onboardingStep : base.onboardingStep,
         preferredRoutes: Array.isArray(data.preferredRoutes) ? data.preferredRoutes : base.preferredRoutes,
         kycStatus: nextKycStatus,
-        kyc_status: nextKycStatus.toLowerCase(),
+        kyc_status: data.kyc_status || String(nextKycStatus).toLowerCase(),
+        accountStatus: data.accountStatus || base.accountStatus,
         kycRejectionReason: data.kycRejectionReason ?? base.kycRejectionReason,
         kycDocStatuses: data.kycDocStatuses || base.kycDocStatuses,
         kycDocNotes: data.kycDocNotes || base.kycDocNotes,
@@ -5767,9 +5885,14 @@ class LogisticsStore {
         blockedReason: data.blockedReason
       });
 
-      // Update user record in memory store
+      // Update user record in memory store (match by id OR normalized 10-digit phone)
       const users = this.getUsers();
-      const idx = users.findIndex((u) => u.id === user.id || (user.phone && u.phone === user.phone));
+      const idx = users.findIndex(
+        (u) =>
+          u.id === user.id ||
+          (data.userId && u.id === data.userId) ||
+          (clean10 && normalizeLast10(u.phone) === clean10)
+      );
       if (idx >= 0) {
         users[idx] = patchUserFields(users[idx]);
         this.usersMemory = users;
@@ -5799,7 +5922,12 @@ class LogisticsStore {
 
       // Sync matching PartnerApplication status in memory
       const apps = this.getPartnerApplications();
-      const app = apps.find((a) => a.userId === user.id || (user.phone && a.phone === user.phone));
+      const app = apps.find(
+        (a) =>
+          a.userId === user.id ||
+          (data.userId && a.userId === data.userId) ||
+          (clean10 && normalizeLast10(a.phone) === clean10)
+      );
       if (app) {
         if (nextVerified && app.status !== 'APPROVED') {
           app.status = 'APPROVED';
@@ -5814,10 +5942,36 @@ class LogisticsStore {
         }
       }
 
-      // Update active currentUser session in memory
+      // Update active currentUser session in memory (match by id OR normalized 10-digit phone)
       const current = this.getCurrentUser();
-      if (current && current.id === user.id) {
-        this.currentUserMemory = patchUserFields(current);
+      if (
+        current &&
+        (current.id === user.id ||
+          (data.userId && current.id === data.userId) ||
+          (clean10 && normalizeLast10(current.phone) === clean10))
+      ) {
+        const patched = patchUserFields(current);
+        this.currentUserMemory = patched;
+        try {
+          const nonPiiStub = {
+            id: patched.id,
+            name: patched.name,
+            role: patched.role,
+            businessName: patched.businessName,
+            city: patched.city,
+            state: patched.state,
+            isVerified: Boolean(patched.isVerified),
+            kycStatus: patched.kycStatus,
+            accountStatus: patched.accountStatus,
+            onboardingCompleted: patched.onboardingCompleted,
+            isBlocked: Boolean(patched.isBlocked),
+            hasPasscode: Boolean(patched.hasPasscode),
+            createdAt: patched.createdAt
+          };
+          sessionStorage.setItem('zuggi_session_stub', JSON.stringify(nonPiiStub));
+        } catch {
+          // ignore
+        }
         changed = true;
       }
 
@@ -5825,12 +5979,19 @@ class LogisticsStore {
         this.triggerChange();
       }
       return {
+        found: true,
         isVerified: nextVerified,
         isBlocked: nextBlocked,
-        status: data.status || (nextVerified ? 'VERIFIED' : nextKycStatus === 'REJECTED' ? 'REJECTED' : 'PENDING_APPROVAL')
+        onboardingCompleted: nextOnboardingCompleted,
+        status: String(nextKycStatus)
       };
     } catch {
-      return { isVerified: Boolean(user.isVerified), isBlocked: Boolean(user.isBlocked), status: user.isVerified ? 'VERIFIED' : 'PENDING_APPROVAL' };
+      return {
+        isVerified: Boolean(user.isVerified),
+        isBlocked: Boolean(user.isBlocked),
+        onboardingCompleted: user.onboardingCompleted,
+        status: user.isVerified ? 'VERIFIED' : String(user.kycStatus || 'PENDING')
+      };
     }
   }
 

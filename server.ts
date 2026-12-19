@@ -433,8 +433,11 @@ app.post('/api/auth/verify-otp', loginRateLimiter, async (req, res) => {
     const sanitizedSubmittedName =
       typeof rawName === 'string' ? rawName.trim().slice(0, 120) : '';
 
-    // Always check Supabase directly so an in-memory entry never skips persistent DB creation
-    const dbUser = await findSupabaseUserByPhone(clean10);
+    // Always fetch directly from Supabase by normalized 10-digit phone (and canonical ID fallback)
+    // so existing verified/submitted partners are reused and never duplicated.
+    const dbByPhone = await findSupabaseUserByPhone(clean10);
+    const dbById = !dbByPhone ? await findSupabaseUserById(`usr_${clean10}`) : null;
+    const dbUser = dbByPhone || dbById;
     const cachedUser = passcodeUserStore.get(clean10) || null;
     let userRecord: any = dbUser || null;
 
@@ -601,27 +604,84 @@ function verifyPasscodeHash(passcode: string, storedHash: string): boolean {
   }
 }
 
+const SERVER_VERIFIED_STATUSES = new Set(['VERIFIED', 'APPROVED', 'ACTIVE']);
+const SERVER_SUBMITTED_STATUSES = new Set(['UNDER_REVIEW', 'PENDING_REVIEW', 'SUBMITTED']);
+const SERVER_INCOMPLETE_STATUSES = new Set(['NOT_STARTED', 'DRAFT', 'INCOMPLETE']);
+
+function resolveServerPartnerStatusUpper(user: any): string {
+  const raw = String(
+    user?.kycStatus ?? user?.kyc_status ?? user?.accountStatus ?? user?.status ?? ''
+  )
+    .trim()
+    .toUpperCase();
+  if (raw === 'REJECTED') return 'REJECTED';
+  if (SERVER_VERIFIED_STATUSES.has(raw) || user?.isVerified === true) {
+    return SERVER_VERIFIED_STATUSES.has(raw) ? raw : 'VERIFIED';
+  }
+  if (SERVER_SUBMITTED_STATUSES.has(raw)) return raw;
+  if (SERVER_INCOMPLETE_STATUSES.has(raw)) return raw;
+  if (raw === 'PENDING') return 'PENDING';
+  return 'NOT_STARTED';
+}
+
+function resolveServerOnboardingCompleted(user: any, normalizedStatus: string): boolean {
+  if (
+    SERVER_VERIFIED_STATUSES.has(normalizedStatus) ||
+    SERVER_SUBMITTED_STATUSES.has(normalizedStatus) ||
+    user?.isVerified === true
+  ) {
+    return true;
+  }
+  if (user?.onboardingCompleted !== undefined) return Boolean(user.onboardingCompleted);
+  if (user?.onboarding_completed !== undefined) return Boolean(user.onboarding_completed);
+  return false;
+}
+
+function pickAuthoritativeUserCandidate(
+  candidates: Array<any>,
+  clean10: string
+): any | null {
+  const valid = candidates.filter((u) => u && typeof u === 'object' && u.id);
+  if (valid.length === 0) return null;
+  const score = (u: any): number => {
+    let s = 0;
+    if (clean10 === SUPER_ADMIN_PHONE_10 && isAdminRole(u.role)) s += 10_000;
+    const st = resolveServerPartnerStatusUpper(u);
+    if (u.isVerified === true || SERVER_VERIFIED_STATUSES.has(st)) s += 1_000;
+    if (resolveServerOnboardingCompleted(u, st) || SERVER_SUBMITTED_STATUSES.has(st)) s += 400;
+    if (st === 'REJECTED') s += 100;
+    if (u.passcodeHash) s += 200;
+    if (u.name && String(u.name).trim() && String(u.name).trim().toLowerCase() !== 'user') s += 80;
+    if (u.dlNumber || u.pan || u.aadhaarNumber) s += 60;
+    return s;
+  };
+  valid.sort((a, b) => {
+    const diff = score(b) - score(a);
+    if (diff !== 0) return diff;
+    const tA = Date.parse(String(a.updatedAt || a.createdAt || '')) || 0;
+    const tB = Date.parse(String(b.updatedAt || b.createdAt || '')) || 0;
+    return tB - tA;
+  });
+  return valid[0];
+}
+
 function sanitizeUserForClient(user: any) {
   const base = filterSelfUserFields(user);
   if (!base || !user) return base;
-  const rawKyc = String(user.kycStatus ?? user.kyc_status ?? base.kycStatus ?? '').trim().toUpperCase();
-  const normalizedKyc =
-    rawKyc === 'VERIFIED' || rawKyc === 'APPROVED' || user.isVerified === true
-      ? 'VERIFIED'
-      : rawKyc === 'REJECTED'
-      ? 'REJECTED'
-      : 'PENDING';
+  const normalizedKyc = resolveServerPartnerStatusUpper(user);
+  const onboardingDone = resolveServerOnboardingCompleted(user, normalizedKyc);
+  const isVerifiedBool =
+    normalizedKyc !== 'REJECTED' &&
+    !Boolean(user.isBlocked) &&
+    (user.isVerified === true || SERVER_VERIFIED_STATUSES.has(normalizedKyc));
   return {
     ...base,
+    isVerified: isVerifiedBool,
     kycStatus: normalizedKyc,
-    kyc_status: normalizedKyc.toLowerCase(),
+    kyc_status: user.kyc_status || normalizedKyc.toLowerCase(),
     partnerCode: user.partnerCode || user.partner_code || undefined,
-    onboardingCompleted:
-      user.onboardingCompleted !== undefined
-        ? Boolean(user.onboardingCompleted)
-        : user.onboarding_completed !== undefined
-        ? Boolean(user.onboarding_completed)
-        : normalizedKyc === 'VERIFIED',
+    onboardingCompleted: onboardingDone,
+    onboarding_completed: onboardingDone,
     onboardingStep: typeof user.onboardingStep === 'number' ? user.onboardingStep : undefined,
     preferredRoutes: Array.isArray(user.preferredRoutes) ? user.preferredRoutes : undefined,
     dlNumber: user.dlNumber || undefined,
@@ -630,7 +690,7 @@ function sanitizeUserForClient(user: any) {
     rcNumber: normalizeVehicleNumber(user.rcNumber || user.rc_number) || undefined,
     kycDocStatuses: user.kycDocStatuses || undefined,
     kycDocNotes: user.kycDocNotes || undefined,
-    accountStatus: user.accountStatus || undefined,
+    accountStatus: user.accountStatus || user.account_status || undefined,
     devicePermissions: user.devicePermissions || undefined,
     agreementAccepted: Boolean(user.agreementAccepted),
     agreementVersion: user.agreementVersion || undefined,
@@ -716,10 +776,18 @@ app.get('/api/auth/me', async (req, res) => {
   if (!session) {
     return res.status(401).json({ success: false, message: 'Authentication required.' });
   }
-  const userRecord =
-    (session.phone10 ? passcodeUserStore.get(session.phone10) : null) ||
-    (session.userId ? await findSupabaseUserById(session.userId) : null) ||
-    (session.phone10 ? await findSupabaseUserByPhone(session.phone10) : null);
+  // Always fetch latest record directly from Supabase DB first (by BOTH userId and normalized 10-digit phone)
+  const cleanPhone10 = normalizeTenDigitPhone(session.phone10 || '');
+  const [dbById, dbByPhone] = await Promise.all([
+    session.userId ? findSupabaseUserById(session.userId) : Promise.resolve(null),
+    cleanPhone10 ? findSupabaseUserByPhone(cleanPhone10) : Promise.resolve(null)
+  ]);
+  const authoritativeDbUser = pickAuthoritativeUserCandidate([dbById, dbByPhone], cleanPhone10);
+  const cachedRecord = cleanPhone10 ? passcodeUserStore.get(cleanPhone10) || null : null;
+  const userRecord = authoritativeDbUser || cachedRecord;
+  if (authoritativeDbUser && cleanPhone10) {
+    passcodeUserStore.set(cleanPhone10, authoritativeDbUser);
+  }
 
   if (userRecord?.isBlocked) {
     clearSessionCookies(req, res);
@@ -985,13 +1053,17 @@ app.post('/api/auth/login-passcode', loginRateLimiter, async (req, res) => {
       });
     }
 
-    let userRecord = passcodeUserStore.get(clean10) || null;
-    if (!userRecord || !userRecord.passcodeHash) {
-      const dbUser = await findSupabaseUserByPhone(clean10);
-      if (dbUser) {
-        userRecord = dbUser;
-        passcodeUserStore.set(clean10, dbUser);
-      }
+    // Always query Supabase directly by normalized 10-digit phone so the latest status/verification wins
+    const dbUser = await findSupabaseUserByPhone(clean10);
+    const cachedUser = passcodeUserStore.get(clean10) || null;
+    let userRecord = dbUser || cachedUser || null;
+    if (dbUser) {
+      userRecord = dbUser.passcodeHash
+        ? dbUser
+        : cachedUser?.passcodeHash
+        ? { ...dbUser, passcodeHash: cachedUser.passcodeHash }
+        : dbUser;
+      passcodeUserStore.set(clean10, userRecord);
     }
 
     if (!userRecord || !userRecord.passcodeHash) {
@@ -1455,10 +1527,14 @@ app.get('/api/partner/verification-status', async (req, res) => {
       return res.status(400).json({ success: false, message: 'userId or phone is required.' });
     }
 
-    let userRecord: any = clean10 ? passcodeUserStore.get(clean10) || null : null;
-    const dbById = userId ? await findSupabaseUserById(userId) : null;
-    const dbByPhone = !dbById && clean10 ? await findSupabaseUserByPhone(clean10) : null;
-    const authoritativeUser = dbById || dbByPhone || userRecord;
+    // Always fetch fresh directly from Supabase by BOTH userId and normalized 10-digit phone
+    const [dbById, dbByPhone] = await Promise.all([
+      userId ? findSupabaseUserById(userId) : Promise.resolve(null),
+      clean10 ? findSupabaseUserByPhone(clean10) : Promise.resolve(null)
+    ]);
+    const authoritativeDbUser = pickAuthoritativeUserCandidate([dbById, dbByPhone], clean10);
+    const cachedUser: any = clean10 ? passcodeUserStore.get(clean10) || null : null;
+    const authoritativeUser = authoritativeDbUser || cachedUser;
 
     if (!authoritativeUser) {
       return res.json({
@@ -1466,45 +1542,45 @@ app.get('/api/partner/verification-status', async (req, res) => {
         found: false,
         isVerified: false,
         isBlocked: false,
+        onboardingCompleted: false,
+        kycStatus: 'NOT_STARTED',
         verifiedVehicleCount: 0,
         totalVehicleCount: 0,
-        status: 'PENDING_APPROVAL'
+        status: 'NOT_STARTED'
       });
     }
 
-    if (clean10 && dbById) {
-      passcodeUserStore.set(clean10, { ...(userRecord || {}), ...dbById });
+    if (clean10 && authoritativeDbUser) {
+      passcodeUserStore.set(clean10, authoritativeDbUser);
     }
 
     const vehicles = await findSupabaseVehiclesByOwner(String(authoritativeUser.id || userId));
     const verifiedVehicles = vehicles.filter((v: any) => v.verificationStatus === 'verified' && !v.isBlocked);
-    const rawKyc = String(authoritativeUser.kycStatus ?? authoritativeUser.kyc_status ?? '').trim().toUpperCase();
-    const isRejected = rawKyc === 'REJECTED' || authoritativeUser.accountStatus === 'rejected';
+    const normalizedKycStatus = resolveServerPartnerStatusUpper(authoritativeUser);
+    const isRejected = normalizedKycStatus === 'REJECTED';
+    const isBlocked = Boolean(authoritativeUser.isBlocked);
     const isVerified =
       !isRejected &&
-      !Boolean(authoritativeUser.isBlocked) &&
-      (authoritativeUser.isVerified === true ||
-        rawKyc === 'VERIFIED' ||
-        rawKyc === 'APPROVED' ||
-        authoritativeUser.accountStatus === 'verified');
-    const isBlocked = Boolean(authoritativeUser.isBlocked);
-    const normalizedKycStatus = isVerified ? 'VERIFIED' : isRejected ? 'REJECTED' : 'PENDING';
+      !isBlocked &&
+      (authoritativeUser.isVerified === true || SERVER_VERIFIED_STATUSES.has(normalizedKycStatus));
+    const onboardingCompleted = resolveServerOnboardingCompleted(authoritativeUser, normalizedKycStatus);
 
     return res.json({
       success: true,
       found: true,
       userId: authoritativeUser.id,
+      status: isBlocked ? 'SUSPENDED' : normalizedKycStatus,
+      accountStatus: authoritativeUser.accountStatus || authoritativeUser.account_status || undefined,
       partnerCode: authoritativeUser.partnerCode || authoritativeUser.partner_code || undefined,
-      onboardingCompleted:
-        authoritativeUser.onboardingCompleted !== undefined
-          ? Boolean(authoritativeUser.onboardingCompleted)
-          : isVerified,
+      onboardingCompleted,
+      onboarding_completed: onboardingCompleted,
       onboardingStep:
         typeof authoritativeUser.onboardingStep === 'number' ? authoritativeUser.onboardingStep : undefined,
       preferredRoutes: Array.isArray(authoritativeUser.preferredRoutes)
         ? authoritativeUser.preferredRoutes
         : undefined,
       kycStatus: normalizedKycStatus,
+      kyc_status: authoritativeUser.kyc_status || normalizedKycStatus.toLowerCase(),
       kycRejectionReason: authoritativeUser.kycRejectionReason || undefined,
       kycDocStatuses: authoritativeUser.kycDocStatuses || undefined,
       kycDocNotes: authoritativeUser.kycDocNotes || undefined,
@@ -1545,8 +1621,7 @@ app.get('/api/partner/verification-status', async (req, res) => {
           verificationStatus: v.verificationStatus || 'pending',
           isBlocked: Boolean(v.isBlocked)
         };
-      }),
-      status: isBlocked ? 'SUSPENDED' : isVerified ? 'VERIFIED' : isRejected ? 'REJECTED' : 'PENDING_APPROVAL'
+      })
     });
   } catch (err: any) {
     console.error(`[Partner Verification Status Error] correlationId=${req.correlationId} code=${err?.code || 'status_error'}`);

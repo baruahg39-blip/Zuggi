@@ -93,11 +93,22 @@ export interface User {
   insuranceUrl?: string;
   fitnessUrl?: string;
   bankProofUrl?: string;
-  kycStatus?: 'NOT_STARTED' | 'PENDING' | 'VERIFIED' | 'APPROVED' | 'REJECTED';
+  kycStatus?:
+    | 'NOT_STARTED'
+    | 'DRAFT'
+    | 'PENDING'
+    | 'PENDING_REVIEW'
+    | 'UNDER_REVIEW'
+    | 'SUBMITTED'
+    | 'VERIFIED'
+    | 'APPROVED'
+    | 'ACTIVE'
+    | 'REJECTED';
   kyc_status?: string;
   kycRejectionReason?: string;
   partnerCode?: string;
   onboardingCompleted?: boolean;
+  onboarding_completed?: boolean;
   onboardingStep?: number;
   preferredRoutes?: string[];
   dlExpiry?: string;
@@ -152,7 +163,19 @@ export interface User {
     insurance?: string;
     selfie?: string;
   };
-  accountStatus?: 'verified' | 'pending' | 'rejected' | 'blocked' | 'commission_hold';
+  accountStatus?:
+    | 'verified'
+    | 'approved'
+    | 'active'
+    | 'under_review'
+    | 'pending_review'
+    | 'submitted'
+    | 'pending'
+    | 'draft'
+    | 'not_started'
+    | 'rejected'
+    | 'blocked'
+    | 'commission_hold';
   devicePermissions?: {
     location?: 'granted' | 'prompt' | 'denied' | 'unsupported';
     camera?: 'granted' | 'prompt' | 'denied' | 'unsupported';

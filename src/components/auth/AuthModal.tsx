@@ -492,48 +492,67 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           : serverExistingUser || registered?.user || null;
 
       // PARTNER PORTAL / DRIVER OTP FLOW:
-      // Immediately activate the verified OTP partner session and close the modal so App.tsx
-      // force-renders Enable Essential Permissions + the 6-Step Partner Onboarding Wizard
-      // (or Profile Under Verification / Live Load Board when already submitted/verified).
+      // Single source of truth = Supabase DB record returned by /api/auth/verify-otp.
+      // Never let localStorage or cached client state decide onboarding vs dashboard.
       if (targetPortal === 'driver' || isPartnerRole(targetRole)) {
         const nowIso = new Date().toISOString();
         const partnerId = serverExistingUser?.id || resolvedBaseUser?.id || `usr_${cleanPhoneDigits}`;
-        const rawPartnerBase: Partial<User> = {
-          ...(resolvedBaseUser || {}),
-          ...(existingStoreUser || {}),
-          ...(serverExistingUser || {})
-        };
+        const rawPartnerBase: Partial<User> = serverExistingUser
+          ? { ...(resolvedBaseUser || {}), ...serverExistingUser }
+          : { ...(resolvedBaseUser || {}), ...(existingStoreUser || {}) };
         const partnerCode = resolveDisplayPartnerId({
           ...rawPartnerBase,
           id: partnerId,
           phone: `+91 ${cleanPhoneDigits}`
         });
-        const serverOnboardingDone =
-          serverExistingUser?.onboardingCompleted !== undefined
-            ? Boolean(serverExistingUser.onboardingCompleted)
-            : resolvedBaseUser?.onboardingCompleted !== undefined
-            ? Boolean(resolvedBaseUser.onboardingCompleted)
-            : Boolean(isPartnerKycVerified(rawPartnerBase as User));
+
         const rawKycUpper = String(
-          serverExistingUser?.kycStatus ||
-            serverExistingUser?.kyc_status ||
-            resolvedBaseUser?.kycStatus ||
-            resolvedBaseUser?.kyc_status ||
-            ''
+          serverExistingUser?.kycStatus ??
+            serverExistingUser?.kyc_status ??
+            serverExistingUser?.accountStatus ??
+            (serverExistingUser ? '' : resolvedBaseUser?.kycStatus || resolvedBaseUser?.kyc_status || '')
         )
           .trim()
           .toUpperCase();
-        const normalizedKycStatus =
-          rawKycUpper === 'VERIFIED' || rawKycUpper === 'APPROVED'
-            ? 'VERIFIED'
-            : rawKycUpper === 'REJECTED'
-            ? 'REJECTED'
-            : serverOnboardingDone
-            ? 'PENDING'
-            : 'NOT_STARTED';
+
+        const isServerVerified =
+          rawKycUpper === 'VERIFIED' ||
+          rawKycUpper === 'APPROVED' ||
+          rawKycUpper === 'ACTIVE' ||
+          Boolean(serverExistingUser?.isVerified);
+        const isServerSubmitted =
+          rawKycUpper === 'UNDER_REVIEW' ||
+          rawKycUpper === 'PENDING_REVIEW' ||
+          rawKycUpper === 'SUBMITTED';
+        const isServerRejected = rawKycUpper === 'REJECTED';
+
+        const serverOnboardingDone =
+          isServerVerified || isServerSubmitted
+            ? true
+            : serverExistingUser?.onboardingCompleted !== undefined
+            ? Boolean(serverExistingUser.onboardingCompleted)
+            : serverExistingUser?.onboarding_completed !== undefined
+            ? Boolean(serverExistingUser.onboarding_completed)
+            : false;
+
+        const normalizedKycStatus: User['kycStatus'] = isServerRejected
+          ? 'REJECTED'
+          : isServerVerified
+          ? rawKycUpper === 'APPROVED' || rawKycUpper === 'ACTIVE'
+            ? (rawKycUpper as User['kycStatus'])
+            : 'VERIFIED'
+          : isServerSubmitted
+          ? (rawKycUpper as User['kycStatus'])
+          : rawKycUpper === 'DRAFT' || rawKycUpper === 'NOT_STARTED'
+          ? (rawKycUpper as User['kycStatus'])
+          : rawKycUpper === 'PENDING'
+          ? 'PENDING'
+          : serverOnboardingDone
+          ? 'UNDER_REVIEW'
+          : 'NOT_STARTED';
 
         const partnerUser: User = {
-          ...(resolvedBaseUser || {}),
+          ...(rawPartnerBase as User),
           id: partnerId,
           partnerCode,
           name: (rawPartnerBase.name || '').trim(),
@@ -545,26 +564,38 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             (rawPartnerBase.name ? `${rawPartnerBase.name} Transport` : ''),
           city: rawPartnerBase.city || 'Guwahati',
           state: rawPartnerBase.state || 'Assam',
-          isVerified: normalizedKycStatus === 'VERIFIED',
+          isVerified: isServerVerified,
           kycStatus: normalizedKycStatus,
-          kyc_status: normalizedKycStatus.toLowerCase(),
+          kyc_status: serverExistingUser?.kyc_status || String(normalizedKycStatus).toLowerCase(),
           accountStatus:
-            normalizedKycStatus === 'VERIFIED'
+            serverExistingUser?.accountStatus ||
+            (isServerVerified
               ? 'verified'
-              : normalizedKycStatus === 'REJECTED'
+              : isServerRejected
               ? 'rejected'
-              : 'pending',
+              : isServerSubmitted
+              ? 'under_review'
+              : 'pending'),
           onboardingCompleted: serverOnboardingDone,
+          onboarding_completed: serverOnboardingDone,
           onboardingStep:
             typeof rawPartnerBase.onboardingStep === 'number' && rawPartnerBase.onboardingStep >= 1
               ? rawPartnerBase.onboardingStep
               : 1,
-          isBlocked: Boolean(existingStoreUser?.isBlocked ?? resolvedBaseUser?.isBlocked ?? false),
-          blockedReason: existingStoreUser?.blockedReason ?? resolvedBaseUser?.blockedReason,
+          isBlocked: Boolean(
+            serverExistingUser?.isBlocked ??
+              existingStoreUser?.isBlocked ??
+              resolvedBaseUser?.isBlocked ??
+              false
+          ),
+          blockedReason:
+            serverExistingUser?.blockedReason ??
+            existingStoreUser?.blockedReason ??
+            resolvedBaseUser?.blockedReason,
           hasPasscode: Boolean(
-            registered?.hasPasscode ||
+            serverExistingUser?.hasPasscode ||
+              registered?.hasPasscode ||
               rawPartnerBase.hasPasscode ||
-              serverExistingUser?.hasPasscode ||
               accountStatus.hasPasscode
           ),
           createdAt: rawPartnerBase.createdAt || nowIso
@@ -578,14 +609,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           sessionStorage.removeItem('zuggi_logged_out');
         }
         logisticsStore.saveRegisteredProfile(phone, partnerUser, activeVeh);
-        logisticsStore.saveUser(partnerUser);
+        // Never overwrite an existing Supabase partner row blindly on OTP login
+        logisticsStore.saveUser(partnerUser, { skipImmediateSync: Boolean(serverExistingUser?.id) });
         logisticsStore.setCurrentUser(partnerUser);
 
         showToast(
-          partnerUser.kycStatus === 'VERIFIED'
-            ? 'OTP Verified — Welcome to Zuggi Partner'
-            : partnerUser.onboardingCompleted
-            ? `OTP Verified — Partner ID ${partnerCode} under verification`
+          isServerVerified
+            ? 'OTP Verified — Welcome back to Zuggi Partner'
+            : serverOnboardingDone
+            ? `OTP Verified — Partner ID ${partnerCode} synced`
             : `OTP Verified — Complete Partner Setup (${partnerCode})`,
           'success'
         );

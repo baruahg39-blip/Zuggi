@@ -57,45 +57,109 @@ export function isPartnerUserRole(role?: UserRole | string | null): boolean {
 }
 
 /**
- * Authoritative verification check: accepts both canonical `VERIFIED` and legacy `APPROVED`
+ * Normalizes any Indian mobile number string (+91, spaces, dashes, brackets)
+ * to its canonical 10-digit form, or empty string if invalid.
+ */
+export function normalizePartnerPhone10(raw?: string | null): string {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length > 10 && digits.startsWith('91')) {
+    digits = digits.slice(2);
+  }
+  if (digits.length > 10) {
+    digits = digits.slice(-10);
+  }
+  return digits.length === 10 ? digits : '';
+}
+
+const VERIFIED_PARTNER_STATUSES = new Set(['VERIFIED', 'APPROVED', 'ACTIVE']);
+const SUBMITTED_PARTNER_STATUSES = new Set([
+  'UNDER_REVIEW',
+  'PENDING_REVIEW',
+  'SUBMITTED'
+]);
+const INCOMPLETE_PARTNER_STATUSES = new Set(['NOT_STARTED', 'DRAFT', 'INCOMPLETE']);
+
+function readNormalizedPartnerStatuses(user?: User | null): string[] {
+  if (!user) return [];
+  const raw = [
+    user.kycStatus,
+    user.kyc_status,
+    user.accountStatus,
+    (user as any).status,
+    (user as any).verificationStatus,
+    (user as any).verification_status
+  ];
+  return raw
+    .map((v) => String(v || '').trim().toUpperCase())
+    .filter(Boolean);
+}
+
+function isOnboardingCompletedFlag(user?: User | null): boolean {
+  if (!user) return false;
+  return user.onboardingCompleted === true || user.onboarding_completed === true;
+}
+
+/**
+ * Authoritative verification check: accepts canonical `VERIFIED`, `APPROVED`, and `ACTIVE`
  * while ensuring rejected or blocked accounts never pass the gate.
  */
 export function isPartnerKycVerified(user?: User | null): boolean {
   if (!user || !isPartnerUserRole(user.role)) return false;
   if (user.isBlocked) return false;
-  const kyc = String(user.kycStatus || user.kyc_status || '').trim().toUpperCase();
-  if (kyc === 'REJECTED' || user.accountStatus === 'rejected') return false;
+  const statuses = readNormalizedPartnerStatuses(user);
+  if (statuses.includes('REJECTED')) return false;
   return (
-    kyc === 'VERIFIED' ||
-    kyc === 'APPROVED' ||
-    user.accountStatus === 'verified' ||
+    statuses.some((s) => VERIFIED_PARTNER_STATUSES.has(s)) ||
     user.isVerified === true
   );
 }
 
 export function isPartnerKycRejected(user?: User | null): boolean {
   if (!user) return false;
-  const kyc = String(user.kycStatus || user.kyc_status || '').trim().toUpperCase();
-  return kyc === 'REJECTED' || user.accountStatus === 'rejected';
+  const statuses = readNormalizedPartnerStatuses(user);
+  return statuses.includes('REJECTED');
 }
 
 export function isPartnerKycPending(user?: User | null): boolean {
   if (!user || !isPartnerUserRole(user.role)) return false;
   if (isPartnerKycVerified(user) || isPartnerKycRejected(user)) return false;
-  const kyc = String(user.kycStatus || user.kyc_status || '').trim().toUpperCase();
-  return Boolean(user.onboardingCompleted) && (kyc === 'PENDING' || kyc === '');
+  const statuses = readNormalizedPartnerStatuses(user);
+  if (statuses.some((s) => SUBMITTED_PARTNER_STATUSES.has(s))) return true;
+  return isOnboardingCompletedFlag(user) && (statuses.includes('PENDING') || statuses.length === 0);
 }
 
 /**
- * Returns true whenever a signed-in partner must be routed into the Swiggy/Shipsy-style
- * Device Permissions + 6-Step Onboarding Wizard or Verification Status screen instead of
- * the Live Load Board / Bidding dashboard.
+ * Returns true if the partner's Supabase record confirms they have already been
+ * verified/approved/active, submitted for review, or completed onboarding.
+ */
+export function isPartnerDashboardEligible(user?: User | null): boolean {
+  if (!user || !isPartnerUserRole(user.role)) return false;
+  if (isPartnerKycVerified(user)) return true;
+  if (isPartnerKycRejected(user)) return false;
+  if (isOnboardingCompletedFlag(user)) return true;
+  const statuses = readNormalizedPartnerStatuses(user);
+  return statuses.some(
+    (s) => VERIFIED_PARTNER_STATUSES.has(s) || SUBMITTED_PARTNER_STATUSES.has(s)
+  );
+}
+
+/**
+ * Returns true ONLY when a partner genuinely needs the Onboarding Wizard:
+ * - record does not exist, or
+ * - status is incomplete (`NOT_STARTED`, `DRAFT`, empty) with `onboarding_completed !== true`, or
+ * - KYC was explicitly `REJECTED` and needs re-submission.
+ *
+ * Partners with `VERIFIED`, `APPROVED`, `ACTIVE`, `UNDER_REVIEW`, `PENDING_REVIEW`,
+ * `SUBMITTED`, or `onboarding_completed === true` are ALWAYS routed straight to the
+ * Partner Dashboard.
  */
 export function shouldGatePartnerOnboarding(user?: User | null): boolean {
   if (!user || !isPartnerUserRole(user.role)) return false;
-  if (!isPartnerKycVerified(user)) return true;
-  if (user.onboardingCompleted === false) return true;
-  return false;
+  if (isPartnerDashboardEligible(user)) return false;
+  if (isPartnerKycRejected(user)) return true;
+  const statuses = readNormalizedPartnerStatuses(user);
+  if (statuses.some((s) => INCOMPLETE_PARTNER_STATUSES.has(s))) return true;
+  return true;
 }
 
 /**

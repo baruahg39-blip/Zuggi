@@ -797,10 +797,27 @@ class AuthService {
         : preferredRole;
 
     const restoredUser: User = {
-      ...localProfile?.user,
+      ...(localProfile?.user || {}),
       ...authenticatedUser,
+      id: authenticatedUser.id,
       phone: `+91 ${clean}`,
       role: resolvedRole,
+      isVerified: Boolean(authenticatedUser.isVerified),
+      kycStatus: authenticatedUser.kycStatus,
+      kyc_status: authenticatedUser.kyc_status,
+      accountStatus: authenticatedUser.accountStatus,
+      onboardingCompleted:
+        authenticatedUser.onboardingCompleted !== undefined
+          ? Boolean(authenticatedUser.onboardingCompleted)
+          : authenticatedUser.onboarding_completed !== undefined
+          ? Boolean(authenticatedUser.onboarding_completed)
+          : Boolean(authenticatedUser.isVerified),
+      onboarding_completed:
+        authenticatedUser.onboarding_completed !== undefined
+          ? Boolean(authenticatedUser.onboarding_completed)
+          : authenticatedUser.onboardingCompleted !== undefined
+          ? Boolean(authenticatedUser.onboardingCompleted)
+          : Boolean(authenticatedUser.isVerified),
       hasPasscode: true,
       businessName:
         authenticatedUser.businessName ||
@@ -822,7 +839,7 @@ class AuthService {
       fleetSize: localProfile?.fleetSize,
       hasPasscode: true
     });
-    logisticsStore.saveUser(restoredUser);
+    logisticsStore.saveUser(restoredUser, { skipImmediateSync: true });
     logisticsStore.setCurrentUser(restoredUser);
     return restoredUser;
   }

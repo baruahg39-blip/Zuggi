@@ -13,6 +13,7 @@ import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { navigateSpa } from '../../utils/seo';
 import { ZUGGI_ADMIN_WHATSAPP } from '../../constants/whatsapp';
 import { BottomSheet } from '../shared/BottomSheet';
+import { InstallAppButton } from '../mobile/InstallAppButton';
 
 interface PartnerAppEntryProps {
   onOpenAuth: (
@@ -106,17 +107,7 @@ export const PartnerAppEntry: React.FC<PartnerAppEntryProps> = ({
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
               <span>24x7 Dispatch</span>
             </span>
-            {!isInstalled && (
-              <button
-                type="button"
-                onClick={handleInstallClick}
-                aria-label="Install Partner App"
-                title="Install Partner App"
-                className="min-h-[44px] min-w-[44px] px-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-[#F97316] inline-flex items-center justify-center active:scale-[0.98] transition-all cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-              </button>
-            )}
+            <InstallAppButton variant="compact" label="Install Zuggi App" />
             <a
               href={helplineUrl}
               target="_blank"
@@ -239,6 +230,8 @@ export const PartnerAppEntry: React.FC<PartnerAppEntryProps> = ({
                 <span>Sign in with Passcode</span>
               </button>
             </div>
+
+            <InstallAppButton variant="dark" className="w-full" />
 
             <p className="text-xs text-[#64748B] text-center leading-relaxed pt-2 border-t border-slate-100">
               By continuing, you agree to Zuggi&apos;s{' '}

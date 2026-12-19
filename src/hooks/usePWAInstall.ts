@@ -25,67 +25,106 @@ function detectStandaloneOrTwa(): boolean {
       isAndroidTwa = true;
     }
   } catch {
-    // Fallback if sessionStorage is unavailable
     isAndroidTwa = typeof document !== 'undefined' && document.referrer.includes('android-app://');
   }
 
   return isStandaloneDisplay || isAndroidTwa;
 }
 
+// Share the captured beforeinstallprompt event across route transitions & components
+let globalDeferredPrompt: BeforeInstallPromptEvent | null = null;
+const promptSubscribers = new Set<(event: BeforeInstallPromptEvent | null) => void>();
+let globalListenersAttached = false;
+
+function notifyPromptSubscribers() {
+  promptSubscribers.forEach((cb) => cb(globalDeferredPrompt));
+}
+
+function ensureGlobalInstallListeners() {
+  if (typeof window === 'undefined' || globalListenersAttached) return;
+  globalListenersAttached = true;
+
+  window.addEventListener('beforeinstallprompt', (e: Event) => {
+    e.preventDefault();
+    if (detectStandaloneOrTwa()) {
+      globalDeferredPrompt = null;
+    } else {
+      globalDeferredPrompt = e as BeforeInstallPromptEvent;
+    }
+    notifyPromptSubscribers();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    globalDeferredPrompt = null;
+    notifyPromptSubscribers();
+  });
+}
+
+if (typeof window !== 'undefined') {
+  ensureGlobalInstallListeners();
+}
+
 export function usePWAInstall() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(
+    () => globalDeferredPrompt
+  );
   const [isInstalled, setIsInstalled] = useState<boolean>(() => detectStandaloneOrTwa());
   const [isIOS, setIsIOS] = useState(false);
 
   useEffect(() => {
-    // Re-evaluate standalone / Google Play Store Android TWA state on mount
+    ensureGlobalInstallListeners();
     setIsInstalled(detectStandaloneOrTwa());
+    setDeferredPrompt(globalDeferredPrompt);
 
-    // Detect iOS devices
     const userAgent = window.navigator.userAgent.toLowerCase();
-    const isIOSDevice = /iphone|ipad|ipod/.test(userAgent);
-    setIsIOS(isIOSDevice);
+    setIsIOS(/iphone|ipad|ipod/.test(userAgent));
 
     const standaloneQuery = window.matchMedia('(display-mode: standalone)');
     const handleDisplayModeChange = () => {
-      setIsInstalled(detectStandaloneOrTwa());
+      const standalone = detectStandaloneOrTwa();
+      setIsInstalled(standalone);
+      if (standalone) {
+        globalDeferredPrompt = null;
+        setDeferredPrompt(null);
+      }
     };
 
-    const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      if (detectStandaloneOrTwa()) {
-        setIsInstalled(true);
-        setDeferredPrompt(null);
-        return;
-      }
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    const handlePromptUpdate = (event: BeforeInstallPromptEvent | null) => {
+      setDeferredPrompt(event);
     };
 
     const handleAppInstalled = () => {
       setIsInstalled(true);
+      globalDeferredPrompt = null;
       setDeferredPrompt(null);
     };
 
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    promptSubscribers.add(handlePromptUpdate);
     window.addEventListener('appinstalled', handleAppInstalled);
     standaloneQuery.addEventListener?.('change', handleDisplayModeChange);
 
     return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      promptSubscribers.delete(handlePromptUpdate);
       window.removeEventListener('appinstalled', handleAppInstalled);
       standaloneQuery.removeEventListener?.('change', handleDisplayModeChange);
     };
   }, []);
 
-  const install = async () => {
-    if (!deferredPrompt) return false;
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
+  const install = async (): Promise<boolean> => {
+    const promptEvent = deferredPrompt || globalDeferredPrompt;
+    if (!promptEvent) return false;
+    await promptEvent.prompt();
+    const { outcome } = await promptEvent.userChoice;
     if (outcome === 'accepted') {
       setIsInstalled(true);
+      globalDeferredPrompt = null;
       setDeferredPrompt(null);
+      notifyPromptSubscribers();
       return true;
     }
+    globalDeferredPrompt = null;
+    setDeferredPrompt(null);
+    notifyPromptSubscribers();
     return false;
   };
 

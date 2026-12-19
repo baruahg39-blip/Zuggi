@@ -26,6 +26,7 @@ import {
 import { AppPortalMode } from '../../utils/portalMode';
 import { VehicleCategoryType } from '../../types';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
+import { InstallAppButton } from '../mobile/InstallAppButton';
 import { navigateSpa } from '../../utils/seo';
 import { getCustomerWhatsAppLoadUrl } from '../../constants/whatsapp';
 import { ZUGGI_BUSINESS_INFO } from '../../constants/businessRegistration';
@@ -621,6 +622,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <Truck className="w-5 h-5 text-[#F97316]" />
                   <span>Attach Truck</span>
                 </button>
+                <InstallAppButton
+                  variant="dark"
+                  className="border border-white/15 bg-slate-900/90 hover:bg-slate-800"
+                />
               </div>
 
               <div className="pt-1">
@@ -1287,16 +1292,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       <span>Open Partner App</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
-                    {!isInstalled && (
-                      <button
-                        type="button"
-                        onClick={() => (isInstallable ? void install() : onOpenInstall?.())}
-                        className="min-h-[46px] px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
-                      >
-                        <Download className="w-4 h-4" />
-                        <span>Install App</span>
-                      </button>
-                    )}
+                    <InstallAppButton
+                      variant="dark"
+                      className="border border-white/15 bg-slate-900 hover:bg-slate-800"
+                    />
                   </div>
                 </div>
               </div>

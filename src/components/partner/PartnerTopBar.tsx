@@ -20,6 +20,7 @@ import {
   resolveDisplayPartnerId
 } from '../../utils/partnerOnboarding';
 import { showToast } from '../shared/Toast';
+import { InstallAppButton } from '../mobile/InstallAppButton';
 
 interface PartnerTopBarProps {
   currentUser: User;
@@ -248,6 +249,8 @@ export const PartnerTopBar: React.FC<PartnerTopBarProps> = ({
             />
             <span>{isAvailableOnline ? 'Online' : 'Offline'}</span>
           </button>
+
+          <InstallAppButton variant="compact" label="Install Zuggi App" />
 
           <button
             type="button"

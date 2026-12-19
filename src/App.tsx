@@ -175,6 +175,12 @@ export default function App() {
     typeof window !== 'undefined' ? window.location.pathname : '/'
   );
   const [currentUser, setCurrentUser] = useState<User | null>(() => logisticsStore.getCurrentUser());
+  // Tracks whether Supabase has confirmed the latest profile & KYC/onboarding status for the active partner
+  const [resolvedPartnerKey, setResolvedPartnerKey] = useState<string | null>(null);
+  const [isBootSessionChecking, setIsBootSessionChecking] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return !logisticsStore.isSessionHydrated() && Boolean(logisticsStore.getCurrentUser());
+  });
 
   // Zero-login Driver Link Web GPS route detection (/track/driver?token=...&trip_id=...)
   const [driverLinkParams, setDriverLinkParams] = useState<{ tripId: string; token: string } | null>(() => {
@@ -245,8 +251,67 @@ export default function App() {
     };
   }, []);
 
+  // Always fetch latest partner profile & KYC status from Supabase on boot/login BEFORE deciding Onboarding vs Dashboard
+  const currentPartnerCheckKey =
+    currentUser && isPartnerUserRole(currentUser.role)
+      ? `${currentUser.id}:${(currentUser.phone || '').replace(/\D/g, '').slice(-10)}`
+      : null;
+  const isPartnerStatusLoading = Boolean(
+    isBootSessionChecking ||
+      (currentPartnerCheckKey && resolvedPartnerKey !== currentPartnerCheckKey)
+  );
+
+  useEffect(() => {
+    let active = true;
+    const ensureSessionHydrated = async () => {
+      if (logisticsStore.isSessionHydrated()) {
+        if (active) setIsBootSessionChecking(false);
+        return;
+      }
+      try {
+        await logisticsStore.hydrateSessionFromServer();
+      } finally {
+        if (active) setIsBootSessionChecking(false);
+      }
+    };
+    void ensureSessionHydrated();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser) {
+      if (resolvedPartnerKey !== null) setResolvedPartnerKey(null);
+      return;
+    }
+    if (!isPartnerUserRole(currentUser.role)) return;
+    if (isBootSessionChecking) return;
+    const checkKey = `${currentUser.id}:${(currentUser.phone || '').replace(/\D/g, '').slice(-10)}`;
+    if (resolvedPartnerKey === checkKey) return;
+
+    let active = true;
+    const verifyPartnerFromSupabase = async () => {
+      try {
+        await logisticsStore.refreshPartnerVerificationStatus(currentUser);
+      } finally {
+        if (active) {
+          const latest = logisticsStore.getCurrentUser() || currentUser;
+          const latestKey = `${latest.id}:${(latest.phone || '').replace(/\D/g, '').slice(-10)}`;
+          setCurrentUser(latest);
+          setResolvedPartnerKey(latestKey);
+        }
+      }
+    };
+    void verifyPartnerFromSupabase();
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id, currentUser?.phone, currentUser?.role, isBootSessionChecking, resolvedPartnerKey]);
+
   useEffect(() => {
     if (!currentUser || !isPartnerRole(currentUser.role)) return;
+    if (isPartnerStatusLoading) return;
     // PartnerOnboardingWizard renders its own full-screen "Enable Essential Permissions" screen before Step 1
     if (shouldGatePartnerOnboarding(currentUser)) return;
     if (hasAcknowledgedPartnerPermissions(currentUser.id)) return;
@@ -260,7 +325,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [currentUser?.id, currentUser?.role, currentUser?.onboardingCompleted, currentUser?.kycStatus]);
+  }, [currentUser?.id, currentUser?.role, currentUser?.onboardingCompleted, currentUser?.kycStatus, isPartnerStatusLoading]);
 
   // Test Firestore Connection on boot per Skill constraint
   useEffect(() => {
@@ -415,23 +480,20 @@ export default function App() {
     if (typeof document === 'undefined') return;
     const existingManifestLinks = Array.from(document.querySelectorAll('link[rel="manifest"]'));
 
-    if (portalMode === 'partner') {
-      if (existingManifestLinks.length > 0) {
-        existingManifestLinks[0].setAttribute('href', '/driver-manifest.json');
-        existingManifestLinks.slice(1).forEach((el) => el.remove());
-      } else {
-        const link = document.createElement('link');
-        link.rel = 'manifest';
-        link.href = '/driver-manifest.json';
-        document.head.appendChild(link);
-      }
+    const targetManifest = portalMode === 'partner' ? '/driver-manifest.json' : '/manifest.json';
+    if (existingManifestLinks.length > 0) {
+      existingManifestLinks[0].setAttribute('href', targetManifest);
+      existingManifestLinks.slice(1).forEach((el) => el.remove());
     } else {
-      existingManifestLinks.forEach((el) => el.remove());
+      const link = document.createElement('link');
+      link.rel = 'manifest';
+      link.href = targetManifest;
+      document.head.appendChild(link);
     }
 
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
-      themeMeta.setAttribute('content', portalMode === 'partner' ? '#f97316' : '#060309');
+      themeMeta.setAttribute('content', '#F97316');
     }
 
     // Dynamic catalog, SEO landing, city hub, guides, free tools, 404, about/contact, and legal routes manage their own route-specific title, meta & JSON-LD
@@ -575,7 +637,7 @@ export default function App() {
     isKnownSignedOutRoute(currentPath);
 
   const isPartnerOnboardingGated = Boolean(
-    currentUser && shouldGatePartnerOnboarding(currentUser)
+    currentUser && !isPartnerStatusLoading && shouldGatePartnerOnboarding(currentUser)
   );
 
   const isPartnerSurface =
@@ -969,12 +1031,20 @@ export default function App() {
               </>
             )}
 
-            {/* MANDATORY PARTNER ONBOARDING & VERIFICATION GATE (Blocks Load Board, Bidding & Trips until VERIFIED) */}
-            {shouldGatePartnerOnboarding(currentUser) ? (
+            {/* WAIT FOR SUPABASE BEFORE ROUTING: Clean #F4F6F9 loading spinner while fetching partner KYC/onboarding status */}
+            {isPartnerUserRole(currentUser.role) && isPartnerStatusLoading ? (
+              <div className="min-h-[65vh] w-full bg-[#F4F6F9] flex flex-col items-center justify-center px-4 text-center">
+                <div className="w-11 h-11 rounded-full border-4 border-slate-200 border-t-[#F97316] animate-spin mb-4" />
+                <p className="text-sm font-bold text-[#0F172A]">Checking your partner account...</p>
+                <p className="text-xs text-[#64748B] mt-1">Fetching latest verification status</p>
+              </div>
+            ) : shouldGatePartnerOnboarding(currentUser) ? (
               <PartnerOnboardingWizard
                 key={currentUser.id}
                 currentUser={currentUser}
                 onVerifiedUnlocked={(verifiedUser) => {
+                  const key = `${verifiedUser.id}:${(verifiedUser.phone || '').replace(/\D/g, '').slice(-10)}`;
+                  setResolvedPartnerKey(key);
                   setCurrentUser(verifiedUser);
                   setDriverSubView('find_loads');
                 }}
@@ -1087,9 +1157,9 @@ export default function App() {
         </div>
       )}
 
-      {/* Mobile Fixed Bottom Navigation Bar (hidden for unverified partners gated in Onboarding Wizard) */}
+      {/* Mobile Fixed Bottom Navigation Bar (hidden while loading status or for unverified partners gated in Onboarding Wizard) */}
       <Suspense fallback={null}>
-      {currentUser && !isPartnerOnboardingGated && (
+      {currentUser && !isPartnerOnboardingGated && !isPartnerStatusLoading && (
         <MobileBottomNav
           currentUser={currentUser}
           activeDriverSubView={driverSubView === 'history' ? 'trip' : driverSubView}
@@ -1195,6 +1265,10 @@ export default function App() {
             setAuthAutoSendOtp(false);
           }}
           onLoginSuccess={(user) => {
+            if (isPartnerUserRole(user.role)) {
+              // Force a fresh Supabase status fetch before deciding Onboarding vs Dashboard
+              setResolvedPartnerKey(null);
+            }
             setCurrentUser(user);
             setIsAuthOpen(false);
             void logisticsStore.flushPendingCloudSyncLoadsWithIds().then((publishedIds) => {

@@ -765,7 +765,7 @@ export const CityHubPage: React.FC<CityHubPageProps> = ({
 
           <div className="pt-6 border-t border-gray-800 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-gray-500">
             <p>© {new Date().getFullYear()} Zuggi Commercial Goods Transportation. All rights reserved.</p>
-            <p>support@zuggi.in · +91 96789 44132</p>
+            <p>connect@zuggi.in · +91 96789 44132</p>
           </div>
         </div>
       </footer>

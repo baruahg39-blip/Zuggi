@@ -1403,10 +1403,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <div>
                     <div className="font-bold text-[#0B1120]">Enterprise &amp; Billing Desk</div>
                     <a
-                      href="mailto:support@zuggi.in"
+                      href="mailto:connect@zuggi.in"
                       className="text-slate-700 font-semibold hover:text-[#F97316]"
                     >
-                      support@zuggi.in
+                      connect@zuggi.in
                     </a>
                   </div>
                 </div>
@@ -1578,7 +1578,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="text-xs text-slate-400 space-y-1 pt-1">
                 <p className="text-slate-200 font-semibold">Guwahati HQ</p>
                 <p>Beltola Wholesale Logistics Hub, GS Road, Guwahati, Assam 781028</p>
-                <p>+91 96789 44132 · support@zuggi.in</p>
+                <p>+91 96789 44132 · connect@zuggi.in</p>
               </div>
               <SocialLinks className="pt-2" />
             </div>

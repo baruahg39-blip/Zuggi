@@ -772,7 +772,7 @@ export const SupportTicketModal: React.FC<SupportTicketModalProps> = ({
             <span>Guwahati Dispatch &amp; Operations Desk (8:00 AM – 9:00 PM IST)</span>
           </div>
           <div>
-            <span>Support &amp; Grievance: baruahg39@gmail.com</span>
+            <span>Support &amp; Grievance: connect@zuggi.in</span>
           </div>
         </div>
       </div>

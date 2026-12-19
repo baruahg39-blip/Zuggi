@@ -98,7 +98,7 @@ export const AboutContactPagesView: React.FC<AboutContactPagesViewProps> = ({
       applyClientSeo({
         title: 'Contact Zuggi Dispatch Desk — Guwahati, Assam (8:00 AM – 9:00 PM IST)',
         description:
-          'Reach Zuggi Dispatch Desk in Guwahati, Assam at +91 96789 44132 or baruahg39@gmail.com (8:00 AM – 9:00 PM IST) for pilot truck bookings, fleet partner onboarding, and support.',
+          'Reach Zuggi Dispatch Desk in Guwahati, Assam at +91 96789 44132 or connect@zuggi.in (8:00 AM – 9:00 PM IST) for pilot truck bookings, fleet partner onboarding, and support.',
         canonicalPath: '/contact',
         robots: 'index, follow'
       });

@@ -2267,11 +2267,11 @@ export function resolveRouteSeo(
   // 9. Contact page: /contact
   if (normalizedPathname === '/contact') {
     const description =
-      'Reach Zuggi Freight dispatch support in Guwahati, Assam at +91 96789 44132 or support@zuggi.in for shipper bookings, truck attachment, and enterprise logistics.';
+      'Reach Zuggi Freight dispatch support in Guwahati, Assam at +91 96789 44132 or connect@zuggi.in for shipper bookings, truck attachment, and enterprise logistics.';
     const bodyHtml = `<section style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;margin-bottom:24px;">
       <h2 style="font-size:20px;font-weight:800;margin:0 0 10px;color:#171318;">Guwahati Dispatch &amp; Operations Desk</h2>
       <p style="margin:0 0 10px;color:#4b5563;line-height:1.65;"><strong>Phone / WhatsApp Dispatch:</strong> <a href="tel:+919678944132" style="color:#E83E83;font-weight:700;">+91 96789 44132</a></p>
-      <p style="margin:0 0 10px;color:#4b5563;line-height:1.65;"><strong>Email:</strong> <a href="mailto:support@zuggi.in" style="color:#E83E83;font-weight:700;">support@zuggi.in</a></p>
+      <p style="margin:0 0 10px;color:#4b5563;line-height:1.65;"><strong>Email:</strong> <a href="mailto:connect@zuggi.in" style="color:#E83E83;font-weight:700;">connect@zuggi.in</a></p>
       <p style="margin:0;color:#4b5563;line-height:1.65;"><strong>Operations Office:</strong> Beltola, GS Road, Guwahati, Assam 781028, India</p>
     </section>`;
     return {
@@ -2302,7 +2302,7 @@ export function resolveRouteSeo(
       <h2>3. Payments &amp; Data Security</h2>
       <p>All data is transmitted over HTTPS/TLS encryption and stored securely with role-based access controls. Online settlements are processed by RBI-compliant payment partners; Zuggi never stores raw card numbers or UPI PINs.</p>
       <h2>4. Account &amp; Data Deletion</h2>
-      <p>Drivers, fleet owners, and shippers can permanently delete their account, profile, uploaded KYC/selfie documents, and FCM push token anytime via <a href="${cleanBase}/account-deletion">${cleanBase}/account-deletion</a>, inside the app under Profile &rarr; Delete My Account, or by emailing <a href="mailto:support@zuggi.in">support@zuggi.in</a> or calling <a href="tel:+919678944132">+91 96789 44132</a>. Office: Beltola, GS Road, Guwahati, Assam 781028, India.</p>
+      <p>Drivers, fleet owners, and shippers can permanently delete their account, profile, uploaded KYC/selfie documents, and FCM push token anytime via <a href="${cleanBase}/account-deletion">${cleanBase}/account-deletion</a>, inside the app under Profile &rarr; Delete My Account, or by emailing <a href="mailto:connect@zuggi.in">connect@zuggi.in</a> or calling <a href="tel:+919678944132">+91 96789 44132</a>. Office: Beltola, GS Road, Guwahati, Assam 781028, India.</p>
     </article>`;
     return {
       title: 'Privacy Policy | Zuggi & Zuggi Partner - Driver & Fleet App',
@@ -2358,7 +2358,7 @@ export function resolveRouteSeo(
       <h2>2. Direct Settlement &amp; Adjustment Timeline</h2>
       <p>Shippers settle freight directly with the assigned transporter via Direct Settlement / To-Pay on Delivery. Any verified platform commission adjustment or approved refund is processed within 5 to 7 business days to the original UPI or bank account.</p>
       <h2>3. Disputes &amp; Support</h2>
-      <p>Shipment disputes are reviewed using GPS telemetry, Pickup/Delivery PIN logs, and e-POD evidence within 48 business hours. Contact <a href="mailto:support@zuggi.in">support@zuggi.in</a> or <a href="tel:+919678944132">+91 96789 44132</a>.</p>
+      <p>Shipment disputes are reviewed using GPS telemetry, Pickup/Delivery PIN logs, and e-POD evidence within 48 business hours. Contact <a href="mailto:connect@zuggi.in">connect@zuggi.in</a> or <a href="tel:+919678944132">+91 96789 44132</a>.</p>
     </article>`;
     return {
       title: 'Cancellation & Refund Policy | Zuggi Commercial Freight',
@@ -2384,7 +2384,7 @@ export function resolveRouteSeo(
       <h2>Delete Your Zuggi / Zuggi Partner Account &amp; Data</h2>
       <p>This page allows registered commercial truck drivers, vehicle owners, fleet partners, and shippers of <strong>Zuggi</strong> and the <strong>Zuggi Partner Android App (in.zuggi.partner)</strong> to permanently delete their account and associated personal data.</p>
       <h2>How to Request Account &amp; Data Deletion</h2>
-      <p>1. Open the <strong>Zuggi Partner App</strong> &rarr; tap <strong>Profile</strong> &rarr; tap <strong>Delete My Account</strong>; OR<br/>2. Verify your registered 10-digit mobile number via OTP using the form on this page to immediately revoke sessions and erase your account; OR<br/>3. Email <a href="mailto:support@zuggi.in">support@zuggi.in</a> with subject &ldquo;Account Deletion Request&rdquo; and your registered mobile number.</p>
+      <p>1. Open the <strong>Zuggi Partner App</strong> &rarr; tap <strong>Profile</strong> &rarr; tap <strong>Delete My Account</strong>; OR<br/>2. Verify your registered 10-digit mobile number via OTP using the form on this page to immediately revoke sessions and erase your account; OR<br/>3. Email <a href="mailto:connect@zuggi.in">connect@zuggi.in</a> with subject &ldquo;Account Deletion Request&rdquo; and your registered mobile number.</p>
       <h2>Data Deleted vs. Retained</h2>
       <p><strong>Deleted permanently (immediately online / within 7 working days via email):</strong> Mobile login credentials, passcode hash, name, live driver selfie, uploaded Driving License / RC / PAN KYC documents, vehicle listings, FCM push notification token, and active GPS location records.<br/><strong>Retained strictly as required by Indian law:</strong> Completed GST freight invoices, e-Way bill audit logs, and statutory tax/commission settlement records retained per Indian accounting statutes.</p>
     </article>`;

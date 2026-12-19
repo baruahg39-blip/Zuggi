@@ -163,7 +163,7 @@ export const PARTNER_AGREEMENTS: Record<PartnerAgreementType, AgreementDocument>
       },
       {
         heading: '5. Partner Rights & Grievance Redressal',
-        content: 'Partners may review their uploaded documents, request rectification of inaccurate data, or request account closure subject to statutory retention requirements for financial and tax records. The Platform Grievance Officer can be contacted at privacy@zuggi.in.'
+        content: 'Partners may review their uploaded documents, request rectification of inaccurate data, or request account closure subject to statutory retention requirements for financial and tax records. The Platform Grievance Officer can be contacted at connect@zuggi.in.'
       }
     ]
   },
